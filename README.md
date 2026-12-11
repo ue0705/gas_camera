@@ -4,10 +4,18 @@
 在 LINE 輸入「報瓦斯」就回覆度數與截圖、每天中午自動記錄、雙月 24 日主動回報，並有網頁儀表板。
 辨識完全在本機用 OpenCV 樣本比對，**不使用任何 AI / OCR API**。
 
-<table><tr>
-<td width="50%" align="center"><img src="docs/images/line.png" alt="LINE 輸入「報瓦斯」，Bot 回覆度數和瓦斯表截圖" width="320"><br><sub>LINE 對話示意（依 Bot 實際回覆格式重繪，地址已遮蔽）</sub></td>
-<td width="50%" align="center"><img src="docs/images/camera.jpg" alt="Tapo C100 拍到的瓦斯表畫面，度數 1533.46" width="420"><br><sub>攝影機畫面（Tapo C100，表號已打馬賽克）：整數 1533 用 1280×720 圖讀，小數 .46 用原始 1080p 增強後讀</sub></td>
-</tr></table>
+<table>
+<tr>
+<td width="50%" align="center"><img src="docs/images/setup.jpg" alt="Tapo C100 用支架固定在瓦斯表右前方" width="420"><br><sub><b>實際架設</b>：Tapo C100 用支架固定在瓦斯表右前方，對著度數窗（拍照時度數是 1467）</sub></td>
+<td width="50%" align="center"><img src="docs/images/camera.jpg" alt="Tapo C100 拍到的瓦斯表畫面，度數 1533.46" width="420"><br><sub><b>攝影機畫面</b>：整數 1533 用 1280×720 圖讀，小數 .46 用原始 1080p 增強後讀</sub></td>
+</tr>
+<tr>
+<td width="50%" align="center"><img src="docs/images/line.png" alt="LINE 輸入「報瓦斯」，Bot 回覆度數和瓦斯表截圖" width="320"><br><sub><b>LINE</b>：輸入「報瓦斯」回覆度數＋截圖（示意圖，依 Bot 實際回覆格式重繪，地址已遮蔽）</sub></td>
+<td width="50%" align="center"><img src="docs/images/dashboard.png" alt="網頁儀表板：目前度數、瓦斯費估算、排程、每日用量與走勢" width="420"><br><sub><b>儀表板</b>：NAS 上的實際畫面（2026-12-11），含本期瓦斯費估算</sub></td>
+</tr>
+</table>
+
+<sub>照片中的瓦斯表表號與檢定貼紙已打馬賽克。</sub>
 
 - 📐 架構文件（arc42）：[docs/arc42/](docs/arc42/README.md)
 - 🛠 維運手冊：[docs/runbook.md](docs/runbook.md)
