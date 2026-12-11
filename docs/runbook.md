@@ -72,15 +72,21 @@
 2. 調整 `[meter]` 的 `digit_centers_x` / `digit_top` / `digit_bottom`，以及 `[decimal]` 的 `centers_x` / `top` / `bottom`（都是 1280x720 座標）。
 3. 改 NAS 的 `config/config.toml`，刪掉舊樣本（`templates/` 下的數字資料夾）重建。
 
+### 瓦斯調價了 / 帳單金額對不上
+
+1. 看欣泰官網首頁「最新氣費價格」（儀表板瓦斯費卡片有連結）。
+2. 儀表板「修改設定」→ 改「瓦斯每度單價」；基本費對照帳單上的基本費（每月金額 = 帳單基本費 ÷ 2）。
+3. 存檔立即生效，單價生效日自動設為今天。
+
 ## 修改設定
 
-- **從儀表板**：排程時間、回報月份 / 日期 / 文字 → 「修改設定」，存檔立即生效（會寫回 NAS 的 `config/config.toml`，留 `.bak`）。
+- **從儀表板**：排程時間、回報月份 / 日期 / 文字、瓦斯單價、基本費 → 「修改設定」，存檔立即生效（會寫回 NAS 的 `config/config.toml`，留 `.bak`）。
 - **其他參數**：直接改 NAS 的 `/share/Container/gas-meter/config/config.toml`，再重啟容器。
 - **機密**（攝影機帳密、LINE 金鑰、`LINE_ALLOWED_IDS`）：改 NAS 的 `/share/Container/gas-meter/.env`，再重啟容器。
 
 ### 新增設定區段
 
-`deploy.sh` 不會覆蓋 NAS 的 `config/config.toml`。程式新增了 `config.toml` 區段（例如 0.3.0 的 `[decimal]`、`[check]`、`[camera] frames`）時：
+`deploy.sh` 不會覆蓋 NAS 的 `config/config.toml`。程式新增了 `config.toml` 區段（例如 0.3.0 的 `[decimal]`、`[check]`、`[camera] frames`，0.4.0 的 `[billing]`）時：
 
 1. 把 NAS 的設定拿下來：`ssh qnap-gas 'cat /share/Container/gas-meter/config/config.toml' > /tmp/nas.toml`
 2. 把專案 `config.toml` 的新區段合併進去（保留 NAS 上的 `[report]` 等既有設定），用 `tomllib` 確認能解析。

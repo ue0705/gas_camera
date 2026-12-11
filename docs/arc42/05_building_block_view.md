@@ -15,6 +15,7 @@ flowchart TB
         dig[digits<br/>整數比對]
         dec[decimals<br/>小數比對]
         chk[check<br/>合理性檢查]
+        bil[billing<br/>氣費估算]
         sto[storage<br/>SQLite]
         cfg[config<br/>設定檔]
     end
@@ -35,6 +36,7 @@ flowchart TB
     reading --> chk
     reading --> sto
     dash --> sto
+    dash --> bil
     rep --> sto
     chk --> sto
     cfg -.-> reading & bot & sched & rep & dash
@@ -50,6 +52,7 @@ flowchart TB
 | `digits.py` | 整數：切格子、和 `templates/0~9` 比對、自動判斷畫面是否上下顛倒 | `read_digits()`、`Templates`、`Reading` |
 | `decimals.py` | 小數：從原始解析度切格子、放大、CLAHE 增強、和 `templates/decimal/0~9` 比對；存增強圖供教學 | `read_decimals()`、`save_cells()` |
 | `check.py` | 合理性檢查：依歷史用量算上限、判定 ok / pending / rejected、用後續讀數證實或推翻待確認讀數 | `caps_from()`、`judge()`、`resolve()` |
+| `billing.py` | 讀 `[billing]`：單價、基本費、幾個月一期；算本期（上一個抄表日 ~ 下一個抄表日）到目前的氣費與照目前速度的推估 | `load_billing()`、`period_estimate()`、`billing_payload()` |
 | `reading.py` | 一次完整讀數流程（截圖 → 整數 → 小數 → 檢查 → 記錄 → 處理待確認）；全域鎖 | `take_reading()` → `Outcome` |
 | `storage.py` | SQLite：讀數、聊天室、回報紀錄；自動補欄位；匯入舊 CSV | `append_record()`、`last_ok_record()`、`set_status()`… |
 | `scheduler.py` | 每日固定時間讀一次、失敗重試、啟動時補做；設定改了立即重排 | `DailyScheduler.run()`、`reload()` |

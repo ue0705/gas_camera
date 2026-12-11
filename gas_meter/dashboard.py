@@ -16,6 +16,7 @@ from flask import Flask, Response, abort, jsonify, request, send_file
 from . import BUILD_TIME, __version__
 from .config import Config, load_section, update_config
 from . import check
+from .billing import billing_payload, load_billing
 from .decimals import decimal_templates
 from .reading import take_reading
 from .storage import (Record, active_chat_kinds, active_chats, all_records, get_record, last_report,
@@ -72,7 +73,7 @@ def _value_on_or_before(points: list[DailyPoint], day: date) -> DailyPoint | Non
     return cands[-1] if cands else None
 
 
-def summary(records: list[Record], points: list[DailyPoint]) -> dict:
+def summary(records: list[Record], points: list[DailyPoint], price: float | None = None) -> dict:
     ok = [r for r in records if r.status == "ok"]
     latest_ok = ok[-1] if ok else None
     last_any = records[-1] if records else None
@@ -82,7 +83,9 @@ def summary(records: list[Record], points: list[DailyPoint]) -> dict:
         base = _value_on_or_before(points, start)
         if not (latest_ok and base):
             return None
-        return {"value": round(latest_ok.number - base.reading, 2), "since": base.day.isoformat()}  # type: ignore[operator]
+        value = round(latest_ok.number - base.reading, 2)  # type: ignore[operator]
+        return {"value": value, "since": base.day.isoformat(),
+                "cost": None if price is None else round(value * price)}
 
     month_start = today.replace(day=1) - timedelta(days=1)  # 上個月最後一天的讀數當起點
     return {
@@ -116,16 +119,25 @@ def build_payload(cfg: Config) -> dict:
     records = all_records(cfg.data_dir)
     points = daily_points(records)
     caps = check.caps_from(records, cfg.check)
+    bill = load_billing()
+    price = bill.price if bill else None
+    usage = usage_series(points)
+    if price is not None:
+        for u in usage:
+            u["cost"] = round(u["total"] * price)
+    latest_ok = next((r for r in reversed(records) if r.status == "ok" and r.number is not None), None)
     return {
         "generated": datetime.now().isoformat(timespec="seconds"),
         "version": __version__,
         "build_time": BUILD_TIME,
-        "summary": summary(records, points),
+        "summary": summary(records, points, price),
         "daily": [{"day": p.day.isoformat(), "reading": p.reading, "display": p.display, "time": p.time,
                    "source": p.source} for p in points],
         "decimal": decimal_payload(cfg),
         "check": caps.describe(),
-        "usage": usage_series(points),
+        "usage": usage,
+        "billing": billing_payload(points, latest_ok.number if latest_ok else None,
+                                   latest_ok.time if latest_ok else None, date.today()),
         "records": [{"id": r.id, "time": r.time, "reading": r.reading, "display": r.display, "status": r.status,
                      "source": r.source, "cells": r.cells,
                      "note": r.note, "image": Path(r.image).name if r.image else ""}
@@ -172,6 +184,8 @@ def settings_payload(sv: Services) -> dict:
         "user_count": sum(1 for c in targets if kinds.get(c, "group" if c[:1] in "CR" else "user") == "user"),
         "fixed_targets": bool(rs.to),
         "last_report": last_report(sv.cfg.data_dir),
+        "price_per_m3": (b := load_billing()) and b.price,
+        "basic_fee_per_month": b and b.basic_fee_per_month,
     }
 
 
@@ -204,11 +218,28 @@ def validate_settings(body: dict) -> tuple[dict, str | None]:
         message.format(reading="1533.46", time="12/24 12:00")
     except (KeyError, IndexError, ValueError):
         return {}, "回報文字的大括號只能用 {reading} 和 {time}"
+    billing: dict = {}
+    if body.get("price_per_m3") not in (None, ""):
+        try:
+            price = round(float(body["price_per_m3"]), 2)
+            fee = round(float(body.get("basic_fee_per_month", 0)), 0)
+        except (TypeError, ValueError):
+            return {}, "單價和基本費要是數字"
+        if not 1 <= price <= 100:
+            return {}, "每度單價要在 1～100 元之間"
+        if not 0 <= fee <= 5000:
+            return {}, "基本費要在 0～5000 元之間"
+        current = load_billing()
+        billing = {"price_per_m3": price, "basic_fee_per_month": int(fee)}
+        if current is None or abs(current.price - price) > 1e-9:
+            billing["price_since"] = date.today().isoformat()  # 改了單價：從今天起算
     changes = {
         "schedule": {"daily_times": [f"{h:02d}:{m:02d}"]},
         "report": {"enabled": bool(body.get("report_enabled", True)), "months": months, "day": day,
                    "message": message},
     }
+    if billing:
+        changes["billing"] = billing
     return changes, None
 
 

@@ -132,6 +132,15 @@
   .switch { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font-size: 14px; }
   .form-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   .err { color: var(--critical); font-size: 13px; }
+  .bill { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-top: 10px; }
+  @media (max-width: 820px) { .bill { grid-template-columns: 1fr; } }
+  .bill .label { color: var(--text-secondary); font-size: 13px; }
+  .bill .big { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.3; }
+  .bill .big small { font-size: 14px; font-weight: 500; color: var(--text-secondary); margin-left: 4px; }
+  .bill .sub { color: var(--text-secondary); font-size: 13px; }
+  .links { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 12px; font-size: 13px; }
+  .links a { color: var(--series-1); }
+  .field-row { display: flex; gap: 16px; flex-wrap: wrap; }
 </style>
 </head>
 <body>
@@ -151,6 +160,17 @@
     <div class="card tile"><div class="label">近 7 天用量</div><div class="value" id="tWeek">–</div><div class="sub" id="tWeekSub"></div></div>
     <div class="card tile"><div class="label">本月用量</div><div class="value" id="tMonth">–</div><div class="sub" id="tMonthSub"></div></div>
     <div class="card tile"><div class="label">最近一次讀取</div><div class="value" style="font-size:20px" id="tLast">–</div><div class="sub" id="tLastSub"></div></div>
+  </section>
+
+  <section class="card" style="margin-bottom:16px" aria-labelledby="billTitle" id="billCard" hidden>
+    <h2 id="billTitle">瓦斯費（估算）</h2>
+    <p class="caveat" id="billCaveat"></p>
+    <div class="bill">
+      <div><div class="label">每立方公尺</div><div class="big" id="bPrice">–</div><div class="sub" id="bPriceSub"></div></div>
+      <div><div class="label" id="bNowLabel">本期到目前</div><div class="big" id="bNow">–</div><div class="sub" id="bNowSub"></div></div>
+      <div><div class="label">照目前速度，本期約</div><div class="big" id="bProj">–</div><div class="sub" id="bProjSub"></div></div>
+    </div>
+    <div class="links" id="bLinks"></div>
   </section>
 
   <section class="card" style="margin-bottom:16px" aria-labelledby="schedTitle">
@@ -192,6 +212,10 @@
       <div class="field">
         <label for="fMsg">回報文字（{reading} = 度數，{time} = 截圖時間；後面會附截圖）</label>
         <textarea id="fMsg" required></textarea>
+      </div>
+      <div class="field field-row">
+        <div><label for="fPrice">瓦斯每度單價（元/m³）</label><input type="number" id="fPrice" min="1" max="100" step="0.01"></div>
+        <div><label for="fFee">基本費（元/月）</label><input type="number" id="fFee" min="0" max="5000" step="1"></div>
       </div>
       <div class="field">
         <span class="flabel">預覽</span>
@@ -275,6 +299,8 @@ const fmtTime = (iso) => {
 const fmtDay = (s) => { const [, m, d] = s.split("-"); return `${+m}/${+d}`; };
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const NS = "http://www.w3.org/2000/svg";
+const money = (n) => "NT$" + Math.round(n).toLocaleString();
+const fmtDate = (s) => { const [y, m, d] = s.split("-"); return `${+y}/${+m}/${+d}`; };
 let DATA = null;
 
 function el(tag, attrs = {}, parent) {
@@ -352,7 +378,8 @@ function drawUsage() {
     const html = d.gap_days > 1
       ? `<b>${fmtDay(d.from)} → ${fmtDay(d.day)}</b><br>${d.gap_days} 天共 ${d.total} m³<br>平均每天 ${d.per_day} m³`
       : `<b>${fmtDay(d.day)}</b><br>用量 ${d.total} m³`;
-    hit.addEventListener("mousemove", () => tip.show(html, cx, top));
+    const costLine = d.cost != null ? `<br><span class="muted">約 ${money(d.cost)}（從量費）</span>` : "";
+    hit.addEventListener("mousemove", () => tip.show(html + costLine, cx, top));
     hit.addEventListener("mouseleave", () => tip.hide());
   });
 }
@@ -428,7 +455,7 @@ function render() {
   const usageTile = (id, u, emptyText) => {
     if (u) {
       $(id).innerHTML = `${u.value}<small>m³</small>`;
-      $(id + "Sub").textContent = `從 ${fmtDay(u.since)} 起算`;
+      $(id + "Sub").textContent = `從 ${fmtDay(u.since)} 起算` + (u.cost != null ? `・約 ${money(u.cost)}` : "");
     } else {
       $(id).textContent = "–";
       $(id + "Sub").textContent = emptyText;
@@ -450,8 +477,39 @@ function render() {
       <td>${rowActions(r)}</td>
     </tr>`).join("");
   renderDecimal();
+  renderBilling();
   drawUsage();
   drawReading();
+}
+
+function renderBilling() {
+  const b = DATA.billing;
+  $("billCard").hidden = !b || !b.enabled;
+  if (!b || !b.enabled) return;
+  $("billCaveat").textContent = `${b.company}的計費方式：每 ${b.months_per_bill} 個月一期，氣費 = 基本費 + 用量 × 每度單價。`
+    + "這裡用目前單價估算，期間內調價時帳單會依天數加權平均，金額以帳單為準。";
+  $("bPrice").innerHTML = `${b.price.toFixed(2)}<small>元 / m³</small>`;
+  $("bPriceSub").textContent = (b.price_since ? `${fmtDate(b.price_since)} 起・` : "")
+    + `基本費 ${b.basic_fee_per_month} 元/月（每期 ${b.basic_fee_per_bill} 元）`;
+  const p = b.period;
+  if (!p) {
+    $("bNow").textContent = "–"; $("bNowSub").textContent = "還沒有確認的讀數";
+    $("bProj").textContent = "–"; $("bProjSub").textContent = "";
+  } else {
+    $("bNowLabel").textContent = `本期 ${fmtDay(p.start)} → ${fmtDay(p.end)}，到目前`;
+    $("bNow").innerHTML = `${money(p.cost_so_far)}<small>${p.used} m³</small>`;
+    $("bNowSub").textContent = `基本費 ${b.basic_fee_per_bill} + 從量費 ${money(p.usage_cost)}`
+      + (p.partial ? `・從 ${fmtDay(p.base_day)} 開始記錄起算` : "");
+    if (p.projected_cost != null) {
+      $("bProj").innerHTML = `${money(p.projected_cost)}<small>${p.projected_used} m³</small>`;
+      $("bProjSub").textContent = `依最近 ${p.days_elapsed} 天的平均用量推估到 ${fmtDay(p.end)}`
+        + (p.partial ? "（開始記錄前的天數用同樣速度補上）" : "");
+    } else {
+      $("bProj").textContent = "–";
+      $("bProjSub").textContent = "累積 3 天以上的讀數後才推估";
+    }
+  }
+  $("bLinks").innerHTML = b.links.map((l) => `<a href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.label)} ↗</a>`).join("");
 }
 
 function rowActions(r) {
@@ -580,6 +638,8 @@ function fillForm() {
   $("fEnabled").checked = s.report_enabled;
   $("fDay").value = s.day;
   $("fMsg").value = s.message;
+  $("fPrice").value = s.price_per_m3 ?? "";
+  $("fFee").value = s.basic_fee_per_month ?? "";
   $("fMonths").innerHTML = Array.from({ length: 12 }, (_, i) =>
     `<button type="button" data-m="${i + 1}" aria-pressed="${s.months.includes(i + 1)}">${i + 1} 月</button>`).join("");
   $("formErr").textContent = "";
@@ -620,13 +680,15 @@ $("settings").addEventListener("submit", async (e) => {
     months: [...$("fMonths").querySelectorAll("button[aria-pressed=true]")].map((b) => +b.dataset.m),
     day: +$("fDay").value,
     message: $("fMsg").value,
+    price_per_m3: $("fPrice").value,
+    basic_fee_per_month: $("fFee").value,
   };
   $("saveBtn").disabled = true;
   try {
     const r = await fetch("/api/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     const j = await r.json();
     if (!r.ok) { $("formErr").textContent = j.error || "儲存失敗"; return; }
-    SETTINGS = j; renderSettings(); toggleForm(false);
+    SETTINGS = j; renderSettings(); toggleForm(false); load();
     $("toast").textContent = "✓ 設定已儲存，馬上生效";
   } catch (err) {
     $("formErr").textContent = "儲存失敗：" + err;
