@@ -1,0 +1,27 @@
+# 在 NAS 上：docker compose up -d --build
+services:
+  gas-meter:
+    build:
+      context: .
+      args:
+        BUILD_TIME: ${BUILD_TIME:-}   # deploy.sh 會設定
+    image: gas-meter:latest
+    container_name: gas-meter
+    restart: unless-stopped
+    env_file: .env                  # RTSP_URL、LINE_CHANNEL_SECRET、LINE_CHANNEL_ACCESS_TOKEN
+    environment:
+      TZ: Asia/Taipei
+    dns:                            # 這台 QNAP 的 Docker 預設 DNS 查不到外部網址，直接指定
+      - 1.1.1.1
+      - 8.8.8.8
+    ports:
+      - "8788:8788"                 # 儀表板：http://<NAS 的 IP>:8788
+    volumes:
+      - ./data:/app/data            # 資料庫、截圖、執行紀錄
+      - ./templates:/app/templates  # 0~9 的數字樣本
+      - ./config:/app/config        # config.toml（儀表板改設定會寫回這裡）
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "3"

@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>執行紀錄・瓦斯表</title>
+<style>
+  :root { color-scheme: light; --page: #f9f9f9; --surface: #ffffff; --text: #191919; --muted: #666666;
+    --border: rgba(11,11,11,.10); --grid: #e7e7e7; --warning: #fbb315; --critical: #dc3c3d; --good: #0aac23; }
+  @media (prefers-color-scheme: dark) {
+    :root { color-scheme: dark; --page: #0b0b0b; --surface: #191919; --text: #efefef; --muted: #9c9c9c;
+      --border: rgba(255,255,255,.10); --grid: #303030; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--text);
+    font: 15px/1.5 system-ui, -apple-system, "PingFang TC", "Segoe UI", sans-serif; padding: 24px 16px; }
+  .wrap { max-width: 1080px; margin: 0 auto; }
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 14px; }
+  h1 { font-size: 22px; margin: 0; flex: 1 1 auto; }
+  .btn { font: inherit; font-size: 14px; border: 1px solid var(--border); border-radius: 8px; padding: 7px 14px;
+    background: var(--surface); color: var(--text); cursor: pointer; text-decoration: none; }
+  label { font-size: 14px; color: var(--muted); display: inline-flex; gap: 6px; align-items: center; }
+  input[type=search] { font: inherit; font-size: 14px; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--border);
+    background: var(--surface); color: var(--text); min-width: 160px; }
+  .log { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 12px 0;
+    font: 13px/1.6 ui-monospace, "SF Mono", Menlo, monospace; overflow-x: auto; }
+  .log div { padding: 0 14px; white-space: pre-wrap; word-break: break-all; border-left: 3px solid transparent; }
+  .log .WARNING { border-left-color: var(--warning); }
+  .log .ERROR, .log .CRITICAL { border-left-color: var(--critical); }
+  .lvl { font-weight: 600; }
+  .muted { color: var(--muted); font-size: 13px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>執行紀錄</h1>
+    <input type="search" id="q" placeholder="篩選，例如 排程、LINE、失敗" aria-label="篩選紀錄">
+    <label><input type="checkbox" id="auto" checked> 每 5 秒自動更新</label>
+    <a class="btn" href="/">回儀表板</a>
+  </header>
+  <p class="muted" id="info">讀取中…</p>
+  <div class="log" id="log" role="log" aria-live="polite"></div>
+</div>
+<script>
+const $ = (id) => document.getElementById(id);
+let LINES = [];
+const esc = (s) => s.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+function render() {
+  const q = $("q").value.trim();
+  const shown = q ? LINES.filter((l) => l.includes(q)) : LINES;
+  const atBottom = window.innerHeight + window.scrollY >= document.body.scrollHeight - 40;
+  $("log").innerHTML = shown.map((l) => {
+    const m = l.match(/^(\S+ \S+) (INFO|WARNING|ERROR|CRITICAL) (.*)$/);
+    if (!m) return `<div>${esc(l)}</div>`;
+    const tag = { INFO: "", WARNING: "⚠️ ", ERROR: "❌ ", CRITICAL: "❌ " }[m[2]];
+    return `<div class="${m[2]}"><span class="muted">${m[1]}</span> ${tag}${esc(m[3])}</div>`;
+  }).join("") || '<div class="muted">沒有符合的紀錄</div>';
+  if (atBottom) window.scrollTo(0, document.body.scrollHeight);
+}
+async function load() {
+  const j = await (await fetch("/api/logs?lines=800", { cache: "no-store" })).json();
+  LINES = j.lines;
+  $("info").textContent = j.note || `最近 ${LINES.length} 行・最新的在最下面・更新於 ${new Date().toLocaleTimeString("zh-TW")}`;
+  render();
+}
+$("q").addEventListener("input", render);
+setInterval(() => $("auto").checked && load(), 5000);
+load().then(() => window.scrollTo(0, document.body.scrollHeight));
+</script>
+</body>
+</html>

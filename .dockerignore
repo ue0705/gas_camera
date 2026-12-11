@@ -1,0 +1,10 @@
+.venv
+.env
+data
+templates
+config
+__pycache__
+*.pyc
+snapshot*.jpg
+assets
+README.md

@@ -1,0 +1,66 @@
+---
+name: gas-meter
+description: 瓦斯小幫手專案（Tapo 攝影機讀瓦斯表 + LINE Bot + 儀表板，跑在 QNAP NAS 的 Docker）的開發、部署與維運步驟。在這個專案改程式、部署到 NAS、看執行紀錄、教數字樣本、調整辨識或合理性檢查、處理讀數「待確認 / 數字不確定 / 截圖失敗」、或更新 NAS 設定時使用。
+---
+
+# 瓦斯小幫手：開發與維運
+
+架構細節在 `docs/arc42/`，狀況處理在 `docs/runbook.md`。這份是動手前要知道的重點。
+
+## 環境
+
+| | |
+|---|---|
+| 正式環境 | QNAP NAS `192.168.51.230`，Docker 容器 `gas-meter`，專案資料夾 `/share/Container/gas-meter` |
+| SSH | `ssh qnap-gas`（port 2201、金鑰 `~/.ssh/qnap_gas`、使用者 admin）；非互動指令加 `-o BatchMode=yes` |
+| NAS 的 docker | `/share/CACHEDEV12_DATA/.qpkg/container-station/bin/docker`（不在 PATH） |
+| NAS 沒有 scp / sftp | 傳檔用 `ssh qnap-gas 'cat > 檔案' < 本機檔`，或 `tar | ssh` |
+| 儀表板 / API | `http://192.168.51.230:8788`（`/api/data`、`/api/read-now`、`/api/logs?lines=N`、`/api/settings`） |
+| 攝影機 | Tapo C100 `192.168.51.42`，RTSP 帳密在 `.env` 的 `RTSP_URL` |
+| 開發機 | Mac mini（ARM），`uv run python …`（系統 python 沒有 tomllib） |
+
+## 規則
+
+1. **不要在 Mac 上跑 `python -m gas_meter bot`**：NAS 正在跑 LINE Bot，同一個 Channel 只能有一個 Webhook。測儀表板用 `bot --no-line`，或寫小腳本呼叫 `create_dashboard(cfg).run(port=8799)`（data_dir 指向暫存資料夾的副本）。
+2. **不要印出或 commit `.env`**；紀錄裡的 RTSP 帳密要用 `capture.mask_credentials()` 遮掉。
+3. **不要短時間內連續部署**：Cloudflare 臨時通道會 429，LINE 可能斷線好幾分鐘。
+4. **NAS 的 `config/config.toml` 不會被 deploy 覆蓋**。新增 `config.toml` 區段時，要把 NAS 設定拿下來合併、用 `tomllib` 驗證、備份成 `config.toml.bak` 再傳回去（步驟見 runbook「新增設定區段」）。保留 NAS 上使用者改過的值（例如 `[report]`）。
+5. **教樣本前先親眼確認數字**（看 `/cells/<名>.png` 或截圖），教錯會讓辨識變差。
+6. 測試寫入資料庫時，用 `dataclasses.replace(cfg, data_dir=<暫存>, templates_dir=<暫存>)` 指到副本，不要動正式的 `data/`、`templates/`、`config.toml`。
+7. 使用者看的文字（紀錄、LINE 訊息、網頁）用繁體中文。
+
+## 改程式的流程
+
+1. 改 `gas_meter/`。所有讀數都走 `reading.take_reading()`；狀態只有 `ok / pending / rejected / unknown_digit / capture_failed`。
+2. 驗證：
+   - 語法：`uv run python -m py_compile gas_meter/*.py`
+   - 辨識：`uv run python -m gas_meter --image <截圖> --no-save`
+   - 合理性檢查是純函式（`check.judge()` / `check.resolve()`），用假的 `Record` 跑情境
+   - 網頁：本機起測試儀表板，用瀏覽器看（淺色 / 深色、手機寬度）
+3. 有功能變動：`pyproject.toml` 與 `gas_meter/__init__.py` 的版本一起加，`uv lock`。
+4. 需要的話更新 NAS 設定（規則 4）。
+5. `./deploy.sh`，然後確認：
+
+   ```bash
+   curl -s http://192.168.51.230:8788/api/data | python3 -c "import json,sys; d=json.load(sys.stdin); print(d['version'], d['build_time'], d['summary']['latest'])"
+   curl -s "http://192.168.51.230:8788/api/logs?lines=20" | python3 -c "import json,sys; print('\n'.join(json.load(sys.stdin)['lines']))"
+   ```
+
+   紀錄要看到「✅ LINE 連得到這台電腦了」。需要時 `curl -s -X POST http://192.168.51.230:8788/api/read-now` 實際讀一次。
+6. 更新 `docs/`（arc42 相關章節、runbook）與 `README.md`，commit 並 push。
+
+## 常見工作
+
+- **整數樣本**：`docker exec gas-meter python -m gas_meter label <4 位度數> --image /app/data/unknown/<檔名>.jpg`
+- **小數樣本**：儀表板「小數辨識」卡片，或 `POST /api/decimal/teach {"id": <讀數 id>, "digits": "46"}`
+- **手動確認讀數**：`POST /api/records/<id>/status {"status": "ok" | "rejected"}`
+- **把 NAS 的樣本同步回 Mac（再 commit）**：`ssh qnap-gas 'cd /share/Container/gas-meter && tar -cf - templates' | tar -xf -`
+- **在 NAS 容器抓原始畫面除錯**：`docker exec gas-meter sh -c 'ffmpeg -rtsp_transport tcp -i "$RTSP_URL" -frames:v 1 /tmp/x.jpg'`，再用 `docker exec gas-meter cat /tmp/x.jpg > x.jpg` 拿回來
+
+## 重要常數與位置
+
+- 座標系：1280x720（`[meter]`、`[decimal]`）；小數從原始解析度切（stream1 = 倍率 1.5）。
+- 整數門檻 `min_score 0.95 / min_margin 0.04`；小數 `0.85 / 0.05`。
+- 合理性檢查 `[check]`：前 14 天每天上限 5 度；之後 p90 × 2.5，平日 / 週末分開；不足 24 小時以 24 小時計；`max_increase` 50 以上一定是誤讀。
+- 定期回報：雙月 24 日，接在中午排程後；只有 `ok` 會報；每期只報一次（`reports` 表）。
+- LINE：關鍵字用 reply（免費）；定期回報用 push（計入每月 200 則）。

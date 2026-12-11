@@ -1,0 +1,11 @@
+.env
+.venv/
+__pycache__/
+data/
+snapshot*.jpg
+
+config/
+config.toml.bak
+.DS_Store
+*.bak
+.claude/settings.local.json

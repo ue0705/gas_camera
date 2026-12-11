@@ -1,0 +1,659 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>瓦斯表儀表板</title>
+<style>
+  .viz-root {
+    color-scheme: light;
+    --page: #f9f9f9;
+    --surface-1: #ffffff;
+    --text-primary: #191919;
+    --text-secondary: #666666;
+    --grid: #e7e7e7;
+    --axis: #c2c2c2;
+    --border: rgba(11, 11, 11, 0.10);
+    --series-1: #257de0;
+    --series-1-wash: rgba(37, 125, 224, 0.10);
+    --good: #0aac23; --warning: #fbb315; --serious: #f18a59; --critical: #dc3c3d;
+    --on-status: #ffffff; --on-warning: #0b0b0b;
+    --button: #191919; --button-text: #ffffff;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:where(:not([data-theme="light"])) .viz-root {
+      color-scheme: dark;
+      --page: #0b0b0b; --surface-1: #191919; --text-primary: #efefef; --text-secondary: #9c9c9c;
+      --grid: #303030; --axis: #474747; --border: rgba(255, 255, 255, 0.10);
+      --series-1: #338ced; --series-1-wash: rgba(51, 140, 237, 0.12);
+      --button: #efefef; --button-text: #191919;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; }
+  .viz-root {
+    min-height: 100vh; background: var(--page); color: var(--text-primary);
+    font: 15px/1.5 system-ui, -apple-system, "PingFang TC", "Segoe UI", sans-serif;
+    padding: 24px 16px 48px;
+  }
+  .wrap { max-width: 1080px; margin: 0 auto; }
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 20px; }
+  header h1 { font-size: 22px; margin: 0; flex: 1 1 auto; }
+  header h1 .build { font-size: 13px; font-weight: 400; color: var(--text-secondary); margin-left: 6px; white-space: nowrap; }
+  .muted { color: var(--text-secondary); font-size: 13px; }
+  .btn {
+    font: inherit; font-size: 14px; border: 1px solid var(--border); border-radius: 8px;
+    padding: 7px 14px; background: var(--surface-1); color: var(--text-primary); cursor: pointer;
+    text-decoration: none; display: inline-flex; align-items: center; gap: 6px;
+  }
+  .btn.primary { background: var(--button); color: var(--button-text); border-color: transparent; }
+  .btn:disabled { opacity: .6; cursor: progress; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin-bottom: 16px; }
+  .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
+  .tile .label { color: var(--text-secondary); font-size: 13px; }
+  .tile .value { font-size: 30px; font-weight: 600; margin-top: 2px; }
+  .tile .value small { font-size: 15px; font-weight: 500; color: var(--text-secondary); margin-left: 4px; }
+  .tile.hero .value { font-size: 48px; line-height: 1.1; }
+  .tile .sub { color: var(--text-secondary); font-size: 13px; margin-top: 4px; }
+  .grid2 { display: grid; grid-template-columns: 2fr 1fr; gap: 12px; margin-bottom: 16px; }
+  @media (max-width: 820px) { .grid2 { grid-template-columns: 1fr; } }
+  .card h2 { font-size: 16px; margin: 0 0 2px; }
+  .card .caveat { color: var(--text-secondary); font-size: 12px; margin: 0 0 8px; }
+  .chart { position: relative; }
+  .chart svg { display: block; width: 100%; overflow: visible; }
+  .chart text { fill: var(--text-secondary); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .chart .value-label { fill: var(--text-primary); font-weight: 600; }
+  .empty { color: var(--text-secondary); padding: 48px 0; text-align: center; font-size: 14px; }
+  .tip {
+    position: absolute; pointer-events: none; background: var(--surface-1); color: var(--text-primary);
+    border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 13px;
+    box-shadow: 0 4px 16px rgba(0,0,0,.12); white-space: nowrap; display: none; z-index: 2;
+  }
+  .tip b { font-weight: 600; }
+  .snapshot img { width: 100%; border-radius: 8px; display: block; background: var(--grid); aspect-ratio: 16/9; object-fit: cover; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--grid); vertical-align: top; }
+  th { color: var(--text-secondary); font-weight: 500; font-size: 13px; }
+  td.num { font-variant-numeric: tabular-nums; font-weight: 600; }
+  .table-scroll { overflow-x: auto; }
+  .status { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+  .status i {
+    font-style: normal; width: 18px; height: 18px; border-radius: 50%; display: inline-grid; place-items: center;
+    font-size: 11px; font-weight: 700; color: var(--on-status);
+  }
+  .s-ok i { background: var(--good); }
+  .s-unknown_digit i, .s-pending i { background: var(--warning); color: var(--on-warning); }
+  .row-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+  .mini { font: inherit; font-size: 12px; padding: 3px 8px; border-radius: 6px; cursor: pointer;
+    border: 1px solid var(--border); background: var(--surface-1); color: var(--text-primary); white-space: nowrap; }
+  .mini:disabled { opacity: .5; cursor: default; }
+  tr.pending td { background: color-mix(in srgb, var(--warning) 10%, transparent); }
+  .dec { display: grid; grid-template-columns: auto 1fr; gap: 20px; align-items: start; }
+  @media (max-width: 700px) { .dec { grid-template-columns: 1fr; } }
+  .dec img { image-rendering: pixelated; height: 120px; border-radius: 6px; background: var(--grid); display: block; }
+  .dec .read { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; margin: 8px 0 2px; }
+  .dec input { font: inherit; font-size: 18px; width: 90px; letter-spacing: 4px; text-align: center; color: var(--text-primary);
+    background: var(--page); border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; }
+  .chips { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 6px; }
+  .chip { font-size: 12px; min-width: 34px; text-align: center; padding: 3px 6px; border-radius: 6px; border: 1px solid var(--border);
+    font-variant-numeric: tabular-nums; }
+  .chip.has { background: var(--button); color: var(--button-text); border-color: transparent; }
+  .s-rejected i { background: var(--serious); }
+  .s-capture_failed i { background: var(--critical); }
+  a { color: inherit; }
+  .toast { margin-left: 8px; font-size: 13px; color: var(--text-secondary); }
+  .sched { display: grid; grid-template-columns: 1fr auto; gap: 16px; align-items: start; margin-bottom: 16px; }
+  @media (max-width: 820px) { .sched { grid-template-columns: 1fr; } }
+  .sched-rows { display: grid; gap: 10px; margin-top: 6px; }
+  .sched-row { display: grid; grid-template-columns: 28px 1fr; gap: 6px; align-items: start; }
+  .sched-row .ico { font-size: 18px; line-height: 1.4; }
+  .sched-row .main { font-weight: 600; }
+  .sched-row .sub { color: var(--text-secondary); font-size: 13px; }
+  .sched-actions { display: flex; flex-direction: column; gap: 8px; min-width: 210px; }
+  .sched-actions .btn { justify-content: center; }
+  .note { color: var(--text-secondary); font-size: 12px; }
+  .settings { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--grid); display: none; }
+  .settings.open { display: block; }
+  .field { margin-bottom: 14px; }
+  .field > label, .field > .flabel { display: block; font-size: 13px; color: var(--text-secondary); margin-bottom: 6px; }
+  .field input[type=time], .field input[type=number], .field textarea {
+    font: inherit; color: var(--text-primary); background: var(--page); border: 1px solid var(--border);
+    border-radius: 8px; padding: 7px 10px;
+  }
+  .field input[type=number] { width: 90px; }
+  .field textarea { width: 100%; min-height: 84px; resize: vertical; line-height: 1.5; }
+  .months { display: flex; flex-wrap: wrap; gap: 6px; }
+  .months button {
+    font: inherit; font-size: 13px; min-width: 52px; padding: 6px 0; border-radius: 8px; cursor: pointer;
+    border: 1px solid var(--border); background: var(--surface-1); color: var(--text-primary);
+  }
+  .months button[aria-pressed=true] { background: var(--button); color: var(--button-text); border-color: transparent; }
+  .preview { white-space: pre-wrap; background: var(--page); border: 1px dashed var(--axis); border-radius: 8px; padding: 10px 12px; font-size: 14px; }
+  .switch { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font-size: 14px; }
+  .form-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .err { color: var(--critical); font-size: 13px; }
+</style>
+</head>
+<body>
+<div class="viz-root">
+<div class="wrap">
+  <header>
+    <h1>🔥 瓦斯表儀表板 <span class="build" id="build"></span></h1>
+    <span class="muted" id="updated"></span>
+    <button class="btn primary" id="readNow">立即讀取一次</button>
+    <a class="btn" href="/export.csv">下載 CSV</a>
+    <a class="btn" href="/logs">執行紀錄</a>
+    <span class="toast" id="toast" role="status"></span>
+  </header>
+
+  <section class="tiles" aria-label="摘要">
+    <div class="card tile hero"><div class="label">目前度數</div><div class="value" id="tLatest">–</div><div class="sub" id="tLatestSub"></div></div>
+    <div class="card tile"><div class="label">近 7 天用量</div><div class="value" id="tWeek">–</div><div class="sub" id="tWeekSub"></div></div>
+    <div class="card tile"><div class="label">本月用量</div><div class="value" id="tMonth">–</div><div class="sub" id="tMonthSub"></div></div>
+    <div class="card tile"><div class="label">最近一次讀取</div><div class="value" style="font-size:20px" id="tLast">–</div><div class="sub" id="tLastSub"></div></div>
+  </section>
+
+  <section class="card" style="margin-bottom:16px" aria-labelledby="schedTitle">
+    <div class="sched">
+      <div>
+        <h2 id="schedTitle">排程與 LINE 回報</h2>
+        <div class="sched-rows">
+          <div class="sched-row"><span class="ico" aria-hidden="true">🕛</span>
+            <div><div class="main" id="sDaily">–</div><div class="sub" id="sDailySub"></div></div></div>
+          <div class="sched-row"><span class="ico" aria-hidden="true">📅</span>
+            <div><div class="main" id="sReport">–</div><div class="sub" id="sReportSub"></div></div></div>
+          <div class="sched-row"><span class="ico" aria-hidden="true">💬</span>
+            <div><div class="main" id="sGroups">–</div><div class="sub" id="sGroupsSub"></div></div></div>
+        </div>
+      </div>
+      <div class="sched-actions">
+        <button class="btn primary" id="lineNow">立即在 LINE 報一次</button>
+        <button class="btn" id="editBtn" aria-expanded="false" aria-controls="settings">修改設定</button>
+        <span class="note" id="lineNote"></span>
+      </div>
+    </div>
+
+    <form class="settings" id="settings" autocomplete="off">
+      <div class="field">
+        <label for="fTime">每天自動記錄的時間</label>
+        <input type="time" id="fTime" required>
+      </div>
+      <div class="field">
+        <label class="switch"><input type="checkbox" id="fEnabled"> 定期在 LINE 回報</label>
+      </div>
+      <div class="field">
+        <span class="flabel">回報的月份</span>
+        <div class="months" id="fMonths" role="group" aria-label="回報的月份"></div>
+      </div>
+      <div class="field">
+        <label for="fDay">回報的日期（每月幾號，遇到小月用月底）</label>
+        <input type="number" id="fDay" min="1" max="31" required>
+      </div>
+      <div class="field">
+        <label for="fMsg">回報文字（{reading} = 度數，{time} = 截圖時間；後面會附截圖）</label>
+        <textarea id="fMsg" required></textarea>
+      </div>
+      <div class="field">
+        <span class="flabel">預覽</span>
+        <div class="preview" id="fPreview"></div>
+      </div>
+      <div class="form-actions">
+        <button class="btn primary" type="submit" id="saveBtn">儲存</button>
+        <button class="btn" type="button" id="cancelBtn">取消</button>
+        <span class="err" id="formErr" role="alert"></span>
+      </div>
+    </form>
+  </section>
+
+  <section class="grid2">
+    <div class="card">
+      <h2>每日用量（m³）</h2>
+      <p class="caveat">相鄰兩天中午讀數的差（讀得到小數時精確到 0.01 m³）。漏記的日子會平均分攤，懸停可看細節。</p>
+      <div class="chart" id="usageChart"></div>
+    </div>
+    <div class="card snapshot">
+      <h2>最新截圖</h2>
+      <p class="caveat" id="snapCaption">每次讀取都會更新</p>
+      <a href="/latest.jpg" target="_blank"><img id="snap" alt="瓦斯表最新截圖" src="/latest.jpg" onerror="this.closest('a').outerHTML='<div class=&quot;empty&quot;>還沒有截圖</div>'"></a>
+    </div>
+  </section>
+
+  <section class="card" style="margin-bottom:16px">
+    <h2>度數走勢（m³）</h2>
+    <p class="caveat">每天一筆：優先用中午排程的讀數，沒有的話用當天最接近中午的成功讀數。</p>
+    <div class="chart" id="readingChart"></div>
+  </section>
+
+  <section class="card" style="margin-bottom:16px" id="decCard" hidden>
+    <h2>小數辨識</h2>
+    <p class="caveat">小數點後的紅色數字（只讀前兩位）。還沒學過的數字會顯示 ?：看下面放大圖，輸入看到的數字按「教它」，學過 0～9 就會自己認。</p>
+    <div class="dec">
+      <div>
+        <img id="decImg" alt="最近一次的小數格放大圖">
+        <div class="note" id="decWhen"></div>
+      </div>
+      <div>
+        <div class="read" id="decRead">–</div>
+        <div class="note" id="decReadSub"></div>
+        <form id="decForm" class="form-actions" style="margin-top:12px">
+          <label for="decInput" class="note">我看到的小數：</label>
+          <input id="decInput" inputmode="numeric" autocomplete="off" pattern="[0-9]*" placeholder="46">
+          <button class="btn primary" type="submit" id="decBtn">教它</button>
+          <span class="err" id="decErr" role="alert"></span>
+        </form>
+        <div class="note" style="margin-top:12px">已有樣本的數字：</div>
+        <div class="chips" id="decChips"></div>
+        <p class="note" id="checkDesc" style="margin-top:12px"></p>
+      </div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>讀數紀錄</h2>
+    <p class="caveat">最近 200 筆，包含失敗的嘗試。「待確認」是讀到了但增加量不合理（或比上次少）：之後的讀數接得上就會自動確認，也可以自己按「正確」或「誤讀」。</p>
+    <div class="table-scroll">
+      <table>
+        <thead><tr><th>時間</th><th>度數</th><th>狀態</th><th>來源</th><th>備註</th><th>截圖</th><th></th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+  </section>
+</div>
+</div>
+
+<script>
+const STATUS = {
+  ok: ["✓", "成功"], unknown_digit: ["?", "數字不確定"],
+  rejected: ["!", "判定誤讀"], capture_failed: ["✕", "截圖失敗"], pending: ["…", "待確認"],
+};
+const SOURCE = { schedule: "每日排程", line: "LINE 查詢", cli: "手動執行", dashboard: "儀表板", report: "定期回報" };
+const $ = (id) => document.getElementById(id);
+const fmtTime = (iso) => {
+  const d = new Date(iso);
+  return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+};
+const fmtDay = (s) => { const [, m, d] = s.split("-"); return `${+m}/${+d}`; };
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const NS = "http://www.w3.org/2000/svg";
+let DATA = null;
+
+function el(tag, attrs = {}, parent) {
+  const e = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+
+function niceTicks(min, max, count = 4) {
+  if (min === max) { min -= 1; max += 1; }
+  const raw = (max - min) / count;
+  const mag = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 5, 10].map((m) => m * mag).find((s) => s >= raw);
+  const start = Math.floor(min / step) * step, end = Math.ceil(max / step) * step;
+  const ticks = [];
+  for (let v = start; v <= end + step / 2; v += step) ticks.push(+v.toFixed(6));
+  return { ticks, lo: start, hi: end };
+}
+
+function tooltip(container) {
+  let tip = container.querySelector(".tip");
+  if (!tip) { tip = document.createElement("div"); tip.className = "tip"; container.appendChild(tip); }
+  return {
+    show(html, x, y) {
+      tip.innerHTML = html; tip.style.display = "block";
+      const w = tip.offsetWidth, cw = container.clientWidth;
+      tip.style.left = Math.min(Math.max(0, x - w / 2), cw - w) + "px";
+      tip.style.top = Math.max(0, y - tip.offsetHeight - 12) + "px";
+    },
+    hide() { tip.style.display = "none"; },
+  };
+}
+
+// ---------- 每日用量：直條 ----------
+function drawUsage() {
+  const box = $("usageChart");
+  box.innerHTML = "";
+  const data = DATA.usage.slice(-60);
+  if (data.length === 0) {
+    box.innerHTML = '<div class="empty">至少要有兩天的紀錄才算得出每日用量。<br>每天中午會自動記一筆。</div>';
+    return;
+  }
+  const W = box.clientWidth, H = 240, m = { t: 20, r: 8, b: 26, l: 36 };
+  const iw = W - m.l - m.r, ih = H - m.t - m.b;
+  const { ticks, hi } = niceTicks(0, Math.max(1, ...data.map((d) => d.per_day)), 4);
+  const y = (v) => m.t + ih - (v / hi) * ih;
+  const band = iw / data.length;
+  const bw = Math.min(24, Math.max(2, band - 2));
+  const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, height: H, role: "img",
+    "aria-label": `每日用量直條圖，共 ${data.length} 天，最近一天 ${data.at(-1).per_day} m³` }, box);
+
+  for (const t of ticks) {
+    el("line", { x1: m.l, x2: W - m.r, y1: y(t), y2: y(t), stroke: t === 0 ? "var(--axis)" : "var(--grid)", "stroke-width": 1 }, svg);
+    el("text", { x: m.l - 8, y: y(t) + 4, "text-anchor": "end" }, svg).textContent = t;
+  }
+  const every = Math.ceil(data.length / Math.max(1, Math.floor(iw / 48)));
+  data.forEach((d, i) => {
+    const cx = m.l + band * i + band / 2;
+    const x0 = cx - bw / 2, top = y(d.per_day), base = y(0);
+    if (d.per_day > 0) {
+      const r = Math.min(4, bw / 2, base - top);
+      el("path", { d: `M${x0},${base} V${top + r} Q${x0},${top} ${x0 + r},${top} H${x0 + bw - r} Q${x0 + bw},${top} ${x0 + bw},${top + r} V${base} Z`,
+        fill: "var(--series-1)", opacity: d.gap_days > 1 ? 0.55 : 1 }, svg);
+    }
+    const last = data.length - 1;
+    if (i === last || (i % every === 0 && last - i >= every * 0.8)) {  // 最後一個標籤固定顯示，太靠近的就略過
+      el("text", { x: cx, y: H - 6, "text-anchor": "middle" }, svg).textContent = fmtDay(d.day);
+    }
+    if (i === data.length - 1) {
+      el("text", { x: cx, y: top - 6, "text-anchor": "middle", class: "value-label" }, svg).textContent = d.per_day;
+    }
+    const hit = el("rect", { x: m.l + band * i, y: m.t, width: band, height: ih, fill: "transparent" }, svg);
+    const tip = tooltip(box);
+    const html = d.gap_days > 1
+      ? `<b>${fmtDay(d.from)} → ${fmtDay(d.day)}</b><br>${d.gap_days} 天共 ${d.total} m³<br>平均每天 ${d.per_day} m³`
+      : `<b>${fmtDay(d.day)}</b><br>用量 ${d.total} m³`;
+    hit.addEventListener("mousemove", () => tip.show(html, cx, top));
+    hit.addEventListener("mouseleave", () => tip.hide());
+  });
+}
+
+// ---------- 度數走勢：折線 ----------
+function drawReading() {
+  const box = $("readingChart");
+  box.innerHTML = "";
+  const data = DATA.daily;
+  if (data.length === 0) { box.innerHTML = '<div class="empty">還沒有成功的讀數</div>'; return; }
+  const W = box.clientWidth, H = 240, m = { t: 20, r: 56, b: 26, l: 48 };
+  const iw = W - m.l - m.r, ih = H - m.t - m.b;
+  const vals = data.map((d) => d.reading);
+  const { ticks, lo, hi } = niceTicks(Math.min(...vals), Math.max(...vals), 4);
+  const t0 = new Date(data[0].day).getTime(), t1 = new Date(data.at(-1).day).getTime();
+  const x = (d) => m.l + (t1 === t0 ? iw / 2 : ((new Date(d.day).getTime() - t0) / (t1 - t0)) * iw);
+  const y = (v) => m.t + ih - ((v - lo) / (hi - lo)) * ih;
+  const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, height: H, role: "img",
+    "aria-label": `度數走勢折線圖，${data.length} 天，目前 ${vals.at(-1)} m³` }, box);
+
+  for (const t of ticks) {
+    el("line", { x1: m.l, x2: W - m.r, y1: y(t), y2: y(t), stroke: "var(--grid)", "stroke-width": 1 }, svg);
+    el("text", { x: m.l - 8, y: y(t) + 4, "text-anchor": "end" }, svg).textContent = t.toLocaleString();
+  }
+  const labelCount = Math.max(2, Math.floor(iw / 64));
+  const step = Math.max(1, Math.ceil(data.length / labelCount));
+  data.forEach((d, i) => {
+    const lastX = x(data.at(-1));
+    if (i === data.length - 1 || (i % step === 0 && lastX - x(d) >= 44)) {
+      el("text", { x: x(d), y: H - 6, "text-anchor": "middle" }, svg).textContent = fmtDay(d.day);
+    }
+  });
+  const pts = data.map((d) => `${x(d)},${y(d.reading)}`).join(" ");
+  if (data.length > 1) {
+    el("polygon", { points: `${x(data[0])},${y(lo)} ${pts} ${x(data.at(-1))},${y(lo)}`, fill: "var(--series-1-wash)" }, svg);
+    el("polyline", { points: pts, fill: "none", stroke: "var(--series-1)", "stroke-width": 2,
+      "stroke-linejoin": "round", "stroke-linecap": "round" }, svg);
+  }
+  const last = data.at(-1);
+  el("circle", { cx: x(last), cy: y(last.reading), r: 4, fill: "var(--series-1)", stroke: "var(--surface-1)", "stroke-width": 2 }, svg);
+  el("text", { x: x(last) + 8, y: y(last.reading) + 4, class: "value-label" }, svg).textContent = last.display || last.reading;
+
+  // 十字線 + 提示
+  const cross = el("line", { y1: m.t, y2: m.t + ih, stroke: "var(--axis)", "stroke-width": 1, visibility: "hidden" }, svg);
+  const dot = el("circle", { r: 4, fill: "var(--series-1)", stroke: "var(--surface-1)", "stroke-width": 2, visibility: "hidden" }, svg);
+  const tip = tooltip(box);
+  const hit = el("rect", { x: m.l, y: m.t, width: iw, height: ih, fill: "transparent" }, svg);
+  hit.addEventListener("mousemove", (ev) => {
+    const r = svg.getBoundingClientRect();
+    const mx = (ev.clientX - r.left) * (W / r.width);
+    const d = data.reduce((a, b) => (Math.abs(x(b) - mx) < Math.abs(x(a) - mx) ? b : a));
+    cross.setAttribute("x1", x(d)); cross.setAttribute("x2", x(d)); cross.setAttribute("visibility", "visible");
+    dot.setAttribute("cx", x(d)); dot.setAttribute("cy", y(d.reading)); dot.setAttribute("visibility", "visible");
+    tip.show(`<b>${fmtDay(d.day)}</b><br>${esc(d.display || d.reading)} m³<br><span class="muted">${fmtTime(d.time)}・${SOURCE[d.source] || d.source}</span>`,
+      x(d) * (r.width / W), y(d.reading) * (r.height / H));
+  });
+  hit.addEventListener("mouseleave", () => { cross.setAttribute("visibility", "hidden"); dot.setAttribute("visibility", "hidden"); tip.hide(); });
+}
+
+function statusHtml(s) {
+  const [icon, label] = STATUS[s] || ["·", s];
+  return `<span class="status s-${esc(s)}"><i aria-hidden="true">${icon}</i>${label}</span>`;
+}
+
+function render() {
+  const s = DATA.summary;
+  $("updated").textContent = "更新於 " + fmtTime(DATA.generated);
+  $("build").textContent = `v${DATA.version}・` + (DATA.build_time ? `build ${DATA.build_time}` : "本機執行");
+  if (s.latest) {
+    $("tLatest").innerHTML = `${esc(s.latest.display)}<small>m³</small>`;
+    $("tLatestSub").textContent = "讀取於 " + fmtTime(s.latest.time) + (s.pending ? `・有 ${s.pending} 筆待確認` : "");
+  }
+  const usageTile = (id, u, emptyText) => {
+    if (u) {
+      $(id).innerHTML = `${u.value}<small>m³</small>`;
+      $(id + "Sub").textContent = `從 ${fmtDay(u.since)} 起算`;
+    } else {
+      $(id).textContent = "–";
+      $(id + "Sub").textContent = emptyText;
+    }
+  };
+  usageTile("tWeek", s.week, "要有 7 天前的紀錄才能計算");
+  usageTile("tMonth", s.month, "要有上個月底的紀錄才能計算");
+  if (s.last_attempt) {
+    $("tLast").innerHTML = statusHtml(s.last_attempt.status);
+    $("tLastSub").textContent = `${fmtTime(s.last_attempt.time)}・${SOURCE[s.last_attempt.source] || s.last_attempt.source || "—"}`;
+  }
+  $("rows").innerHTML = DATA.records.map((r) => `<tr class="${r.status === "pending" ? "pending" : ""}">
+      <td>${fmtTime(r.time)}</td>
+      <td class="num">${esc(r.display) || "–"}</td>
+      <td>${statusHtml(r.status)}</td>
+      <td>${esc(SOURCE[r.source] || r.source)}</td>
+      <td class="muted">${esc(r.note)}</td>
+      <td>${r.image ? `<a href="/shot/${encodeURIComponent(r.image)}" target="_blank">查看</a>` : ""}</td>
+      <td>${rowActions(r)}</td>
+    </tr>`).join("");
+  renderDecimal();
+  drawUsage();
+  drawReading();
+}
+
+function rowActions(r) {
+  if (r.status === "pending") {
+    return `<div class="row-actions"><button class="mini" data-id="${r.id}" data-to="ok">✓ 正確</button>`
+      + `<button class="mini" data-id="${r.id}" data-to="rejected">✕ 誤讀</button></div>`;
+  }
+  if (r.status === "ok" && r.display) return `<button class="mini" data-id="${r.id}" data-to="rejected" title="這筆讀錯了">標成誤讀</button>`;
+  if (r.status === "rejected" && r.display) return `<button class="mini" data-id="${r.id}" data-to="ok" title="這筆其實是對的">其實正確</button>`;
+  return "";
+}
+
+$("rows").addEventListener("click", async (e) => {
+  const b = e.target.closest("button[data-id]");
+  if (!b) return;
+  const row = DATA.records.find((r) => String(r.id) === b.dataset.id);
+  const to = b.dataset.to;
+  if (!confirm(`把 ${fmtTime(row.time)} 的讀數 ${row.display} 標成「${to === "ok" ? "正確" : "誤讀"}」？`)) return;
+  b.disabled = true;
+  const r = await fetch(`/api/records/${b.dataset.id}/status`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: to }) });
+  const j = await r.json();
+  $("toast").textContent = r.ok ? "✓ 已更新" : (j.error || "更新失敗");
+  await load();
+});
+
+function renderDecimal() {
+  const d = DATA.decimal;
+  $("decCard").hidden = !d || !d.enabled;
+  if (!d || !d.enabled) return;
+  $("decChips").innerHTML = [...Array(10).keys()].map((n) =>
+    `<span class="chip ${d.counts[n] ? "has" : ""}" title="${d.counts[n] || 0} 個樣本">${n}${d.counts[n] ? `·${d.counts[n]}` : ""}</span>`).join("");
+  $("checkDesc").textContent = "合理範圍：" + DATA.check;
+  $("decInput").maxLength = d.read_digits;
+  const l = d.latest;
+  if (!l) {
+    $("decImg").removeAttribute("src"); $("decRead").textContent = "–";
+    $("decReadSub").textContent = "下次讀取後就會出現小數格的放大圖"; $("decForm").hidden = true;
+    return;
+  }
+  $("decForm").hidden = false;
+  $("decImg").src = `/cells/${encodeURIComponent(l.cells)}.png?t=${encodeURIComponent(l.time)}`;
+  $("decWhen").textContent = `${fmtTime(l.time)} 的讀數・已增強對比`;
+  const shown = l.reading == null ? "–" : `${l.reading}.${(l.decimals || "").padEnd(d.read_digits, "?")}`;
+  $("decRead").textContent = shown;
+  $("decReadSub").textContent = l.decimals.length >= d.read_digits ? "小數都認得 ✓（如果認錯了，一樣可以輸入正確的數字）"
+    : (d.missing.length ? `還沒學過：${d.missing.join("、")}` : "這次有一位看不清楚（可能剛好在轉）");
+}
+
+$("decForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const digits = $("decInput").value.trim();
+  $("decErr").textContent = "";
+  if (!/^[0-9]+$/.test(digits)) { $("decErr").textContent = "請輸入數字"; return; }
+  $("decBtn").disabled = true;
+  try {
+    const r = await fetch("/api/decimal/teach", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: DATA.decimal.latest.id, digits }) });
+    const j = await r.json();
+    if (!r.ok) { $("decErr").textContent = j.error || "失敗"; return; }
+    $("decInput").value = "";
+    $("toast").textContent = `✓ 已學會 .${digits}`;
+    await load();
+  } catch (err) {
+    $("decErr").textContent = "失敗：" + err;
+  } finally {
+    $("decBtn").disabled = false;
+  }
+});
+
+async function load() {
+  DATA = await (await fetch("/api/data", { cache: "no-store" })).json();
+  render();
+  $("snap").src = "/latest.jpg?t=" + Date.now();
+}
+
+$("readNow").addEventListener("click", async () => {
+  const b = $("readNow");
+  b.disabled = true; $("toast").textContent = "截圖辨識中，約 10～40 秒…";
+  try {
+    const r = await (await fetch("/api/read-now", { method: "POST" })).json();
+    $("toast").textContent = r.status === "ok" ? `✓ 讀到 ${r.value} m³`
+      : `${(STATUS[r.status] || ["", r.status])[1]}：${r.value ? r.value + " m³，" : ""}${r.problem || r.text}`;
+    await load();
+  } catch (e) {
+    $("toast").textContent = "讀取失敗：" + e;
+  } finally {
+    b.disabled = false;
+  }
+});
+
+// ---------- 排程與 LINE 回報 ----------
+let SETTINGS = null;
+const fmtWhen = (iso) => {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  const w = "日一二三四五六"[d.getDay()];
+  return `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}（${w}）${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+};
+
+function renderSettings() {
+  const s = SETTINGS;
+  $("sDaily").textContent = s.schedule_enabled ? `每天 ${s.daily_times.join("、")} 自動記錄一次` : "每日自動記錄已關閉";
+  $("sDailySub").textContent = s.schedule_enabled ? `只存進資料庫，不發 LINE・下一次：${fmtWhen(s.next_record)}` : "";
+  if (s.report_enabled) {
+    $("sReport").textContent = `${s.months.join("、")} 月的 ${s.day} 日，${s.daily_time} 記錄後報到 LINE`;
+    $("sReportSub").textContent = `那次讀取失敗就不報・下一次：${fmtWhen(s.next_report)}`;
+  } else {
+    $("sReport").textContent = "定期 LINE 回報已關閉";
+    $("sReportSub").textContent = "";
+  }
+  const groups = s.chat_count - s.user_count;
+  const parts = [s.user_count ? `${s.user_count} 個一對一聊天` : "", groups ? `${groups} 個群組` : ""].filter(Boolean);
+  $("sGroups").textContent = s.chat_count ? `會送到 ${parts.join("、")}` : "還沒有可以送的聊天";
+  const lr = s.last_report;
+  $("sGroupsSub").textContent = s.chat_count
+    ? (lr ? `最近一次回報：${fmtWhen(lr.time)}・${lr.reading} m³` : "還沒有回報過")
+    : "傳一句話給瓦斯小幫手，或把它拉進群組，就會記住";
+  const b = $("lineNow");
+  b.disabled = !s.line_running || !s.chat_count;
+  $("lineNote").textContent = !s.line_running ? "LINE Bot 沒有在執行" : !s.chat_count ? "還沒有可以送的聊天" : "會先截圖，再發到 LINE";
+}
+
+function fillForm() {
+  const s = SETTINGS;
+  $("fTime").value = s.daily_time;
+  $("fEnabled").checked = s.report_enabled;
+  $("fDay").value = s.day;
+  $("fMsg").value = s.message;
+  $("fMonths").innerHTML = Array.from({ length: 12 }, (_, i) =>
+    `<button type="button" data-m="${i + 1}" aria-pressed="${s.months.includes(i + 1)}">${i + 1} 月</button>`).join("");
+  $("formErr").textContent = "";
+  updatePreview();
+}
+
+function updatePreview() {
+  const now = new Date();
+  const pad = (x) => String(x).padStart(2, "0");
+  const t = `${pad(now.getMonth() + 1)}/${pad(now.getDate())} ${$("fTime").value || "12:00"}`;
+  const v = DATA?.summary?.latest?.display ?? "1533.46";
+  $("fPreview").textContent = $("fMsg").value.replaceAll("{reading}", v).replaceAll("{time}", t) + "\n［瓦斯表截圖］";
+}
+
+async function loadSettings() {
+  SETTINGS = await (await fetch("/api/settings", { cache: "no-store" })).json();
+  renderSettings();
+}
+
+function toggleForm(open) {
+  $("settings").classList.toggle("open", open);
+  $("editBtn").setAttribute("aria-expanded", String(open));
+  if (open) fillForm();
+}
+
+$("editBtn").addEventListener("click", () => toggleForm(!$("settings").classList.contains("open")));
+$("cancelBtn").addEventListener("click", () => toggleForm(false));
+$("fMonths").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-m]");
+  if (b) b.setAttribute("aria-pressed", String(b.getAttribute("aria-pressed") !== "true"));
+});
+["fMsg", "fTime"].forEach((id) => $(id).addEventListener("input", updatePreview));
+$("settings").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const body = {
+    daily_time: $("fTime").value,
+    report_enabled: $("fEnabled").checked,
+    months: [...$("fMonths").querySelectorAll("button[aria-pressed=true]")].map((b) => +b.dataset.m),
+    day: +$("fDay").value,
+    message: $("fMsg").value,
+  };
+  $("saveBtn").disabled = true;
+  try {
+    const r = await fetch("/api/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const j = await r.json();
+    if (!r.ok) { $("formErr").textContent = j.error || "儲存失敗"; return; }
+    SETTINGS = j; renderSettings(); toggleForm(false);
+    $("toast").textContent = "✓ 設定已儲存，馬上生效";
+  } catch (err) {
+    $("formErr").textContent = "儲存失敗：" + err;
+  } finally {
+    $("saveBtn").disabled = false;
+  }
+});
+
+$("lineNow").addEventListener("click", async () => {
+  if (!confirm(`要現在截圖，並把度數發到 LINE（${SETTINGS.chat_count} 個聊天）嗎？`)) return;
+  const b = $("lineNow");
+  b.disabled = true; $("toast").textContent = "截圖辨識中，讀到後會發到 LINE…";
+  try {
+    const j = await (await fetch("/api/report-now", { method: "POST" })).json();
+    $("toast").textContent = j.error ? `沒有發到 LINE：${j.error}` : `✓ 已發到 LINE ${j.sent} 個聊天（${j.value} m³）`;
+    await Promise.all([load(), loadSettings()]);
+  } catch (err) {
+    $("toast").textContent = "失敗：" + err;
+  } finally {
+    renderSettings();
+  }
+});
+
+let resizeTimer;
+window.addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => DATA && render(), 150); });
+load().then(loadSettings);
+setInterval(() => { load(); loadSettings(); }, 5 * 60 * 1000);
+</script>
+</body>
+</html>

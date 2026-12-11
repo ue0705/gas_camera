@@ -1,0 +1,92 @@
+# 瓦斯表辨識設定。攝影機帳密放在 .env 的 RTSP_URL，不要寫在這裡。
+
+[camera]
+stream = "stream1"            # 先用這個串流：stream1 = 1080p，stream2 = 720p
+fallback_stream = "stream2"   # 上面那個逾時或失敗時改用這個；不想備援就設成 ""
+# 不管用哪個串流，截下來都會縮放成 1280x720，[meter] 的格子位置和數字樣本才對得上
+timeout_sec = 30     # 每個串流單次截圖的逾時上限
+frames = 8           # 一次抓幾張畫面取中位數（去雜訊，小數比較清楚）；設 1 就是只抓一張
+retries = 1          # 兩個串流都失敗後，再重來幾輪（LINE 查詢固定只跑 1 輪，才來得及回覆）
+
+[meter]
+# 4 位整數在 1280x720 畫面上的位置（像素）。攝影機被移動過就要重新量。
+# 用 `uv run python -m gas_meter --debug` 會輸出 data/debug_cells.png，可檢查格子有沒有對準數字。
+digit_centers_x = [501, 532, 564, 595]  # 每一位數字的中心 x（左到右）
+digit_top = 331
+digit_bottom = 367
+digit_half_width = 13
+search_margin = 4     # 允許攝影機稍微偏移的像素
+
+# 比對門檻：最像的數字分數要 >= min_score，且比第二像的數字高出 min_margin 以上
+# 實測（2026-12-11，夜視畫面）：正確數字 0.96~0.99，認錯的數字（例如 5 對 3）最高 0.91
+min_score = 0.95
+min_margin = 0.04
+
+max_increase = 50     # 和上一次讀數相比最多允許增加幾度，超過一定是誤讀（不會自動確認）
+
+[decimal]
+# 小數點後的紅色數字。位置一樣用 1280x720 的座標，實際會從原始解析度（stream1 = 1080p）的畫面切出來
+enabled = true
+read_digits = 2                       # 讀幾位小數（第 3 位常在轉動，不讀）
+centers_x = [628, 659, 691]           # 每一位小數的中心 x（左到右）
+top = 338
+bottom = 363
+half_width = 9
+search_margin = 3
+# 比對門檻（小數對比較低，門檻比整數低）；還沒有樣本的數字會是 ?，請在儀表板「教數字」
+min_score = 0.85
+min_margin = 0.05
+
+[check]
+# 讀數合理性檢查：不能比上次少；增加量要在「依過去用量算出的合理範圍」內
+# 不合理的讀數會標成「待確認」，之後連續兩次讀數都接得上它就自動確認，也可以在儀表板手動確認
+warmup_days = 14          # 累積幾天的每日用量後，才用歷史資料算上限（之前用寬鬆上限）
+loose_per_day = 5.0       # 資料還不夠時，每天最多允許用幾度
+factor = 2.5              # 上限 = 過去每日用量的第 90 百分位 × factor（平日、週六日分開算）
+floor_per_day = 0.5       # 上限最少每天這麼多度
+slack = 0.3               # 額外容許的誤差（度）
+
+[line]
+# 在群組或私訊輸入以下任一句（整句完全相同才會回應，避免聊天時誤觸）
+keywords = ["報瓦斯", "瓦斯度數", "瓦斯表"]
+help_keywords = ["瓦斯說明"]
+send_image = true      # 回覆時附上截圖
+port = 8765            # 本機伺服器的 port（只開在 127.0.0.1，外部透過 Cloudflare 通道連進來）
+# LINE 要用公開的 HTTPS 網址把訊息送進來。預設自動開 Cloudflare 臨時通道並更新 LINE 的 Webhook 網址；
+# 如果你有自己的網域或 ngrok 固定網址，把它填在 public_url，就不會開臨時通道。
+public_url = ""
+
+[schedule]
+# 每天自動讀數的時間（存進資料庫；只有 [report] 指定的日子會發 LINE）。可以設多個，例如 ["12:00", "00:00"]
+enabled = true
+daily_times = ["12:00"]
+retry_count = 6          # 失敗時再重試幾次
+retry_interval_min = 5   # 每次重試間隔幾分鐘
+catch_up = true          # Bot 啟動時若已過今天的時間、今天還沒紀錄，就馬上補讀一次
+
+[report]
+# 定期回報：在這些日子，把當天中午排程（[schedule]）讀到的度數主動發到 LINE
+# 不另外截圖；中午那次讀取失敗就不報，也不補報
+enabled = true
+months = [2, 4, 6, 8, 10, 12]   # 哪些月份
+day = 24                        # 幾號（設 31 遇到小月會用月底）
+
+# 回報的文字（定期回報和「報瓦斯」成功時都用這個），後面會附上瓦斯表截圖
+# {reading} = 度數，{time} = 截圖時間（例如 12/11 06:54）
+message = """
+1.地址: <地址>
+2.瓦斯表度數：{reading} m³, 截圖時間 {time}"""
+# 送到哪裡：留空 = Bot 目前所有的聊天（一對一的好友＋所在的群組，傳訊息或拉進群組時自動記住，被封鎖或踢出就不送）
+# 也可以填 ID 指定，例如 ["Cxxxxxxxx"]（ID 會印在終端機上）
+to = []
+
+[dashboard]
+# 網頁儀表板。host = "0.0.0.0" 讓同一個 Wi-Fi 的手機也能看；只想在這台 Mac 上看就改成 "127.0.0.1"
+# 儀表板不會經過 Cloudflare 通道，外網看不到
+enabled = true
+host = "0.0.0.0"
+port = 8788
+
+[storage]
+data_dir = "data"            # 讀數紀錄、最新截圖、無法辨識的截圖
+templates_dir = "templates"  # 0~9 的數字樣本圖（用 label 指令建立）

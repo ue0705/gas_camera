@@ -1,0 +1,168 @@
+"""讀一次度數：截圖 → 整數比對 → 小數比對 → 合理性檢查 → 記錄。命令列、LINE Bot、排程、儀表板共用。"""
+
+import logging
+import shutil
+import threading
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+
+import cv2
+
+from . import check
+from .capture import CaptureError, full_path, grab_frame, with_stream
+from .config import Config
+from .decimals import DecimalReading, decimal_templates, read_decimals, save_cells
+from .digits import Reading, Templates, load_gray, read_digits
+from .storage import Record, all_records, append_record, last_ok_record, records_after, set_status
+
+log = logging.getLogger("gas_bot")
+
+
+@dataclass
+class Outcome:
+    status: str                 # ok / pending（待確認）/ unknown_digit / rejected / capture_failed
+    time: datetime
+    value: int | None = None    # 整數度數（ok / pending / rejected 時有值）
+    text: str = ""              # 例如 '153?'
+    last: Record | None = None  # 這次之前最後一筆確認的紀錄
+    image: Path | None = None   # 這次的截圖
+    problem: str = ""           # 失敗或待確認的原因
+    reading: Reading | None = None
+    decimals: str = ""          # 讀到的小數，例如 '46'、'4'、''
+    decimal_reading: DecimalReading | None = None
+    note: str = ""              # 額外說明（例如「小數不採用」）
+    record_id: int | None = None
+
+    @property
+    def ok(self) -> bool:
+        return self.status == "ok"
+
+    @property
+    def display(self) -> str:
+        """1533.46 / 1533.4 / 1533"""
+        if self.value is None:
+            return ""
+        return f"{self.value}.{self.decimals}" if self.decimals else str(self.value)
+
+    @property
+    def number(self) -> float | None:
+        if self.value is None:
+            return None
+        return self.value + (int(self.decimals) / 10 ** len(self.decimals) if self.decimals else 0.0)
+
+
+_capture_lock = threading.Lock()  # LINE 查詢和每日排程不要同時開兩條串流
+
+
+def take_reading(cfg: Config, image: Path | None = None, save: bool = True,
+                 retries: int | None = None, source: str = "cli") -> Outcome:
+    """image 為 None 時從攝影機截圖。retries 可覆蓋 config 的重試次數（LINE Bot 要在時限內回覆）。
+    source 記錄是誰觸發的：schedule / line / cli / dashboard / report。"""
+    with _capture_lock:
+        return _take_reading(cfg, image, save, retries, source)
+
+
+def _decimal_part(cfg: Config, image: Path, reading: Reading) -> DecimalReading | None:
+    if cfg.decimal is None:
+        return None
+    full = full_path(image)
+    src = full if full.exists() else image
+    img = cv2.imread(str(src))
+    if img is None:
+        return None
+    try:
+        return read_decimals(img, cfg.decimal, decimal_templates(cfg.templates_dir), reading.rotated)
+    except Exception as e:  # 小數讀不到不影響整數
+        log.warning("小數辨識失敗：%s", e)
+        return None
+
+
+def _take_reading(cfg: Config, image: Path | None, save: bool, retries: int | None,
+                  source: str) -> Outcome:
+    now = datetime.now()
+    ts = now.isoformat(timespec="seconds")
+    last = last_ok_record(cfg.data_dir)
+
+    def record(rec: Record) -> int | None:
+        if not save:
+            return None
+        rec.source = source
+        return append_record(cfg.data_dir, rec)
+
+    def keep(src: Path, folder: str) -> Path:
+        if not save:
+            return src
+        dst = cfg.data_dir / folder / f"{now:%Y%m%d_%H%M%S}.jpg"
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, dst)
+        return dst
+
+    # 1. 截圖（多張取中位數，原始解析度另存一張給小數用）
+    if image is None:
+        try:
+            streams = [cfg.stream] + ([cfg.fallback_stream] if cfg.fallback_stream not in ("", cfg.stream) else [])
+            image = grab_frame([with_stream(cfg.rtsp_url, s) for s in streams], cfg.data_dir / "latest.jpg",
+                               cfg.timeout_sec, cfg.retries if retries is None else retries, cfg.frames)
+        except CaptureError as e:
+            problem = str(e).splitlines()[-1]
+            record(Record(ts, None, "capture_failed", problem))
+            return Outcome("capture_failed", now, last=last, problem=str(e))
+
+    # 2. 整數逐位比對
+    reading = read_digits(load_gray(image), cfg.layout, Templates(cfg.templates_dir))
+    text = reading.text(cfg.min_score, cfg.min_margin)
+    value = reading.value(cfg.min_score, cfg.min_margin)
+    if value is None:
+        saved = keep(image, "unknown")
+        record(Record(ts, None, "unknown_digit", f"讀到 {text}", str(saved)))
+        return Outcome("unknown_digit", now, text=text, last=last, image=saved, reading=reading,
+                       problem=f"有數字不確定：{text}")
+
+    # 3. 小數（只保留從左邊開始有把握的位數）
+    dec = _decimal_part(cfg, image, reading)
+    decimals = dec.known if dec else ""
+    cells = ""
+    if dec is not None and save:
+        cells = save_cells(dec, cfg.data_dir / "decimal_cells", f"{now:%Y%m%d_%H%M%S}")
+
+    # 4. 合理性檢查（和上一筆確認過的讀數比，依過去用量算出合理範圍）
+    new = Record(ts, value, "", value=value + (int(decimals) / 10 ** len(decimals) if decimals else 0.0),
+                 decimals=decimals, cells=cells)
+    history = all_records(cfg.data_dir)
+    caps = check.caps_from(history, cfg.check)
+    verdict = check.judge(new, last, caps, cfg.check, cfg.max_increase)
+    if verdict.drop_decimals:
+        new.decimals, new.value = "", float(value)
+    new.status = verdict.status
+    score = f"min score {min(m.score for m in reading.matches):.2f}"
+    dec_note = f"小數 {dec.text}" if dec else ""
+    note = "；".join(x for x in (verdict.reason, score, dec_note) if x)
+
+    if verdict.status in ("rejected", "pending"):
+        new.image = str(keep(image, "rejected" if verdict.status == "rejected" else "pending"))
+    new.note = note
+    rec_id = record(new)
+
+    # 5. 之前待確認的讀數：看能不能被這次證實或推翻
+    if save and verdict.status in ("ok", "pending"):
+        pendings = [p for p in records_after(cfg.data_dir, last.time if last else None, ("pending",))
+                    if p.id != rec_id]
+        res = check.resolve(last, pendings, new, caps, cfg.check)
+        for p in res.confirm:
+            if p.id is not None:
+                set_status(cfg.data_dir, p.id, "ok", res.reason_confirm)
+                log.info("✅ 待確認的讀數 %s（%s）%s", p.display, p.time, res.reason_confirm)
+        for p in res.reject:
+            if p.id is not None:
+                set_status(cfg.data_dir, p.id, "rejected", res.reason_reject)
+                log.warning("✘ 讀數 %s（%s）%s", p.display, p.time, res.reason_reject)
+        if new.status == "pending" and any(p is new for p in res.confirm):
+            new.status = "ok"
+            verdict = check.Verdict("ok", res.reason_confirm)
+
+    ok = new.status == "ok"
+    out = Outcome(new.status, now, value, text, last, Path(new.image) if new.image else image,
+                  "" if ok else verdict.reason, reading, new.decimals, dec,
+                  verdict.reason if ok else "", rec_id)
+    return out

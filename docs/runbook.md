@@ -1,0 +1,103 @@
+# 維運手冊（Runbook）
+
+正式環境：QNAP NAS（192.168.51.230）上的 Docker 容器 `gas-meter`。
+架構說明見 [arc42 文件](arc42/README.md)。
+
+## 常用網址與指令
+
+| 要做什麼 | 怎麼做 |
+|---|---|
+| 看儀表板 | http://192.168.51.230:8788 |
+| 看執行紀錄（不用 SSH） | http://192.168.51.230:8788/logs |
+| 下載所有讀數 | 儀表板「下載 CSV」 |
+| 更新程式到 NAS | 在 Mac 專案資料夾執行 `./deploy.sh`（約 1 分鐘，LINE 會斷線幾秒） |
+| SSH 進 NAS | `ssh qnap-gas`（port 2201、金鑰 `~/.ssh/qnap_gas`） |
+| NAS 上的 docker 指令 | `/share/CACHEDEV12_DATA/.qpkg/container-station/bin/docker` |
+| 看容器狀態 | `ssh qnap-gas '/share/CACHEDEV12_DATA/.qpkg/container-station/bin/docker ps --filter name=gas-meter'` |
+| 重啟容器 | `ssh qnap-gas 'cd /share/Container/gas-meter && PATH=/share/CACHEDEV12_DATA/.qpkg/container-station/bin:$PATH docker compose restart'` |
+
+> ⚠️ 同一時間只能有一個地方跑 LINE Bot。NAS 在跑時，不要在 Mac 執行 `python -m gas_meter bot`（可以用 `bot --no-line` 測試儀表板）。
+> ⚠️ 不要短時間內連續部署好幾次：Cloudflare 臨時通道會限流（429），LINE 可能斷線好幾分鐘。
+
+## 每天會發生什麼
+
+- 12:00 自動讀一次存進資料庫（不發 LINE）。失敗每 5 分鐘重試，最多 7 次。
+- 雙月 24 日（2、4、6、8、10、12 月）中午那次讀數是「成功」時，主動發到 LINE。失敗或「待確認」就不報、不補報。
+- 有人在 LINE 輸入「報瓦斯」就即時讀一次、回在同一個聊天室。
+
+## 處理狀況
+
+### 出現「數字不確定」（整數有 `?`）
+
+1. 儀表板讀數紀錄 → 那一筆的「查看」看截圖，或直接看瓦斯表。
+2. 截圖在 NAS 的 `data/unknown/<時間>.jpg`。在 NAS 容器裡建立樣本：
+
+   ```bash
+   ssh qnap-gas '/share/CACHEDEV12_DATA/.qpkg/container-station/bin/docker exec gas-meter \
+     python -m gas_meter label 1534 --image /app/data/unknown/20261211_120000.jpg'
+   ```
+
+3. 「立即讀取一次」確認讀得到。
+
+### 小數顯示 `?`（教小數）
+
+1. 儀表板「小數辨識」卡片會顯示最近一次的小數格放大圖。
+2. 輸入看到的數字（例如 `46`，只看得清第一位就輸入 `4`），按「教它」。
+3. 「已有樣本的數字」0～9 都亮起來之後就很少需要再教。白天和夜視畫面差很多，兩種都要教。
+4. 教錯了：刪掉 NAS `templates/decimal/<數字>/` 裡那張 `<時間>_d<位>.png`。
+
+### 出現「待確認」
+
+- 意思：讀到了，但比上次少、或增加量超過依過去用量算出的合理範圍。
+- 通常不用管：之後的讀數接得上就會自動確認（或判定誤讀）。
+- 想馬上處理：儀表板讀數紀錄那一筆按「✓ 正確」或「✕ 誤讀」（先看截圖）。
+- 合理範圍的說明在「小數辨識」卡片最下面；參數在 `config.toml` 的 `[check]`。
+
+### 截圖一直失敗
+
+1. 執行紀錄頁看錯誤訊息（`Connection refused` / 逾時 / 401）。
+2. Tapo App 確認攝影機在線、Wi-Fi 訊號；攝影機帳戶密碼有沒有改（改了要更新 NAS 的 `.env` 再重啟）。
+3. 從 NAS 測試 port：`ssh qnap-gas 'nc -zv 192.168.51.42 554'`。
+
+### LINE 沒反應
+
+1. 執行紀錄頁找「✅ LINE 連得到這台電腦了」。
+2. 看到 `429`：Cloudflare 限流，等幾分鐘會自己恢復（程式會退避重試）。
+3. 看到 `api.line.me` 查不到：檢查 `compose.yaml` 的 `dns` 設定。
+4. 都正常：LINE Developers 後台確認 Webhook 已啟用、Channel access token 沒過期。
+
+### 攝影機被移動過
+
+1. 在 Mac：把 NAS 的 `data/latest.jpg` 拿下來，`uv run python -m gas_meter --image latest.jpg --debug`，看 `data/debug_cells.png` 紅框有沒有對準。
+2. 調整 `[meter]` 的 `digit_centers_x` / `digit_top` / `digit_bottom`，以及 `[decimal]` 的 `centers_x` / `top` / `bottom`（都是 1280x720 座標）。
+3. 改 NAS 的 `config/config.toml`，刪掉舊樣本（`templates/` 下的數字資料夾）重建。
+
+## 修改設定
+
+- **從儀表板**：排程時間、回報月份 / 日期 / 文字 → 「修改設定」，存檔立即生效（會寫回 NAS 的 `config/config.toml`，留 `.bak`）。
+- **其他參數**：直接改 NAS 的 `/share/Container/gas-meter/config/config.toml`，再重啟容器。
+- **機密**（攝影機帳密、LINE 金鑰、`LINE_ALLOWED_IDS`）：改 NAS 的 `/share/Container/gas-meter/.env`，再重啟容器。
+
+### 新增設定區段
+
+`deploy.sh` 不會覆蓋 NAS 的 `config/config.toml`。程式新增了 `config.toml` 區段（例如 0.3.0 的 `[decimal]`、`[check]`、`[camera] frames`）時：
+
+1. 把 NAS 的設定拿下來：`ssh qnap-gas 'cat /share/Container/gas-meter/config/config.toml' > /tmp/nas.toml`
+2. 把專案 `config.toml` 的新區段合併進去（保留 NAS 上的 `[report]` 等既有設定），用 `tomllib` 確認能解析。
+3. 傳回去並備份：`ssh qnap-gas 'cd /share/Container/gas-meter/config && cp config.toml config.toml.bak && cat > config.toml' < /tmp/nas.toml`
+4. `./deploy.sh` 或重啟容器。
+
+## 發新版本
+
+1. 改程式，在 Mac 上用 `uv run python -m gas_meter --image <截圖>` 或 `bot --no-line` 測試。
+2. 有功能變動就把 `pyproject.toml` 和 `gas_meter/__init__.py` 的版本一起加一，執行 `uv lock`。
+3. 需要的話更新 NAS 設定（見上一節）。
+4. `./deploy.sh`；儀表板標題旁會顯示新版本與建置時間。
+5. 確認：執行紀錄頁看到「✅ LINE 連得到」、儀表板「立即讀取一次」成功。
+6. `git commit` 並 `git push`。
+
+## 備份
+
+- 重要資料都在 NAS 的 `/share/Container/gas-meter/`：`data/gas.db`、`templates/`、`config/`、`.env`。
+- 建議用 QNAP 的 Hybrid Backup Sync 定期備份這個資料夾；或定期從儀表板下載 CSV。
+- `templates/` 也有放在 git（從 NAS 同步回 Mac 後 commit）：`ssh qnap-gas 'cd /share/Container/gas-meter && tar -cf - templates' | tar -xf -`

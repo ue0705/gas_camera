@@ -1,0 +1,308 @@
+"""讀數紀錄存在 SQLite（data/gas.db）。第一次使用時會自動匯入舊的 readings.csv。"""
+
+import csv
+import sqlite3
+import threading
+from dataclasses import dataclass
+from datetime import date, datetime
+from pathlib import Path
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS readings (
+    id      INTEGER PRIMARY KEY AUTOINCREMENT,
+    time    TEXT    NOT NULL,             -- 本地時間 ISO 格式，例如 2026-12-11T12:00:05
+    reading INTEGER,                      -- 整數度數（m³），失敗時為 NULL
+    status  TEXT    NOT NULL,             -- ok / pending（待確認）/ unknown_digit / rejected / capture_failed
+    source  TEXT    NOT NULL DEFAULT '',  -- schedule（每日排程）/ line（LINE 查詢）/ cli（手動執行）
+    note    TEXT    NOT NULL DEFAULT '',
+    image   TEXT    NOT NULL DEFAULT ''   -- 失敗時保留的截圖路徑
+);
+CREATE INDEX IF NOT EXISTS idx_readings_time ON readings(time);
+
+-- Bot 所在的群組 / 聊天室（被拉進群組、或群組裡有人說話時記下來；被踢出時標記 left_at）
+CREATE TABLE IF NOT EXISTS chats (
+    chat_id   TEXT PRIMARY KEY,
+    kind      TEXT NOT NULL,            -- user（一對一）/ group / room
+    joined_at TEXT NOT NULL,
+    left_at   TEXT
+);
+
+-- 定期回報送出的紀錄。period 例如 2026-12，用來避免同一期重複報
+CREATE TABLE IF NOT EXISTS reports (
+    id      INTEGER PRIMARY KEY AUTOINCREMENT,
+    period  TEXT NOT NULL,
+    time    TEXT NOT NULL,
+    chat_id TEXT NOT NULL,
+    reading INTEGER,
+    status  TEXT NOT NULL,              -- sent / failed
+    note    TEXT NOT NULL DEFAULT ''
+);
+"""
+
+# 後來加的欄位（舊資料庫會自動補上）
+EXTRA_COLUMNS = {
+    "value": "REAL",                       # 含小數的度數，例如 1533.46（小數讀不出來時就是整數）
+    "decimals": "TEXT NOT NULL DEFAULT ''",  # 讀到的小數位數字，例如 '46'、'4'、''
+    "cells": "TEXT NOT NULL DEFAULT ''",     # 小數格增強圖的檔名前綴（data/decimal_cells/），教數字用
+}
+
+_lock = threading.Lock()  # Bot、排程、儀表板在不同執行緒同時讀寫
+_migrated: set[Path] = set()
+
+
+@dataclass
+class Record:
+    time: str
+    reading: int | None
+    status: str
+    note: str = ""
+    image: str = ""
+    source: str = ""
+    value: float | None = None
+    decimals: str = ""
+    cells: str = ""
+    id: int | None = None
+
+    @property
+    def number(self) -> float | None:
+        """含小數的度數；舊資料沒有 value 時用整數。"""
+        if self.value is not None:
+            return self.value
+        return None if self.reading is None else float(self.reading)
+
+    @property
+    def display(self) -> str:
+        """顯示用：1533.46、1533.4、1533。"""
+        if self.reading is None:
+            return ""
+        return f"{self.reading}.{self.decimals}" if self.decimals else str(self.reading)
+
+    @property
+    def resolution(self) -> float:
+        """這筆讀數的精度：讀到兩位小數是 0.01，只有整數是 1。"""
+        return 10.0 ** -len(self.decimals)
+
+
+def db_path(data_dir: Path) -> Path:
+    return data_dir / "gas.db"
+
+
+def connect(data_dir: Path) -> sqlite3.Connection:
+    data_dir.mkdir(parents=True, exist_ok=True)
+    path = db_path(data_dir)
+    con = sqlite3.connect(path, timeout=10)
+    con.row_factory = sqlite3.Row
+    con.executescript(SCHEMA)
+    if path not in _migrated:
+        _migrate(con)
+        _migrated.add(path)
+    _import_legacy_csv(con, data_dir)
+    return con
+
+
+def _migrate(con: sqlite3.Connection) -> None:
+    have = {r["name"] for r in con.execute("PRAGMA table_info(readings)")}
+    with con:
+        for name, decl in EXTRA_COLUMNS.items():
+            if name not in have:
+                con.execute(f"ALTER TABLE readings ADD COLUMN {name} {decl}")
+        con.execute("UPDATE readings SET value = reading WHERE value IS NULL AND reading IS NOT NULL")
+
+
+def _import_legacy_csv(con: sqlite3.Connection, data_dir: Path) -> None:
+    """把舊版的 data/readings.csv 匯入一次，匯入後改名成 readings.csv.imported。"""
+    csv_path = data_dir / "readings.csv"
+    if not csv_path.exists():
+        return
+    with open(csv_path, newline="", encoding="utf-8-sig") as f:
+        rows = [(r["time"], int(r["reading"]) if r["reading"] else None, r["status"], "cli",
+                 r.get("note", ""), r.get("image", "")) for r in csv.DictReader(f)]
+    with con:
+        con.executemany("INSERT INTO readings (time, reading, status, source, note, image) "
+                        "VALUES (?, ?, ?, ?, ?, ?)", rows)
+    backup = csv_path.with_name(f"readings.{datetime.now():%Y%m%d_%H%M%S}.csv.imported")
+    csv_path.rename(backup)
+
+
+def append_record(data_dir: Path, rec: Record) -> int:
+    if rec.value is None and rec.reading is not None:
+        rec.value = float(rec.reading)
+    with _lock:
+        con = connect(data_dir)
+        with con:
+            cur = con.execute("INSERT INTO readings (time, reading, status, source, note, image, value, decimals, cells) "
+                              "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                              (rec.time, rec.reading, rec.status, rec.source, rec.note, rec.image,
+                               rec.value, rec.decimals, rec.cells))
+        con.close()
+    rec.id = cur.lastrowid
+    return rec.id  # type: ignore[return-value]
+
+
+def _to_record(row: sqlite3.Row | None) -> Record | None:
+    if row is None:
+        return None
+    return Record(row["time"], row["reading"], row["status"], row["note"], row["image"], row["source"],
+                  row["value"], row["decimals"] or "", row["cells"] or "", row["id"])
+
+
+def get_record(data_dir: Path, rec_id: int) -> Record | None:
+    with _lock:
+        con = connect(data_dir)
+        row = con.execute("SELECT * FROM readings WHERE id = ?", (rec_id,)).fetchone()
+        con.close()
+    return _to_record(row)
+
+
+def set_status(data_dir: Path, rec_id: int, status: str, note: str | None = None) -> None:
+    """改一筆紀錄的狀態（待確認 → 確認 / 誤讀）。note 會接在原本的備註後面。"""
+    with _lock:
+        con = connect(data_dir)
+        with con:
+            if note:
+                con.execute("UPDATE readings SET status = ?, note = trim(note || '；' || ?, '；') WHERE id = ?",
+                            (status, note, rec_id))
+            else:
+                con.execute("UPDATE readings SET status = ? WHERE id = ?", (status, rec_id))
+        con.close()
+
+
+def set_decimals(data_dir: Path, rec_id: int, decimals: str) -> None:
+    """人工教過小數之後，用正確的小數更新那筆紀錄。"""
+    with _lock:
+        con = connect(data_dir)
+        with con:
+            con.execute("UPDATE readings SET decimals = ?, "
+                        "value = reading + CASE WHEN ? = '' THEN 0 ELSE CAST(? AS REAL) / ? END WHERE id = ?",
+                        (decimals, decimals, decimals or "0", 10 ** len(decimals), rec_id))
+        con.close()
+
+
+def records_after(data_dir: Path, after_time: str | None, statuses: tuple[str, ...]) -> list[Record]:
+    """某個時間之後、狀態符合的紀錄（舊到新）。"""
+    marks = ",".join("?" * len(statuses))
+    with _lock:
+        con = connect(data_dir)
+        rows = con.execute(f"SELECT * FROM readings WHERE status IN ({marks}) AND time > ? ORDER BY time, id",
+                           (*statuses, after_time or "")).fetchall()
+        con.close()
+    return [r for row in rows if (r := _to_record(row))]
+
+
+def latest_with_cells(data_dir: Path, limit: int = 1) -> list[Record]:
+    """最近有小數格圖的紀錄（新到舊），儀表板「教小數」用。"""
+    with _lock:
+        con = connect(data_dir)
+        rows = con.execute("SELECT * FROM readings WHERE cells != '' ORDER BY time DESC, id DESC LIMIT ?",
+                           (limit,)).fetchall()
+        con.close()
+    return [r for row in rows if (r := _to_record(row))]
+
+
+def last_ok_record(data_dir: Path) -> Record | None:
+    """最後一筆成功的讀數。"""
+    with _lock:
+        con = connect(data_dir)
+        row = con.execute("SELECT * FROM readings WHERE status = 'ok' "
+                          "ORDER BY time DESC, id DESC LIMIT 1").fetchone()
+        con.close()
+    return _to_record(row)
+
+
+def has_ok_reading_on(data_dir: Path, day: date, source: str) -> bool:
+    """那天有沒有讀到度數（待確認的也算：截圖和辨識都成功了，只是數字還要再確認）。"""
+    with _lock:
+        con = connect(data_dir)
+        row = con.execute("SELECT 1 FROM readings WHERE status IN ('ok', 'pending') AND source = ? "
+                          "AND substr(time, 1, 10) = ? LIMIT 1", (source, day.isoformat())).fetchone()
+        con.close()
+    return row is not None
+
+
+def all_records(data_dir: Path) -> list[Record]:
+    with _lock:
+        con = connect(data_dir)
+        rows = con.execute("SELECT * FROM readings ORDER BY time, id").fetchall()
+        con.close()
+    return [r for row in rows if (r := _to_record(row))]
+
+
+# ---------- 群組 ----------
+def remember_chat(data_dir: Path, chat_id: str, kind: str) -> bool:
+    """記住 Bot 所在的群組；是新群組（或重新加入）時回傳 True。"""
+    with _lock:
+        con = connect(data_dir)
+        with con:
+            row = con.execute("SELECT left_at FROM chats WHERE chat_id = ?", (chat_id,)).fetchone()
+            if row is not None and row["left_at"] is None:
+                con.close()
+                return False
+            con.execute("INSERT INTO chats (chat_id, kind, joined_at, left_at) VALUES (?, ?, ?, NULL) "
+                        "ON CONFLICT(chat_id) DO UPDATE SET joined_at = excluded.joined_at, left_at = NULL",
+                        (chat_id, kind, now_iso()))
+        con.close()
+    return True
+
+
+def forget_chat(data_dir: Path, chat_id: str) -> None:
+    with _lock:
+        con = connect(data_dir)
+        with con:
+            con.execute("UPDATE chats SET left_at = ? WHERE chat_id = ?", (now_iso(), chat_id))
+        con.close()
+
+
+def active_chats(data_dir: Path) -> list[str]:
+    return list(active_chat_kinds(data_dir))
+
+
+def active_chat_kinds(data_dir: Path) -> dict[str, str]:
+    """{chat_id: kind}，kind 是 user / group / room。"""
+    with _lock:
+        con = connect(data_dir)
+        rows = con.execute("SELECT chat_id, kind FROM chats WHERE left_at IS NULL ORDER BY joined_at").fetchall()
+        con.close()
+    return {r["chat_id"]: r["kind"] for r in rows}
+
+
+# ---------- 定期回報 ----------
+def add_report(data_dir: Path, period: str, chat_id: str, reading: int | None, status: str,
+               note: str = "") -> None:
+    with _lock:
+        con = connect(data_dir)
+        with con:
+            con.execute("INSERT INTO reports (period, time, chat_id, reading, status, note) "
+                        "VALUES (?, ?, ?, ?, ?, ?)", (period, now_iso(), chat_id, reading, status, note))
+        con.close()
+
+
+def report_sent(data_dir: Path, period: str) -> bool:
+    with _lock:
+        con = connect(data_dir)
+        row = con.execute("SELECT 1 FROM reports WHERE period = ? AND status = 'sent' LIMIT 1",
+                          (period,)).fetchone()
+        con.close()
+    return row is not None
+
+
+def last_sent_report(data_dir: Path, before_period: str) -> tuple[str, int] | None:
+    """上一期成功送出、而且有度數的回報：(時間, 度數)。"""
+    with _lock:
+        con = connect(data_dir)
+        row = con.execute("SELECT time, reading FROM reports WHERE status = 'sent' AND reading IS NOT NULL "
+                          "AND period < ? ORDER BY time DESC LIMIT 1", (before_period,)).fetchone()
+        con.close()
+    return (row["time"], row["reading"]) if row else None
+
+
+def last_report(data_dir: Path) -> dict | None:
+    with _lock:
+        con = connect(data_dir)
+        row = con.execute("SELECT period, time, reading, status FROM reports WHERE status = 'sent' "
+                          "ORDER BY time DESC, id DESC LIMIT 1").fetchone()
+        con.close()
+    return dict(row) if row else None
+
+
+def now_iso() -> str:
+    return datetime.now().isoformat(timespec="seconds")

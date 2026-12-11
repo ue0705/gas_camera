@@ -1,0 +1,178 @@
+"""讀取 config.toml 與 .env。"""
+
+import os
+import tomllib
+from dataclasses import dataclass
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+PROJECT_DIR = Path(__file__).resolve().parent.parent
+# Docker 裡把設定檔放在掛載的資料夾（例如 /app/config/config.toml），用環境變數 GAS_CONFIG 指定
+CONFIG_PATH = Path(os.environ.get("GAS_CONFIG", PROJECT_DIR / "config.toml"))
+
+
+@dataclass(frozen=True)
+class DigitLayout:
+    centers_x: tuple[int, ...]
+    top: int
+    bottom: int
+    half_width: int
+    search_margin: int
+
+    def cell_box(self, i: int, pad: int = 0) -> tuple[int, int, int, int]:
+        """第 i 位數字的格子 (x0, y0, x1, y1)，pad 是往外擴的像素。"""
+        cx = self.centers_x[i]
+        return (cx - self.half_width - pad, self.top - pad,
+                cx + self.half_width + 1 + pad, self.bottom + 1 + pad)
+
+
+@dataclass(frozen=True)
+class DecimalLayout:
+    """小數格的位置（1280x720 座標）與比對門檻。"""
+    read_digits: int
+    centers_x: tuple[int, ...]
+    top: int
+    bottom: int
+    half_width: int
+    search_margin: int
+    min_score: float
+    min_margin: float
+
+
+@dataclass(frozen=True)
+class CheckSettings:
+    warmup_days: int = 14
+    loose_per_day: float = 5.0
+    factor: float = 2.5
+    floor_per_day: float = 0.5
+    slack: float = 0.3
+
+
+@dataclass(frozen=True)
+class Config:
+    rtsp_url: str
+    stream: str
+    fallback_stream: str
+    timeout_sec: int
+    retries: int
+    frames: int
+    layout: DigitLayout
+    decimal: DecimalLayout | None
+    check: CheckSettings
+    min_score: float
+    min_margin: float
+    max_increase: int
+    data_dir: Path
+    templates_dir: Path
+
+
+def load_section(name: str, path: Path = CONFIG_PATH) -> dict:
+    with open(path, "rb") as f:
+        return tomllib.load(f).get(name, {})
+
+
+def _project_path(p: str) -> Path:
+    path = Path(p)
+    return path if path.is_absolute() else PROJECT_DIR / path
+
+
+def _decimal_layout(d: dict) -> DecimalLayout | None:
+    if not d or not d.get("enabled", True) or int(d.get("read_digits", 0)) <= 0:
+        return None
+    centers = tuple(int(x) for x in d["centers_x"])
+    return DecimalLayout(
+        read_digits=min(int(d["read_digits"]), len(centers)),
+        centers_x=centers, top=int(d["top"]), bottom=int(d["bottom"]),
+        half_width=int(d["half_width"]), search_margin=int(d.get("search_margin", 3)),
+        min_score=float(d.get("min_score", 0.85)), min_margin=float(d.get("min_margin", 0.05)),
+    )
+
+
+def load_config(path: Path = CONFIG_PATH, need_camera: bool = True) -> Config:
+    load_dotenv(PROJECT_DIR / ".env")
+    rtsp_url = os.environ.get("RTSP_URL", "").strip()
+    if need_camera and not rtsp_url:
+        raise SystemExit("找不到 RTSP_URL，請在 .env 設定（格式見 .env.example）")
+
+    with open(path, "rb") as f:
+        raw = tomllib.load(f)
+    m = raw["meter"]
+
+    return Config(
+        rtsp_url=rtsp_url,
+        stream=raw["camera"]["stream"],
+        fallback_stream=str(raw["camera"].get("fallback_stream", "")).strip(),
+        timeout_sec=int(raw["camera"]["timeout_sec"]),
+        retries=int(raw["camera"]["retries"]),
+        frames=max(1, int(raw["camera"].get("frames", 1))),
+        decimal=_decimal_layout(raw.get("decimal", {})),
+        check=CheckSettings(**{k: type(getattr(CheckSettings, k))(v) for k, v in raw.get("check", {}).items()
+                               if k in CheckSettings.__dataclass_fields__}),
+        layout=DigitLayout(
+            centers_x=tuple(int(x) for x in m["digit_centers_x"]),
+            top=int(m["digit_top"]),
+            bottom=int(m["digit_bottom"]),
+            half_width=int(m["digit_half_width"]),
+            search_margin=int(m["search_margin"]),
+        ),
+        min_score=float(m["min_score"]),
+        min_margin=float(m["min_margin"]),
+        max_increase=int(m["max_increase"]),
+        data_dir=_project_path(raw["storage"]["data_dir"]),
+        templates_dir=_project_path(raw["storage"]["templates_dir"]),
+    )
+
+
+# ---------- 從儀表板修改設定 ----------
+def _toml_value(v) -> str:
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, int):
+        return str(v)
+    if isinstance(v, list):
+        return "[" + ", ".join(_toml_value(x) for x in v) + "]"
+    if isinstance(v, str):
+        if "\n" in v:
+            body = v.replace("\\", "\\\\").replace('"""', '\\"\\"\\"')
+            return '"""\n' + body + '"""'
+        return '"' + v.replace("\\", "\\\\").replace('"', '\\"') + '"'
+    raise TypeError(f"不支援的設定值：{v!r}")
+
+
+def update_config(changes: dict[str, dict], path: Path = CONFIG_PATH) -> None:
+    """只改指定的值，保留檔案裡其他內容和註解。寫入前先確認結果能正確解析。"""
+    import re
+
+    text = path.read_text(encoding="utf-8")
+    for section, values in changes.items():
+        head = re.search(rf"^\[{re.escape(section)}\][ \t]*$", text, re.M)
+        if not head:
+            raise ValueError(f"config.toml 找不到 [{section}]")
+        nxt = re.search(r"^\[[^\]]+\][ \t]*$", text[head.end():], re.M)
+        start, end = head.end(), head.end() + (nxt.start() if nxt else len(text) - head.end())
+        body = text[start:end]
+        for key, value in values.items():
+            new = f"{key} = {_toml_value(value)}"
+            multi = re.search(rf'^{re.escape(key)}[ \t]*=[ \t]*"""(?:.|\n)*?"""', body, re.M)
+            if multi:
+                body = body[:multi.start()] + new + body[multi.end():]
+                continue
+            # 單行：保留行尾註解（例如 day = 24   # 幾號）
+            line = re.search(rf'^{re.escape(key)}[ \t]*=[ \t]*(\[[^\]\n]*\]|"(?:[^"\\\n]|\\.)*"|[^#\n]*?)([ \t]*#[^\n]*)?$',
+                             body, re.M)
+            if line:
+                body = body[:line.start()] + new + (line.group(2) or "") + body[line.end():]
+            else:
+                body = body.rstrip("\n") + "\n" + new + "\n\n"
+        text = text[:start] + body + text[end:]
+
+    parsed = tomllib.loads(text)
+    for section, values in changes.items():
+        for key, value in values.items():
+            if parsed.get(section, {}).get(key) != value:
+                raise ValueError(f"寫入 [{section}] {key} 後檢查不一致，沒有存檔")
+    tmp = path.with_suffix(".toml.tmp")
+    tmp.write_text(text, encoding="utf-8")
+    path.with_suffix(".toml.bak").write_text(path.read_text(encoding="utf-8"), encoding="utf-8")
+    tmp.replace(path)

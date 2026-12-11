@@ -1,0 +1,135 @@
+"""瓦斯表度數辨識。
+
+辨識（預設）：
+  uv run python -m gas_meter                  # 從攝影機截圖並辨識，結果記錄到 data/readings.csv
+  uv run python -m gas_meter --image a.jpg    # 用現有圖片測試，不連攝影機
+  uv run python -m gas_meter --debug          # 另外輸出 data/debug_cells.png，檢查格子有沒有對準
+
+建立數字樣本（看到新的數字、或程式說「不確定」時）：
+  uv run python -m gas_meter label 1534 --image data/unknown/20261211_090000.jpg
+  → 把那張圖的 4 位數字分別存成 1、5、3、4 的樣本
+  第一次建立、且畫面上下顛倒時，加 --rotate180
+
+查看目前有哪些數字的樣本：
+  uv run python -m gas_meter templates
+
+啟動 LINE Bot（在群組輸入「報瓦斯」就回覆度數）：
+  uv run python -m gas_meter bot
+"""
+
+import argparse
+import sys
+from pathlib import Path
+
+from .config import Config, load_config
+from .digits import (Templates, cut_cells, debug_sheet, load_gray, oriented, read_digits,
+                     sample_tag)
+from .reading import take_reading
+
+
+def cmd_read(cfg: Config, image_arg: Path | None, debug: bool, save: bool) -> int:
+    out = take_reading(cfg, image_arg, save=save and image_arg is None)
+
+    if out.status == "capture_failed":
+        print(out.problem, file=sys.stderr)
+        return 2
+
+    reading = out.reading
+    assert reading is not None and out.image is not None
+    if debug:
+        gray = oriented(load_gray(out.image), reading)
+        print(f"格子位置檢查圖：{debug_sheet(gray, cfg.layout, cfg.data_dir / 'debug_cells.png')}")
+    print(f"比對結果：{reading.detail()}" + ("（畫面上下顛倒，已自動轉正）" if reading.rotated else ""))
+    if out.decimal_reading is not None:
+        print(f"小數比對：{out.decimal_reading.detail()}")
+
+    if out.status == "unknown_digit":
+        missing = sorted(set(range(10)) - set(Templates(cfg.templates_dir).known_digits))
+        print(f"❓ {out.problem}")
+        print(f"   還沒有樣本的數字：{missing or '無'}")
+        print(f"   請看這張圖的度數，再執行：uv run python -m gas_meter label <度數> --image {out.image}")
+        return 1
+    if out.status == "rejected":
+        print(f"⚠️  讀到 {out.display}，但{out.problem}，判定為誤讀")
+        return 1
+    if out.status == "pending":
+        print(f"⚠️  讀到 {out.display}，但{out.problem}，標成待確認")
+        return 1
+
+    last = out.last.number if out.last else None
+    diff = "" if last is None or out.number is None else f"（比上次 +{out.number - last:.2f}）"
+    print(f"✅ 度數：{out.display} m³ {diff}" + (f"（{out.note}）" if out.note else ""))
+    return 0
+
+
+def cmd_label(cfg: Config, value: str, image: Path, rotate180: bool | None) -> int:
+    n = len(cfg.layout.centers_x)
+    if not (value.isdigit() and len(value) == n):
+        raise SystemExit(f"度數要是 {n} 位數字，例如 1533")
+    templates = Templates(cfg.templates_dir)
+    gray = load_gray(image)
+
+    if rotate180 is None:
+        if templates.known_digits:  # 有樣本時自動判斷方向
+            rotate180 = read_digits(gray, cfg.layout, templates).rotated
+        else:
+            rotate180 = False
+    if rotate180:
+        import cv2
+        gray = cv2.rotate(gray, cv2.ROTATE_180)
+        print("（以轉 180° 後的畫面建立樣本）")
+
+    for i, (ch, cell) in enumerate(zip(value, cut_cells(gray, cfg.layout))):
+        out = templates.add(int(ch), cell, sample_tag(image, i))
+        print(f"第 {i + 1} 位 = {ch} → {out.relative_to(cfg.templates_dir.parent)}")
+    print(f"目前樣本數：{templates.count()}")
+    return 0
+
+
+def cmd_templates(cfg: Config) -> int:
+    t = Templates(cfg.templates_dir)
+    counts = t.count()
+    for d in range(10):
+        print(f"  {d}: {counts.get(d, 0)} 張")
+    missing = [d for d in range(10) if d not in counts]
+    print(f"還沒有樣本的數字：{missing or '無（0~9 都有了）'}")
+    return 0
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(prog="gas_meter", description="辨識瓦斯表整數度數")
+    ap.add_argument("--image", type=Path, help="用現有圖片測試，不連攝影機")
+    ap.add_argument("--debug", action="store_true", help="輸出格子位置檢查圖")
+    ap.add_argument("--no-save", action="store_true", help="不寫入讀數紀錄")
+    sub = ap.add_subparsers(dest="cmd")
+
+    lp = sub.add_parser("label", help="用一張圖和正確度數建立數字樣本")
+    lp.add_argument("value", help="這張圖的整數度數，例如 1533")
+    lp.add_argument("--image", type=Path, dest="label_image", help="預設為 data/latest.jpg")
+    orient = lp.add_mutually_exclusive_group()
+    orient.add_argument("--rotate180", action="store_true", default=None, help="畫面是上下顛倒的")
+    orient.add_argument("--upright", action="store_false", dest="rotate180", help="畫面是正的")
+    lp.set_defaults(rotate180=None)  # 兩個都沒給時自動判斷
+
+    sub.add_parser("templates", help="列出目前有哪些數字的樣本")
+
+    bp = sub.add_parser("bot", help="啟動 LINE Bot ＋ 每日排程 ＋ 網頁儀表板")
+    bp.add_argument("--no-tunnel", action="store_true", help="不開 Cloudflare 臨時通道（本機測試用）")
+    bp.add_argument("--no-line", action="store_true", help="不開 LINE Bot，只跑每日排程和儀表板")
+    args = ap.parse_args()
+
+    if args.cmd == "bot":
+        from .line_bot import run_bot
+        return run_bot(load_config(), use_tunnel=not args.no_tunnel, use_line=not args.no_line)
+
+    if args.cmd == "label":
+        cfg = load_config(need_camera=False)
+        return cmd_label(cfg, args.value, args.label_image or cfg.data_dir / "latest.jpg", args.rotate180)
+    if args.cmd == "templates":
+        return cmd_templates(load_config(need_camera=False))
+    cfg = load_config(need_camera=args.image is None)
+    return cmd_read(cfg, args.image, args.debug, not args.no_save)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

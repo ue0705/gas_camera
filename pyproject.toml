@@ -1,0 +1,13 @@
+[project]
+name = "gas-camera"
+version = "0.3.0"
+description = "用 Tapo 攝影機定時截圖，辨識瓦斯表度數"
+requires-python = ">=3.12"
+dependencies = [
+    "flask>=3.1.3",
+    "line-bot-sdk>=3.28.0",
+    "numpy>=2.5.5",
+    "opencv-python-headless>=5.1.0.95",
+    "pillow>=13.0.0",
+    "python-dotenv>=1.2.4",
+]

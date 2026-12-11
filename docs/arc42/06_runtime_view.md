@@ -1,0 +1,122 @@
+# 6. 執行期視圖（Runtime View）
+
+## 6.1 在 LINE 輸入「報瓦斯」
+
+```mermaid
+sequenceDiagram
+    actor U as 使用者
+    participant L as LINE
+    participant CF as Cloudflare 通道
+    participant B as GasBot（:8765）
+    participant R as take_reading
+    participant C as 攝影機
+
+    U->>L: 報瓦斯
+    L->>CF: Webhook POST /callback
+    CF->>B: 轉送
+    B->>B: 驗證簽章、正規化文字（去掉 @提及）、記住這個聊天室
+    alt 20 秒內有人問過
+        B->>B: 直接用上次的結果
+    else
+        B->>R: take_reading(retries=0, source="line")
+        R->>C: ffmpeg 抓 8 張（stream1，逾時改 stream2）
+        R-->>B: Outcome（ok / pending / unknown_digit / capture_failed…）
+    end
+    B->>B: 截圖複製到 data/public/<隨機名>.jpg
+    B->>L: reply（文字 + 圖片網址）※ 免費
+    L->>CF: 下載 /img/<隨機名>.jpg
+    L-->>U: 度數 + 截圖（只回在發問的那個聊天室）
+```
+
+- 只有整句完全等於關鍵字（`報瓦斯`、`瓦斯度數`、`瓦斯表`）才會回應；`瓦斯說明` 回說明文字。
+- 回覆權杖有時效，所以只試一次、不重試。
+
+## 6.2 每日排程 + 定期回報
+
+```mermaid
+sequenceDiagram
+    participant S as DailyScheduler
+    participant R as take_reading
+    participant P as Reporter
+    participant L as LINE
+
+    Note over S: 每天 12:00（可在儀表板改）
+    S->>S: 今天已經有排程讀數（ok / pending）？→ 略過
+    loop 最多 7 次（失敗每 5 分鐘重試）
+        S->>R: take_reading(source="schedule")
+        alt ok 或 pending
+            R-->>S: Outcome
+        else 失敗 / 誤讀
+            S->>S: 等 5 分鐘
+        end
+    end
+    S->>P: on_scheduled_reading(Outcome)
+    alt 不是回報日 / 這期已報過
+        P->>P: 什麼都不做
+    else 讀數不是 ok（失敗或待確認）
+        P->>P: 記錄警告，這期不報、不補報
+    else
+        P->>L: push 到每個已知聊天室（群組 + 一對一）
+        P->>P: reports 表記一筆（每期只報一次）
+    end
+```
+
+- 程式啟動時如果已經過了 12:00、今天還沒有讀數，會補做一次讀數（補做的不觸發回報）。
+- 回報日：`[report] months` 裡的月份、`day` 日（超過當月天數就用月底）。
+
+## 6.3 合理性檢查與待確認
+
+```mermaid
+sequenceDiagram
+    participant R as take_reading
+    participant K as check
+    participant DB as SQLite
+
+    R->>DB: 上一筆確認讀數 B、所有歷史
+    R->>K: caps_from(歷史) → 平日 / 週末每日上限
+    R->>K: judge(新讀數 N, B)
+    K-->>R: ok / pending / rejected（+ 原因）
+    R->>DB: 寫入 N
+    R->>DB: B 之後的待確認讀數 P1…Pn
+    R->>K: resolve(B, P1…Pn, N)
+    alt N 是 ok
+        K-->>R: 夾在 B 和 N 中間的 P → ok；夾不進去 → rejected
+    else N 是 pending，且最後 3 筆待確認彼此接得上、跨 6 小時以上
+        K-->>R: 3 筆一起 ok；如果都比 B 小 → B 改成 rejected
+    end
+    R->>DB: 更新狀態（備註寫原因）
+```
+
+## 6.4 在儀表板教小數
+
+```mermaid
+sequenceDiagram
+    actor O as 屋主
+    participant D as 儀表板
+    participant T as templates/decimal
+    participant DB as SQLite
+
+    D->>O: 顯示最近一次小數格放大圖、讀到的 1533.4?
+    O->>D: 輸入「46」按「教它」
+    D->>T: data/decimal_cells/<時間>_d1.png → templates/decimal/4/<時間>_d1.png<br/>_d2.png → templates/decimal/6/…
+    D->>DB: 那筆紀錄的小數改成 46、value 改成 1533.46
+    Note over T: 下一次讀數就會用新樣本比對
+```
+
+整數的樣本用命令列建立：`python -m gas_meter label 1534 --image data/unknown/<檔名>.jpg`。
+
+## 6.5 部署
+
+```mermaid
+sequenceDiagram
+    participant M as Mac（./deploy.sh）
+    participant N as NAS
+    participant D as Docker
+    participant L as LINE
+
+    M->>N: ssh qnap-gas：tar 傳程式碼（不含 config/ data/ templates/ .env）
+    N->>D: BUILD_TIME=… docker compose up -d --build
+    D->>D: 建映像檔、重建容器
+    D->>D: 啟動：排程、儀表板、cloudflared
+    D->>L: 新的通道網址 → 更新 Webhook，等到 LINE 連得到
+```
