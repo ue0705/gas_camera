@@ -73,6 +73,9 @@ def _value_on_or_before(points: list[DailyPoint], day: date) -> DailyPoint | Non
     return cands[-1] if cands else None
 
 
+MAX_BASE_GAP_DAYS = 3  # 近 7 天 / 本月的起點讀數最多可以早幾天
+
+
 def summary(records: list[Record], points: list[DailyPoint], price: float | None = None) -> dict:
     ok = [r for r in records if r.status == "ok"]
     latest_ok = ok[-1] if ok else None
@@ -81,6 +84,9 @@ def summary(records: list[Record], points: list[DailyPoint], price: float | None
 
     def used_since(start: date) -> dict | None:
         base = _value_on_or_before(points, start)
+        if base is None or (start - base.day).days > MAX_BASE_GAP_DAYS:
+            # 起點前沒有讀數，或最近一筆離起點太遠（例如手動補的帳單度數）：改從期間內第一筆讀數起算
+            base = next((p for p in points if p.day > start), None)
         if not (latest_ok and base):
             return None
         value = round(latest_ok.number - base.reading, 2)  # type: ignore[operator]

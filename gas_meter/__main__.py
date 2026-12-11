@@ -10,6 +10,9 @@
   → 把那張圖的 4 位數字分別存成 1、5、3、4 的樣本
   第一次建立、且畫面上下顛倒時，加 --rotate180
 
+手動補一筆讀數（例如帳單上的抄表度數，當作計費期間的起點）：
+  uv run python -m gas_meter add 2026-10-25 1514 --note "10 月帳單抄表度數"
+
 查看目前有哪些數字的樣本：
   uv run python -m gas_meter templates
 
@@ -96,6 +99,24 @@ def cmd_templates(cfg: Config) -> int:
     return 0
 
 
+def cmd_add(cfg: Config, day: str, value: str, at: str, note: str) -> int:
+    """手動補一筆確認過的讀數（source=manual），例如帳單上的抄表度數。"""
+    from datetime import datetime
+    from .storage import Record, append_record
+    try:
+        t = datetime.fromisoformat(f"{day}T{at}")
+        number = float(value)
+    except ValueError:
+        print("日期要像 2026-10-25、時間像 12:00、度數像 1514 或 1514.25", file=sys.stderr)
+        return 2
+    decimals = value.split(".", 1)[1] if "." in value else ""
+    rec = Record(t.isoformat(timespec="seconds"), int(number), "ok", note or "手動輸入",
+                 source="manual", value=number, decimals=decimals)
+    rec_id = append_record(cfg.data_dir, rec)
+    print(f"已加入第 {rec_id} 筆：{rec.time} {value} m³（手動輸入）")
+    return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(prog="gas_meter", description="辨識瓦斯表整數度數")
     ap.add_argument("--image", type=Path, help="用現有圖片測試，不連攝影機")
@@ -113,6 +134,12 @@ def main() -> int:
 
     sub.add_parser("templates", help="列出目前有哪些數字的樣本")
 
+    adp = sub.add_parser("add", help="手動補一筆讀數（例如帳單上的抄表度數）")
+    adp.add_argument("day", help="日期，例如 2026-10-25")
+    adp.add_argument("value", help="度數，例如 1514 或 1514.25")
+    adp.add_argument("--at", default="12:00", help="時間，預設 12:00")
+    adp.add_argument("--note", default="", help="備註，例如「10 月帳單抄表度數」")
+
     bp = sub.add_parser("bot", help="啟動 LINE Bot ＋ 每日排程 ＋ 網頁儀表板")
     bp.add_argument("--no-tunnel", action="store_true", help="不開 Cloudflare 臨時通道（本機測試用）")
     bp.add_argument("--no-line", action="store_true", help="不開 LINE Bot，只跑每日排程和儀表板")
@@ -125,6 +152,8 @@ def main() -> int:
     if args.cmd == "label":
         cfg = load_config(need_camera=False)
         return cmd_label(cfg, args.value, args.label_image or cfg.data_dir / "latest.jpg", args.rotate180)
+    if args.cmd == "add":
+        return cmd_add(load_config(need_camera=False), args.day, args.value, args.at, args.note)
     if args.cmd == "templates":
         return cmd_templates(load_config(need_camera=False))
     cfg = load_config(need_camera=args.image is None)

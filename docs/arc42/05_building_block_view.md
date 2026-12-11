@@ -101,7 +101,7 @@ erDiagram
         real value "含小數"
         text decimals "讀到的小數位，例如 46"
         text status "ok / pending / rejected / unknown_digit / capture_failed"
-        text source "schedule / line / cli / dashboard / report"
+        text source "schedule / line / cli / dashboard / report / manual"
         text note
         text image "有問題時保留的截圖"
         text cells "小數格圖檔名前綴"

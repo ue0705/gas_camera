@@ -4,6 +4,11 @@
 在 LINE 輸入「報瓦斯」就回覆度數與截圖、每天中午自動記錄、雙月 24 日主動回報，並有網頁儀表板。
 辨識完全在本機用 OpenCV 樣本比對，**不使用任何 AI / OCR API**。
 
+<table><tr>
+<td width="50%" align="center"><img src="docs/images/line.png" alt="LINE 輸入「報瓦斯」，Bot 回覆度數和瓦斯表截圖" width="320"><br><sub>LINE 對話示意（依 Bot 實際回覆格式重繪，地址已遮蔽）</sub></td>
+<td width="50%" align="center"><img src="docs/images/camera.jpg" alt="Tapo C100 拍到的瓦斯表畫面，度數 1533.46" width="420"><br><sub>攝影機畫面（Tapo C100，表號已打馬賽克）：整數 1533 用 1280×720 圖讀，小數 .46 用原始 1080p 增強後讀</sub></td>
+</tr></table>
+
 - 📐 架構文件（arc42）：[docs/arc42/](docs/arc42/README.md)
 - 🛠 維運手冊：[docs/runbook.md](docs/runbook.md)
 - 🤖 給 Claude Code 的專案說明：[CLAUDE.md](CLAUDE.md)、[.claude/skills/gas-meter/SKILL.md](.claude/skills/gas-meter/SKILL.md)
@@ -20,6 +25,7 @@
 | 小數 | 讀小數點後兩位（看不清楚的位數不猜），在儀表板教新數字 |
 | 合理性檢查 | 不能變少、增加量要符合過去用量（平日 / 週末分開算）；可疑的標成「待確認」，之後自動或手動確認 |
 | 瓦斯費估算 | 林口區由欣泰石油氣供氣：顯示每立方公尺單價、本期（雙月 24 日抄表）到目前的氣費、照目前速度推估的本期氣費，附官方計價說明連結 |
+| 手動補讀數 | `python -m gas_meter add 2026-10-25 1514` 補一筆帳單上的抄表度數，當作本期瓦斯費的起點 |
 
 回報文字範例（可在儀表板修改）：
 
@@ -115,4 +121,4 @@ assets/            LINE Bot 頭像與產生腳本
 
 ## 版本
 
-版本號在 `pyproject.toml` 與 `gas_meter/__init__.py`（目前 0.4.0），儀表板標題旁會顯示版本與建置時間。
+版本號在 `pyproject.toml` 與 `gas_meter/__init__.py`（目前 0.4.1），儀表板標題旁會顯示版本與建置時間。

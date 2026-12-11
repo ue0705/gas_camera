@@ -54,6 +54,8 @@ description: 瓦斯小幫手專案（Tapo 攝影機讀瓦斯表 + LINE Bot + 儀
 - **整數樣本**：`docker exec gas-meter python -m gas_meter label <4 位度數> --image /app/data/unknown/<檔名>.jpg`
 - **小數樣本**：儀表板「小數辨識」卡片，或 `POST /api/decimal/teach {"id": <讀數 id>, "digits": "46"}`
 - **手動確認讀數**：`POST /api/records/<id>/status {"status": "ok" | "rejected"}`
+- **補帳單抄表度數**（當本期瓦斯費起點，先備份 gas.db）：`docker exec gas-meter python -m gas_meter add 2026-10-25 1514 --note "帳單度數"`
+- **README 圖片**：`docs/images/`（攝影機圖要把表號打馬賽克、LINE 圖要遮地址）
 - **把 NAS 的樣本同步回 Mac（再 commit）**：`ssh qnap-gas 'cd /share/Container/gas-meter && tar -cf - templates' | tar -xf -`
 - **在 NAS 容器抓原始畫面除錯**：`docker exec gas-meter sh -c 'ffmpeg -rtsp_transport tcp -i "$RTSP_URL" -frames:v 1 /tmp/x.jpg'`，再用 `docker exec gas-meter cat /tmp/x.jpg > x.jpg` 拿回來
 

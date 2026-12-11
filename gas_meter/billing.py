@@ -84,7 +84,7 @@ def period_estimate(points: list, latest_number: float | None, latest_time: str 
     total = (end - start).days
     out = {
         "start": start.isoformat(), "end": end.isoformat(), "base_day": base.day.isoformat(),
-        "base_reading": base.reading, "partial": partial, "used": used,
+        "base_reading": base.reading, "base_source": base.source, "partial": partial, "used": used,
         "days_elapsed": elapsed, "days_total": total,
         "usage_cost": b.cost(used), "cost_so_far": round(b.basic_fee_per_bill + b.cost(used)),
         "projected_used": None, "projected_cost": None,

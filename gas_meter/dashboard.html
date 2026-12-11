@@ -290,7 +290,7 @@ const STATUS = {
   ok: ["✓", "成功"], unknown_digit: ["?", "數字不確定"],
   rejected: ["!", "判定誤讀"], capture_failed: ["✕", "截圖失敗"], pending: ["…", "待確認"],
 };
-const SOURCE = { schedule: "每日排程", line: "LINE 查詢", cli: "手動執行", dashboard: "儀表板", report: "定期回報" };
+const SOURCE = { schedule: "每日排程", line: "LINE 查詢", cli: "手動執行", manual: "手動輸入", dashboard: "儀表板", report: "定期回報" };
 const $ = (id) => document.getElementById(id);
 const fmtTime = (iso) => {
   const d = new Date(iso);
@@ -499,11 +499,12 @@ function renderBilling() {
     $("bNowLabel").textContent = `本期 ${fmtDay(p.start)} → ${fmtDay(p.end)}，到目前`;
     $("bNow").innerHTML = `${money(p.cost_so_far)}<small>${p.used} m³</small>`;
     $("bNowSub").textContent = `基本費 ${b.basic_fee_per_bill} + 從量費 ${money(p.usage_cost)}`
-      + (p.partial ? `・從 ${fmtDay(p.base_day)} 開始記錄起算` : "");
+      + (!p.partial ? "" : p.base_source === "manual" ? `・從 ${fmtDay(p.base_day)} 手動輸入的度數起算`
+                                                        : `・從 ${fmtDay(p.base_day)} 開始記錄起算`);
     if (p.projected_cost != null) {
       $("bProj").innerHTML = `${money(p.projected_cost)}<small>${p.projected_used} m³</small>`;
       $("bProjSub").textContent = `依最近 ${p.days_elapsed} 天的平均用量推估到 ${fmtDay(p.end)}`
-        + (p.partial ? "（開始記錄前的天數用同樣速度補上）" : "");
+        + (p.partial ? `（${fmtDay(p.start)} 到 ${fmtDay(p.base_day)} 的天數用同樣速度補上）` : "");
     } else {
       $("bProj").textContent = "–";
       $("bProjSub").textContent = "累積 3 天以上的讀數後才推估";
