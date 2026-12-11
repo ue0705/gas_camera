@@ -24,10 +24,11 @@ description: 瓦斯小幫手專案（Tapo 攝影機讀瓦斯表 + LINE Bot + 儀
 1. **不要在 Mac 上跑 `python -m gas_meter bot`**：NAS 正在跑 LINE Bot，同一個 Channel 只能有一個 Webhook。測儀表板用 `bot --no-line`，或寫小腳本呼叫 `create_dashboard(cfg).run(port=8799)`（data_dir 指向暫存資料夾的副本）。
 2. **不要印出或 commit `.env`**；紀錄裡的 RTSP 帳密要用 `capture.mask_credentials()` 遮掉。
 3. **不要短時間內連續部署**：Cloudflare 臨時通道會 429，LINE 可能斷線好幾分鐘。
-4. **NAS 的 `config/config.toml` 不會被 deploy 覆蓋**。新增 `config.toml` 區段時，要把 NAS 設定拿下來合併、用 `tomllib` 驗證、備份成 `config.toml.bak` 再傳回去（步驟見 runbook「新增設定區段」）。保留 NAS 上使用者改過的值（例如 `[report]`）。
-5. **教樣本前先親眼確認數字**（看 `/cells/<名>.png` 或截圖），教錯會讓辨識變差。
-6. 測試寫入資料庫時，用 `dataclasses.replace(cfg, data_dir=<暫存>, templates_dir=<暫存>)` 指到副本，不要動正式的 `data/`、`templates/`、`config.toml`。
-7. 使用者看的文字（紀錄、LINE 訊息、網頁）用繁體中文。
+4. **repo 是 public**：真實地址只放在 NAS 的 `config/config.toml`，專案的 `config.toml` 保持 `<地址>`；圖片要遮地址、打掉表號，不要 commit `.env`、`data/`、帳單或郵件內容。
+5. **NAS 的 `config/config.toml` 不會被 deploy 覆蓋**。新增 `config.toml` 區段時，要把 NAS 設定拿下來合併、用 `tomllib` 驗證、備份成 `config.toml.bak` 再傳回去（步驟見 runbook「新增設定區段」）。保留 NAS 上使用者改過的值（例如 `[report]`）。
+6. **教樣本前先親眼確認數字**（看 `/cells/<名>.png` 或截圖），教錯會讓辨識變差。
+7. 測試寫入資料庫時，用 `dataclasses.replace(cfg, data_dir=<暫存>, templates_dir=<暫存>)` 指到副本，不要動正式的 `data/`、`templates/`、`config.toml`。
+8. 使用者看的文字（紀錄、LINE 訊息、網頁）用繁體中文。
 
 ## 改程式的流程
 

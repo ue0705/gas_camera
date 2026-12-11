@@ -1,4 +1,8 @@
+<a id="top"></a>
+
 # 瓦斯小幫手（gas_camera）
+
+**中文** ｜ [English](#english)
 
 用一台對著瓦斯表的 TP-Link Tapo C100 攝影機，自動讀出瓦斯表度數：
 在 LINE 輸入「報瓦斯」就回覆度數與截圖、每天中午自動記錄、雙月 24 日主動回報，並有網頁儀表板。
@@ -61,6 +65,8 @@ brew install ffmpeg cloudflared
 uv sync
 cp .env.example .env    # 填入攝影機帳戶的 RTSP_URL、LINE 的 Channel secret / access token
 ```
+
+`config.toml` 的 `[report] message` 裡的 `<地址>` 請換成自己的（或在儀表板「修改設定」改）。
 
 ```bash
 uv run python -m gas_meter                  # 截圖並辨識一次
@@ -130,3 +136,116 @@ assets/            LINE Bot 頭像與產生腳本
 ## 版本
 
 版本號在 `pyproject.toml` 與 `gas_meter/__init__.py`（目前 0.4.1），儀表板標題旁會顯示版本與建置時間。
+
+---
+
+<a id="english"></a>
+
+# Gas Meter Helper (gas_camera) — English
+
+[中文](#top) ｜ **English**
+
+A TP-Link Tapo C100 camera pointed at a household gas meter reads the meter automatically.
+Ask a LINE bot "報瓦斯" ("report gas") and it replies with the reading and a snapshot. It also records the
+reading every day at noon, pushes a report to LINE on the 24th of every even month (the billing cycle),
+and has a web dashboard with usage charts and a gas bill estimate.
+Recognition runs entirely on-device with OpenCV template matching: **no AI or OCR API, no per-request cost**.
+It runs 24/7 in Docker on a QNAP NAS at home; a Mac is used only for development.
+
+The photos at the top show the real installation, the camera's view, the LINE chat (a redrawn mock-up with the
+address hidden) and the live dashboard. The bot, dashboard and docs are in Traditional Chinese.
+
+## Features
+
+| Feature | Description |
+|---|---|
+| Ask on LINE | Type 「報瓦斯」 (or 「瓦斯度數」, 「瓦斯表」) in a group or 1:1 chat; the bot replies with the reading and a snapshot in the same chat. Replies are free under the LINE Messaging API |
+| Daily log | Reads the meter at 12:00 every day into SQLite (no LINE message); retries every 5 minutes on failure |
+| Bimonthly report | On the 24th of Feb/Apr/Jun/Aug/Oct/Dec, the noon reading is pushed to LINE — only if it succeeded (no catch-up) |
+| Dashboard | Current reading, 7-day / month usage, daily usage chart, trend chart, reading history, latest snapshot, logs |
+| Settings in the browser | Change the schedule, report months / day / message text, gas price and basic fee; applied immediately |
+| Decimals | Reads two decimal places (the red drums); digits it is not sure about are left out rather than guessed; teach new digits on the dashboard |
+| Plausibility check | A reading may not go down, and the increase must fit past usage (weekdays and weekends tracked separately). Suspicious readings become "pending" and are confirmed later, automatically or by hand |
+| Gas bill estimate | Price per m³, cost so far in the current two-month billing period, and a projection to the end of the period, with links to the gas company's official pricing |
+| Manual reading | `python -m gas_meter add 2026-10-25 1514` adds a reading from a paper bill as the start of the billing period |
+
+## How it works
+
+1. **Capture**: ffmpeg grabs 8 frames from RTSP `stream1` (1080p), falling back to `stream2` (720p) on timeout.
+   A per-pixel median removes noise; a full-resolution image (for decimals) and a 1280×720 image (for integers) are saved.
+2. **Integers**: each of the 4 digits is cut from a fixed cell and matched against samples in `templates/0~9`
+   (`cv2.matchTemplate`, TM_CCOEFF_NORMED). A low score shows `?`. An upside-down image is rotated automatically.
+3. **Decimals**: the red decimal cells are cut from the full-resolution image, upscaled and enhanced with
+   local contrast (CLAHE), then matched against `templates/decimal/0~9`. Only confident leading digits are kept.
+4. **Check**: compared with the last confirmed reading. Implausible readings are marked "pending";
+   jumps above `max_increase` are rejected as misreads.
+5. **Store**: written to `data/gas.db`. Only confirmed readings are used for usage and reports.
+
+The billing estimate follows the gas company's formula: bill = basic fee + m³ × price per m³, every two months.
+
+Architecture documentation (arc42, in Chinese): [docs/arc42/](docs/arc42/README.md).
+
+## Quick start (development on a Mac)
+
+```bash
+brew install ffmpeg cloudflared
+uv sync
+cp .env.example .env    # set RTSP_URL (camera account) and the LINE channel secret / access token
+```
+
+Replace `<地址>` (address) in `[report] message` in `config.toml` with your own, or change it from the dashboard.
+
+```bash
+uv run python -m gas_meter                  # capture and read once
+uv run python -m gas_meter --debug          # also write data/debug_cells.png to check the digit cells
+uv run python -m gas_meter --image a.jpg    # test with an existing image, no camera
+uv run python -m gas_meter templates        # list the integer samples
+uv run python -m gas_meter label 1534 --image data/unknown/20261211_090000.jpg   # create integer samples
+uv run python -m gas_meter bot --no-line    # daily schedule + dashboard only (http://127.0.0.1:8788)
+uv run python -m gas_meter bot              # LINE bot + schedule + dashboard
+```
+
+The digit cell positions in `config.toml` (`[meter]`, `[decimal]`) are specific to this camera placement.
+For another meter, measure the cells with `--debug` and build your own samples with `label`.
+
+## Production (QNAP NAS + Docker)
+
+`./deploy.sh` sends the code over SSH and rebuilds the container on the NAS. The NAS keeps its own
+`config/config.toml`, `data/`, `templates/` and `.env`, which are never overwritten. LINE reaches the bot through a
+Cloudflare quick tunnel, so no port forwarding is needed. See the
+[deployment view](docs/arc42/07_deployment_view.md) and the [runbook](docs/runbook.md).
+
+## Project layout
+
+```
+gas_meter/
+  __main__.py      command line
+  capture.py       ffmpeg capture, multi-frame median, stream fallback
+  digits.py        integer template matching
+  decimals.py      decimal enhancement and matching
+  check.py         plausibility check (usage caps, pending readings)
+  billing.py       gas bill estimate
+  reading.py       one complete reading
+  storage.py       SQLite
+  scheduler.py     daily schedule
+  report.py        bimonthly report
+  line_bot.py      LINE bot, Cloudflare tunnel, starts all services
+  dashboard.py     dashboard API (dashboard.html / logs.html are the pages)
+  config.py        reads and writes config.toml
+templates/         digit samples (0~9, decimal/0~9)
+config.toml        all settings, commented
+.env.example       secrets template (the real .env is not committed)
+Dockerfile, compose.yaml, docker-entrypoint.sh, deploy.sh
+docs/              arc42 architecture docs, runbook, images
+```
+
+## Configuration
+
+Every setting in `config.toml` has a (Chinese) comment. Sections: `[camera]`, `[meter]`, `[decimal]`, `[check]`,
+`[line]`, `[schedule]`, `[report]`, `[billing]`, `[dashboard]`, `[storage]`.
+`.env` holds `RTSP_URL`, `LINE_CHANNEL_SECRET`, `LINE_CHANNEL_ACCESS_TOKEN` and `LINE_ALLOWED_IDS`
+(recommended: restricts who can query the bot).
+
+## Version
+
+The version is in `pyproject.toml` and `gas_meter/__init__.py` (currently 0.4.1); the dashboard shows it next to the title together with the build time.

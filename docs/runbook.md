@@ -94,6 +94,7 @@ ssh qnap-gas 'PATH=/share/CACHEDEV12_DATA/.qpkg/container-station/bin:$PATH dock
 
 - **從儀表板**：排程時間、回報月份 / 日期 / 文字、瓦斯單價、基本費 → 「修改設定」，存檔立即生效（會寫回 NAS 的 `config/config.toml`，留 `.bak`）。
 - **其他參數**：直接改 NAS 的 `/share/Container/gas-meter/config/config.toml`，再重啟容器。
+- **地址**：真實地址只在 NAS 的 `config/config.toml`（GitHub 上的 `config.toml` 是 `<地址>`）。NAS 設定檔不見、容器重新複製預設值時，要在儀表板「修改設定」把回報文字的地址改回來。
 - **機密**（攝影機帳密、LINE 金鑰、`LINE_ALLOWED_IDS`）：改 NAS 的 `/share/Container/gas-meter/.env`，再重啟容器。
 
 ### 新增設定區段
