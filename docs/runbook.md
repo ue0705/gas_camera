@@ -87,7 +87,14 @@ ssh qnap-gas 'PATH=/share/CACHEDEV12_DATA/.qpkg/container-station/bin:$PATH dock
 ```
 
 - 補的讀數狀態是「成功」、來源是「手動輸入」；打錯了可以在儀表板把那筆「標成誤讀」。
-- 先備份 `data/gas.db`（例如 `cp gas.db gas.db.bak-日期`）。2026-12-11 已補 10/25 帳單的 1514。
+- 先備份 `data/gas.db`（例如 `cp gas.db gas.db.bak-日期`）。
+- 補的點跟第一筆自動讀數隔太久時，用量圖會從那點拉一條很陡的斜線。2026-12-11 補過 10/25 的 1514，因為這樣又刪掉了（備份在 `data/gas.db.bak-20261211-before-delete-manual`）。
+- 要刪掉手動補的那筆（先備份）：
+
+  ```bash
+  ssh qnap-gas 'PATH=/share/CACHEDEV12_DATA/.qpkg/container-station/bin:$PATH docker exec gas-meter python -c "import sqlite3; c=sqlite3.connect(\"data/gas.db\"); print(c.execute(\"delete from readings where source=\x27manual\x27\").rowcount); c.commit()"'
+  ```
+
 - 之後每期抄表日（雙月 24 日）中午都有自動讀數，不用再手動補。
 
 ## 修改設定
