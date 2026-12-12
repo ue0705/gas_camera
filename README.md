@@ -1,6 +1,6 @@
 <a id="top"></a>
 
-# 瓦斯小幫手（gas_camera）
+# 🔥 瓦斯小幫手（gas_camera）：家庭數位孿生・瓦斯篇
 
 **中文** ｜ [English](#english)
 
@@ -8,7 +8,11 @@
 在 LINE 輸入「報瓦斯」就回覆度數與截圖、每天中午自動記錄、雙月 24 日主動回報、每週一發 Discord 週報，並有網頁儀表板。
 辨識完全在本機用 OpenCV 樣本比對，**不使用任何 AI / OCR API**。
 
-**為什麼做這個**：社區的瓦斯抄表，居然是在電梯裡貼一張紙，叫住戶自己看表、再上去填度數；漏填的還要另外加抄表員的 LINE 回報。
+## 為什麼要做這個？
+
+社區的瓦斯抄表，居然是在電梯裡貼一張紙，叫住戶自己看表、再上去填度數；漏填的還要另外加抄表員的 LINE 回報。
+
+### 為什麼只有瓦斯這麼麻煩？
 
 為什麼只有瓦斯這麼麻煩？電表和水表都裝在戶外，可以派人來抄；瓦斯表裝在室內，抄表員沒辦法進每一戶，只好請住戶自己報。
 電表已經有可以自動回傳度數的智慧電表；智慧水表雖然也有，但要整棟住戶同意才能換，目前還不普及；
@@ -21,9 +25,25 @@
 有了這個專案，回報幾乎全自動：抄表日中午自動讀表，度數和截圖直接送到 LINE，轉傳給抄表員就好，不用再跑電梯填紙。
 平常也每天記錄用量，在儀表板看每日用量、走勢和瓦斯費估算。
 
+## 家庭數位孿生（Digital Twin）
+
+數位孿生指的是：在數位世界裡建立一個和實體家庭同步的模型，讓家裡的能源狀態可以被看見、被分析、被即時反應。
+家庭能源有三條主線：水、電、瓦斯。
+
 **數位孿生（住家）**：這個專案是「數位孿生（住家）」裡水、電、瓦斯三項中的「瓦斯」一環。
 目的是把家裡的實體表計變成資料，建立 dashboard，完成監看（現在幾度、讀取有沒有失敗、用量是否異常）與資料彙整（每日、每週、每月用量與費用），
 之後水和電也用同樣的方式接進來。
+
+| 主線 | 資料從哪裡來 | 負責的專案 |
+|---|---|---|
+| ⚡ 電 | 台電智慧電表（AMI），每 15 分鐘一筆 | 另一個專案「台電 AMI Dashboard」，跑在同一台 NAS 上 |
+| 🔥 瓦斯 | 沒有智慧瓦斯表 → 攝影機看表、OpenCV 讀數字 | **本專案** |
+| 💧 水 | 智慧水表要整棟同意，還不普及 | 規劃中 |
+
+電有台電的 AMI 可以接；瓦斯沒有，所以用一台五百元的攝影機自己當「智慧瓦斯表」。
+
+只有電梯裡那張紙時，你擁有的是「兩個月一個數字」；加上攝影機和 dashboard 之後，才變成每天都有資料、
+可疑的讀數會標成「待確認」、讀取失敗會在 Discord 提醒、可以管控的系統。
 
 <table>
 <tr>
@@ -178,7 +198,7 @@ assets/            LINE Bot 頭像與產生腳本
 
 <a id="english"></a>
 
-# Gas Meter Helper (gas_camera) — English
+# 🔥 Gas Meter Helper (gas_camera): Home Digital Twin, Gas Edition — English
 
 [中文](#top) ｜ **English**
 
@@ -187,9 +207,13 @@ Ask a LINE bot "報瓦斯" ("report gas") and it replies with the reading and a 
 reading every day at noon, pushes a report to LINE on the 24th of every even month (the billing cycle),
 posts a weekly summary to Discord every Monday, and has a web dashboard with usage charts and a gas bill estimate.
 
-**Why**: in our apartment building, gas meter readings were collected with a sheet of paper taped up in the elevator —
+## Why?
+
+In our apartment building, gas meter readings were collected with a sheet of paper taped up in the elevator —
 every household had to read its own meter and go write the number down, and anyone who missed it had to add the
 meter reader on LINE and report there.
+
+### Why only gas?
 
 Why only gas? Electricity and water meters are outdoors, so someone can come and read them; the gas meter is inside
 the apartment, so the meter reader cannot visit every home and asks residents to report instead. Smart electricity
@@ -204,10 +228,31 @@ Rather than wait, I built one.
 
 This project makes the report almost automatic: on reading day the noon reading and a snapshot arrive on LINE,
 ready to forward to the meter reader. It also logs usage every day for the dashboard.
+
+## Home digital twin
+
+A digital twin is a digital model kept in sync with the physical home, so its energy state can be seen, analysed
+and acted upon. A home has three utility lines: water, electricity and gas.
+
 **Home digital twin**: this project is the gas part of a "digital twin" of our home's water, electricity and gas.
 The goal is to turn the physical meters into data and build a dashboard for monitoring (current reading, failed
 reads, unusual usage) and for collecting the data (daily, weekly and monthly usage and cost); water and electricity
 will be connected the same way.
+
+| Line | Where the data comes from | Project |
+|---|---|---|
+| ⚡ Electricity | Taipower smart meter (AMI), one reading every 15 minutes | a sibling project, "Taipower AMI Dashboard", on the same NAS |
+| 🔥 Gas | no smart gas meter → a camera watches the meter, OpenCV reads the digits | **this project** |
+| 💧 Water | smart water meters need the whole building to agree; still rare | planned |
+
+Electricity has Taipower's AMI to connect to; gas has nothing, so a NT$500 camera becomes our own "smart gas meter".
+
+With only the sheet in the elevator, you have one number every two months. With the camera and the dashboard you
+have data every day, suspicious readings flagged as "pending", a Discord reminder when a reading fails, and
+something you can actually manage.
+
+## How it is built
+
 Recognition runs entirely on-device with OpenCV template matching: **no AI or OCR API, no per-request cost**.
 It runs 24/7 in Docker on a QNAP NAS at home; a Mac is used only for development.
 
