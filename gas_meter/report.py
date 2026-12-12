@@ -82,7 +82,7 @@ class Reporter:
         log.info(self.describe())
 
     def report_now(self, out: Outcome) -> tuple[int, list[str]]:
-        """儀表板的「立即在 LINE 群組報一次」：用這次讀數推播，回傳 (成功群組數, 錯誤)。"""
+        """儀表板的「在 LINE/Discord 中報一次（含立即）」：用這次讀數推播，回傳 (成功群組數, 錯誤)。"""
         targets = self.targets()
         if not targets:
             return 0, ["還不知道要送去哪裡：先傳一句話給瓦斯小幫手，或把它拉進群組"]

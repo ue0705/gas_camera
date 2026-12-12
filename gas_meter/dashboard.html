@@ -176,7 +176,7 @@
   <section class="card" style="margin-bottom:16px" aria-labelledby="schedTitle">
     <div class="sched">
       <div>
-        <h2 id="schedTitle">排程與 LINE 回報</h2>
+        <h2 id="schedTitle">排程與 LINE / Discord 回報</h2>
         <div class="sched-rows">
           <div class="sched-row"><span class="ico" aria-hidden="true">🕛</span>
             <div><div class="main" id="sDaily">–</div><div class="sub" id="sDailySub"></div></div></div>
@@ -184,10 +184,14 @@
             <div><div class="main" id="sReport">–</div><div class="sub" id="sReportSub"></div></div></div>
           <div class="sched-row"><span class="ico" aria-hidden="true">💬</span>
             <div><div class="main" id="sGroups">–</div><div class="sub" id="sGroupsSub"></div></div></div>
+          <div class="sched-row"><span class="ico" aria-hidden="true">📨</span>
+            <div><div class="main" id="sWeekly">–</div><div class="sub" id="sWeeklySub"></div></div></div>
         </div>
       </div>
       <div class="sched-actions">
-        <button class="btn primary" id="lineNow">立即在 LINE 報一次</button>
+        <button class="btn primary" id="lineNow">在 LINE/Discord 中報一次（含立即）</button>
+        <button class="btn" id="discordWeek">在 Discord 中週報（純 DB）</button>
+        <button class="btn" id="discordMonth">在 Discord 中月報（純 DB）</button>
         <button class="btn" id="editBtn" aria-expanded="false" aria-controls="settings">修改設定</button>
         <span class="note" id="lineNote"></span>
       </div>
@@ -628,9 +632,21 @@ function renderSettings() {
   $("sGroupsSub").textContent = s.chat_count
     ? (lr ? `最近一次回報：${fmtWhen(lr.time)}・${lr.reading} m³` : "還沒有回報過")
     : "傳一句話給瓦斯小幫手，或把它拉進群組，就會記住";
-  const b = $("lineNow");
-  b.disabled = !s.line_running || !s.chat_count;
-  $("lineNote").textContent = !s.line_running ? "LINE Bot 沒有在執行" : !s.chat_count ? "還沒有可以送的聊天" : "會先截圖，再發到 LINE";
+  if (!s.discord_ready) {
+    $("sWeekly").textContent = "Discord 沒有設定";
+    $("sWeeklySub").textContent = "在 .env 填 DISCORD_WEBHOOK_URL 後重啟";
+  } else if (s.weekly_enabled) {
+    $("sWeekly").textContent = `每${s.weekly_weekday} ${s.daily_time} 記錄後發 Discord 週報`;
+    $("sWeeklySub").textContent = `那次失敗也會發並提醒・下一次：${fmtWhen(s.next_weekly)}`;
+  } else {
+    $("sWeekly").textContent = "Discord 自動週報已關閉";
+    $("sWeeklySub").textContent = "下面的按鈕還是可以手動發";
+  }
+  const lineOk = s.line_running && s.chat_count > 0;
+  $("lineNow").disabled = !lineOk && !s.discord_ready;
+  $("discordWeek").disabled = $("discordMonth").disabled = !s.discord_ready;
+  const to = [lineOk ? "LINE" : "", s.discord_ready ? "Discord" : ""].filter(Boolean).join(" 和 ");
+  $("lineNote").textContent = to ? `「含立即」會先截圖再發到 ${to}；「純 DB」只用已存的紀錄，不截圖` : "LINE Bot 沒有在執行，Discord 也沒有設定";
 }
 
 function fillForm() {
@@ -699,12 +715,21 @@ $("settings").addEventListener("submit", async (e) => {
 });
 
 $("lineNow").addEventListener("click", async () => {
-  if (!confirm(`要現在截圖，並把度數發到 LINE（${SETTINGS.chat_count} 個聊天）嗎？`)) return;
+  const s = SETTINGS, lineOk = s.line_running && s.chat_count > 0;
+  const to = [lineOk ? `LINE（${s.chat_count} 個聊天）` : "", s.discord_ready ? "Discord" : ""].filter(Boolean).join(" 和 ");
+  if (!confirm(`要現在截圖，並把度數發到 ${to} 嗎？`)) return;
   const b = $("lineNow");
-  b.disabled = true; $("toast").textContent = "截圖辨識中，讀到後會發到 LINE…";
+  b.disabled = true; $("toast").textContent = "截圖辨識中，讀到後會發出去…";
   try {
     const j = await (await fetch("/api/report-now", { method: "POST" })).json();
-    $("toast").textContent = j.error ? `沒有發到 LINE：${j.error}` : `✓ 已發到 LINE ${j.sent} 個聊天（${j.value} m³）`;
+    if (j.error) {
+      $("toast").textContent = `沒有發出去：${j.error}`;
+    } else {
+      const parts = [];
+      if (lineOk) parts.push(j.sent ? `LINE ${j.sent} 個聊天` : `LINE 失敗（${j.errors.join("；")}）`);
+      if (j.discord) parts.push(j.discord === "sent" ? "Discord" : `Discord 失敗（${j.discord}）`);
+      $("toast").textContent = `✓ ${j.value} m³ 已發到 ${parts.join("、")}`;
+    }
     await Promise.all([load(), loadSettings()]);
   } catch (err) {
     $("toast").textContent = "失敗：" + err;
@@ -712,6 +737,23 @@ $("lineNow").addEventListener("click", async () => {
     renderSettings();
   }
 });
+
+async function discordReport(kind, btn) {
+  const name = kind === "weekly" ? "週報（今天和前 7 天）" : "月報（今天和前 30 天）";
+  if (!confirm(`要把${name}發到 Discord 嗎？只用資料庫裡的紀錄，不會截圖。`)) return;
+  btn.disabled = true; $("toast").textContent = `整理${name}中…`;
+  try {
+    const j = await (await fetch("/api/discord-report", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind }) })).json();
+    $("toast").textContent = j.error ? `沒有發到 Discord：${j.error}` : `✓ ${name}已發到 Discord`;
+  } catch (err) {
+    $("toast").textContent = "失敗：" + err;
+  } finally {
+    renderSettings();
+  }
+}
+$("discordWeek").addEventListener("click", (e) => discordReport("weekly", e.currentTarget));
+$("discordMonth").addEventListener("click", (e) => discordReport("monthly", e.currentTarget));
 
 let resizeTimer;
 window.addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => DATA && render(), 150); });

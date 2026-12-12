@@ -91,16 +91,25 @@ def failure_text(out: Outcome | None, records: list[Record], today: date) -> str
     return f"中午排程試了 {retries + 1} 次都沒成功，{what}{detail}"
 
 
+# 報告種類：(標題, 這段期間, 上一段期間)
+KINDS = {"weekly": ("週報", "這週", "上週"), "monthly": ("月報", "這 30 天", "前 30 天")}
+MONTHLY_DAYS = 30
+
+
 def build_message(records: list[Record], today: date, failure: str = "", days: int = 7,
-                  price: float | None = None) -> str:
-    """週報內容（Discord markdown）。records 是全部紀錄，只取 ok 的。"""
+                  price: float | None = None, kind: str = "weekly", manual: bool = False) -> str:
+    """週報 / 月報內容（Discord markdown）。records 是全部紀錄，只取 ok 的。
+    manual = 儀表板按鈕手動發的（只用資料庫，不截圖、不提醒中午失敗）。"""
     from .billing import load_billing, period_estimate
     from .dashboard import daily_points
 
     points = daily_points(records)
     start = today - timedelta(days=days)
     week = [p for p in points if start <= p.day <= today]
-    lines = [f"📊 **瓦斯週報** {_day(start)} ～ {_day(today)}"]
+    title, this_name, prev_name = KINDS[kind]
+    lines = [f"📊 **瓦斯{title}** {_day(start)} ～ {_day(today)}"]
+    if manual:
+        lines.append("（手動發送：從資料庫整理，沒有另外截圖）")
     if failure:
         lines.append(f"⚠️ **本次截取資料失敗**：{failure}。以下用目前有的資料整理。")
     lines.append("")
@@ -113,13 +122,13 @@ def build_message(records: list[Record], today: date, failure: str = "", days: i
         used = round(week[-1].reading - week[0].reading, 2)
         span = (week[-1].day - week[0].day).days
         cost = f"，約 {round(used * price)} 元" if price else ""
-        lines.append(f"這週用了 **{used:.2f} m³**{cost}（{span} 天，平均每天 {used / span:.2f} m³）")
+        lines.append(f"{this_name}用了 **{used:.2f} m³**{cost}（{span} 天，平均每天 {used / span:.2f} m³）")
         if week[0].day != start or week[-1].day != today:
             lines.append(f"只有 {_day(week[0].day)}～{_day(week[-1].day)} 的資料")
     elif len(week) == 1:
-        lines.append(f"這週只有 1 天有資料（{_day(week[0].day)} {week[0].display} m³），算不出用量")
+        lines.append(f"{this_name}只有 1 天有資料（{_day(week[0].day)} {week[0].display} m³），算不出用量")
     else:
-        lines.append("這週沒有任何成功的讀數")
+        lines.append(f"{this_name}沒有任何成功的讀數")
     lines.append(f"有資料的天數：{len(week)} / {days + 1} 天")
 
     prev = [p for p in points if start - timedelta(days=days) <= p.day <= start]
@@ -127,22 +136,33 @@ def build_message(records: list[Record], today: date, failure: str = "", days: i
     if this_rate is not None and prev_rate:
         diff = (this_rate - prev_rate) / prev_rate * 100
         trend = "持平" if abs(diff) < 5 else (f"多 {diff:.0f}%" if diff > 0 else f"少 {-diff:.0f}%")
-        lines.append(f"上週平均每天 {prev_rate:.2f} m³，這週{trend}")
+        lines.append(f"{prev_name}平均每天 {prev_rate:.2f} m³，{this_name}{trend}")
 
     if week:
         table = ["日期         中午度數    用量"]
         by_day = {p.day: p for p in week}
+        empty: list[date] = []
+
+        def flush() -> None:  # 連續 3 天以上沒資料就併成一行
+            if len(empty) >= 3:
+                table.append(f"{empty[0]:%m/%d}～{empty[-1]:%m/%d}  —（{len(empty)} 天沒有資料）")
+            else:
+                table.extend(f"{_day(d)}  —" for d in empty)
+            empty.clear()
+
         for i in range(days + 1):
             d = start + timedelta(days=i)
             p = by_day.get(d)
             if p is None:
-                table.append(f"{_day(d)}  —")
+                empty.append(d)
                 continue
+            flush()
             idx = points.index(p)
             diff = ""
             if idx > 0 and (gap := (p.day - points[idx - 1].day).days) <= MAX_DIFF_GAP_DAYS:
                 diff = f"{p.reading - points[idx - 1].reading:+.2f}" + (f"（{gap} 天）" if gap > 1 else "")
             table.append(f"{_day(d)}  {p.display:<10}  {diff}".rstrip())
+        flush()
         lines += ["```", *table, "```"]
 
     ok = [r for r in records if r.status == "ok" and r.number is not None]
@@ -236,6 +256,52 @@ class WeeklyReporter:
         else:
             log.info("📨 Discord 週報已發送（%s）", key)
         return err
+
+    @property
+    def ready(self) -> bool:
+        return bool(self.ws.webhook)
+
+    def send_db_report(self, kind: str, today: date | None = None) -> str | None:
+        """儀表板「在 Discord 中週報 / 月報（純 DB）」：只用資料庫整理，不截圖。成功回傳 None。"""
+        if not self.ws.webhook:
+            return ".env 沒有設定 DISCORD_WEBHOOK_URL"
+        today = today or datetime.now().date()
+        from .billing import load_billing
+        b = load_billing()
+        days = MONTHLY_DAYS if kind == "monthly" else self.ws.days
+        content = build_message(all_records(self.cfg.data_dir), today, "", days, b.price if b else None,
+                                kind=kind, manual=True)
+        err = send_discord(self.ws.webhook, content)
+        add_notice(self.cfg.data_dir, f"manual-{kind}-{today.isoformat()}", "failed" if err else "sent", err or "儀表板")
+        if err:
+            log.error("Discord %s發送失敗：%s", KINDS[kind][0], err)
+        else:
+            log.info("📨 Discord %s已發送（儀表板，純資料庫）", KINDS[kind][0])
+        return err
+
+    def send_reading(self, out: Outcome) -> str | None:
+        """儀表板「在 LINE/Discord 中報一次（含立即）」：剛讀到的度數＋截圖發到 Discord。"""
+        if not self.ws.webhook:
+            return ".env 沒有設定 DISCORD_WEBHOOK_URL"
+        content = f"📷 **瓦斯表度數：{out.display} m³**（截圖時間 {out.time:%m/%d %H:%M}，儀表板立即讀取）"
+        err = send_discord(self.ws.webhook, content, out.image if self.ws.send_image else None)
+        add_notice(self.cfg.data_dir, f"manual-now-{out.time:%Y%m%d%H%M%S}", "failed" if err else "sent", err or "")
+        if err:
+            log.error("Discord 立即回報發送失敗：%s", err)
+        else:
+            log.info("📨 Discord 立即回報已發送：%s m³", out.display)
+        return err
+
+    def next_run(self, now: datetime, hour: int, minute: int) -> datetime | None:
+        """下一次自動週報的時間（週報日 + 每日排程的時間）。"""
+        if not self.ws.enabled or not self.ws.webhook:
+            return None
+        for i in range(8):
+            d = now.date() + timedelta(days=i)
+            t = datetime(d.year, d.month, d.day, hour, minute)
+            if d.isoweekday() == self.ws.weekday and t > now:
+                return t
+        return None
 
     def on_scheduled_reading(self, out: Outcome | None) -> None:
         try:

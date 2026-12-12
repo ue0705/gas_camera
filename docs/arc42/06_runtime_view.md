@@ -73,6 +73,16 @@ sequenceDiagram
 4. 用 Webhook 發出（成功時附這次截圖），結果記到 `notices` 表。
 
 手動預覽 / 補發：`python -m gas_meter weekly [--send] [--day YYYY-MM-DD]`。
+
+### 儀表板的手動回報按鈕
+
+| 按鈕 | API | 會截圖？ | 發到 |
+|---|---|---|---|
+| 在 LINE/Discord 中報一次（含立即） | `POST /api/report-now` | 會：`take_reading(source="dashboard")`，不是 ok 就不發 | LINE 所有聊天（`Reporter.report_now`）＋ Discord（度數＋截圖，`send_reading`） |
+| 在 Discord 中週報（純 DB） | `POST /api/discord-report {"kind":"weekly"}` | 不會，只讀資料庫 | Discord：今天和前 7 天 |
+| 在 Discord 中月報（純 DB） | `POST /api/discord-report {"kind":"monthly"}` | 不會，只讀資料庫 | Discord：今天和前 30 天（連續 3 天以上沒資料併成一行） |
+
+手動發的都記在 `notices` 表（`manual-…`），不會擋掉週一的自動週報。
 - 回報日：`[report] months` 裡的月份、`day` 日（超過當月天數就用月底）。
 
 ## 6.3 合理性檢查與待確認

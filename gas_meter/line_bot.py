@@ -401,7 +401,7 @@ def start_background_services(cfg: Config, bot: "GasBot | None" = None, reporter
         return
     host, port = str(d.get("host", "0.0.0.0")), int(d.get("port", 8788))
     _ensure_port_free(port)
-    services = Services(cfg=cfg, scheduler=scheduler, bot=bot, reporter=reporter)
+    services = Services(cfg=cfg, scheduler=scheduler, bot=bot, reporter=reporter, weekly=weekly)
     server = make_server(host, port, create_dashboard(cfg, services), threaded=True)
     threading.Thread(target=server.serve_forever, daemon=True, name="dashboard").start()
     log.info("📊 儀表板：http://127.0.0.1:%d%s", port,

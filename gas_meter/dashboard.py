@@ -159,6 +159,7 @@ class Services:
     scheduler: object | None = None
     bot: object | None = None
     reporter: object | None = None
+    weekly: object | None = None  # Discord 週報（WeeklyReporter）
 
 
 def _iso(t: datetime | None) -> str | None:
@@ -191,6 +192,10 @@ def settings_payload(sv: Services) -> dict:
         "user_count": sum(1 for c in targets if kinds.get(c, "group" if c[:1] in "CR" else "user") == "user"),
         "fixed_targets": bool(rs.to),
         "last_report": last_report(sv.cfg.data_dir),
+        "discord_ready": bool(sv.weekly and sv.weekly.ready),
+        "weekly_enabled": bool(sv.weekly and sv.weekly.ws.enabled),
+        "weekly_weekday": sv.weekly.ws.weekday_name if sv.weekly else "",
+        "next_weekly": _iso(sv.weekly.next_run(now, h, m)) if sv.weekly and sched.get("enabled", True) else None,
         "price_per_m3": (b := load_billing()) and b.price,
         "basic_fee_per_month": b and b.basic_fee_per_month,
     }
@@ -358,18 +363,34 @@ def create_dashboard(cfg: Config, services: Services | None = None) -> Flask:
 
     @app.post("/api/report-now")
     def report_now():
-        """立即截圖並在 LINE 群組報一次（跟群組裡打「報瓦斯」一樣，但是主動推播）。"""
-        if not sv.reporter:
-            return jsonify({"error": "LINE Bot 沒有在執行（用了 --no-line）"}), 400
+        """立即截圖，讀到後發到 LINE（所有聊天）和 Discord。只有這個會真的截圖。"""
+        line_ok = bool(sv.reporter and sv.reporter.targets())
+        discord_ok = bool(sv.weekly and sv.weekly.ready)
+        if not line_ok and not discord_ok:
+            return jsonify({"error": "LINE Bot 沒有在執行或沒有聊天，Discord 也沒有設定"}), 400
         out = take_reading(cfg, source="dashboard")
         if not out.ok:
             label = {"pending": "讀數待確認", "rejected": "判定誤讀", "unknown_digit": "有數字認不出來",
                      "capture_failed": "截圖失敗"}.get(out.status, out.status)
-            return jsonify({"error": f"{label}，沒有發到 LINE：{out.display} {out.problem or out.text}".strip()}), 200
-        sent, errors = sv.reporter.report_now(out)
-        if not sent:
-            return jsonify({"error": "；".join(errors) or "沒有送出", "value": out.display}), 200
-        return jsonify({"value": out.display, "sent": sent, "errors": errors})
+            return jsonify({"error": f"{label}，沒有發出去：{out.display} {out.problem or out.text}".strip()}), 200
+        result: dict = {"value": out.display, "sent": 0, "errors": [], "discord": None}
+        if line_ok:
+            result["sent"], result["errors"] = sv.reporter.report_now(out)
+        if discord_ok:
+            err = sv.weekly.send_reading(out)
+            result["discord"] = "sent" if err is None else err
+        return jsonify(result)
+
+    @app.post("/api/discord-report")
+    def discord_report():
+        """在 Discord 發週報 / 月報：只用資料庫整理，不截圖。body: {"kind": "weekly" | "monthly"}"""
+        kind = (request.get_json(silent=True) or {}).get("kind")
+        if kind not in ("weekly", "monthly"):
+            return jsonify({"error": "kind 要是 weekly 或 monthly"}), 400
+        if not (sv.weekly and sv.weekly.ready):
+            return jsonify({"error": "Discord 沒有設定（.env 的 DISCORD_WEBHOOK_URL）"}), 400
+        err = sv.weekly.send_db_report(kind)
+        return jsonify({"error": err} if err else {"ok": True})
 
     @app.get("/latest.jpg")
     def latest():
