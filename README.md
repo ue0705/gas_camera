@@ -12,12 +12,18 @@
 
 為什麼只有瓦斯這麼麻煩？電表和水表都裝在戶外，可以派人來抄；瓦斯表裝在室內，抄表員沒辦法進每一戶，只好請住戶自己報。
 電表已經有可以自動回傳度數的智慧電表；智慧水表雖然也有，但要整棟住戶同意才能換，目前還不普及；
-至於智慧瓦斯表，短期內大概輪不到我們家：人工抄表一戶的成本很低，換一顆智慧表卻貴得多，沒有人急著換。
+至於智慧瓦斯表，那更不用談了：台灣的瓦斯公司說穿了就是退輔會的養老天堂。
+不少「欣」字頭的瓦斯公司是退輔會轉投資的，董事長、總經理長年由退役將領出任，媒體戲稱「瓦斯將軍」，監察院也調查過
+（[關鍵評論網](https://www.thenewslens.com/article/7122)、[新頭殼](https://newtalk.tw/news/view/2016-12-28/80487)）。
+這樣的公司不會理你什麼智慧瓦斯表；況且人工抄表一戶成本很低，換一顆智慧表卻貴得多，沒有人急著換。
 既然等不到，就自己做一個。
 
 有了這個專案，回報幾乎全自動：抄表日中午自動讀表，度數和截圖直接送到 LINE，轉傳給抄表員就好，不用再跑電梯填紙。
 平常也每天記錄用量，在儀表板看每日用量、走勢和瓦斯費估算。
-這是「住家水電瓦斯數位孿生」計畫裡，瓦斯的那一塊。
+
+**數位孿生（住家）**：這個專案是「數位孿生（住家）」裡水、電、瓦斯三項中的「瓦斯」一環。
+目的是把家裡的實體表計變成資料，建立 dashboard，完成監看（現在幾度、讀取有沒有失敗、用量是否異常）與資料彙整（每日、每週、每月用量與費用），
+之後水和電也用同樣的方式接進來。
 
 <table>
 <tr>
@@ -189,11 +195,19 @@ Why only gas? Electricity and water meters are outdoors, so someone can come and
 the apartment, so the meter reader cannot visit every home and asks residents to report instead. Smart electricity
 meters already report automatically; smart water meters exist but need the whole building to agree, so they are
 still rare; and a smart gas meter is unlikely to reach us any time soon — reading a meter by hand costs very little,
-while a smart meter costs a lot more, so nobody is in a hurry. Rather than wait, I built one.
+while a smart meter costs a lot more, so nobody is in a hurry. On top of that, many of Taiwan's gas companies are
+run as a retirement haven for the Veterans Affairs Council: a number of the "Hsin" (欣) gas utilities are VAC
+investments whose chairmen and presidents have long been retired generals — the press calls them "gas generals", and the
+Control Yuan has investigated it ([The News Lens](https://www.thenewslens.com/article/7122),
+[Newtalk](https://newtalk.tw/news/view/2016-12-28/80487)). Nobody there is going to care about smart gas meters.
+Rather than wait, I built one.
 
 This project makes the report almost automatic: on reading day the noon reading and a snapshot arrive on LINE,
 ready to forward to the meter reader. It also logs usage every day for the dashboard.
-It is the gas part of a "digital twin" of our home's water, electricity and gas.
+**Home digital twin**: this project is the gas part of a "digital twin" of our home's water, electricity and gas.
+The goal is to turn the physical meters into data and build a dashboard for monitoring (current reading, failed
+reads, unusual usage) and for collecting the data (daily, weekly and monthly usage and cost); water and electricity
+will be connected the same way.
 Recognition runs entirely on-device with OpenCV template matching: **no AI or OCR API, no per-request cost**.
 It runs 24/7 in Docker on a QNAP NAS at home; a Mac is used only for development.
 
