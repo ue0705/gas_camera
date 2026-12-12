@@ -32,7 +32,7 @@ from linebot.v3.webhooks import (FollowEvent, GroupSource, JoinEvent, LeaveEvent
 
 from .config import Config, load_section
 from .reading import Outcome, take_reading
-from .storage import forget_chat, remember_chat
+from .storage import forget_chat, known_chats, remember_chat, set_chat_name
 
 log = logging.getLogger("gas_bot")
 
@@ -141,6 +141,7 @@ class GasBot:
         self._lock = threading.Lock()
         self._last: tuple[float, Outcome] | None = None
         self._known_chats: set[str] = set()
+        self._named: set[str] = set()  # 這次啟動已經查過名稱的聊天
 
     # ---------- 收訊息 ----------
     def handle_webhook(self, body: str, signature: str) -> None:
@@ -159,7 +160,9 @@ class GasBot:
 
             if isinstance(ev, (JoinEvent, FollowEvent)):
                 kind = "群組" if isinstance(source, GroupSource) else "聊天室" if isinstance(source, RoomSource) else "好友"
-                log.info("被加入%s：%s", kind, chat_id)
+                name = self.chat_name(chat_id)
+                log.info("被加入%s%s：%s（儀表板「修改設定」可以選它當定期回報的群組）",
+                         kind, f"「{name}」" if name else "", chat_id)
                 if self._allowed(chat_id):
                     self._reply(ev.reply_token, chat_id, [TextMessage(text=HELP_TEXT)])
                 return
@@ -192,6 +195,30 @@ class GasBot:
         self._known_chats.add(chat_id)
         if remember_chat(self.cfg.data_dir, chat_id, kind):
             log.info("記住%s %s，定期回報會送到這裡", label, chat_id)
+
+    def chat_name(self, chat_id: str) -> str:
+        """向 LINE 查群組名稱 / 好友的顯示名稱並記到資料庫（不算訊息額度）；查不到回傳空字串。"""
+        self._named.add(chat_id)
+        try:
+            with ApiClient(self.api_config) as client:
+                api = MessagingApi(client)
+                if chat_id.startswith("C"):
+                    name = api.get_group_summary(chat_id).group_name
+                elif chat_id.startswith("U"):
+                    name = api.get_profile(chat_id).display_name
+                else:
+                    return ""  # 多人聊天室（R 開頭）沒有名稱
+        except Exception as e:  # noqa: BLE001 — 查不到名稱不影響其他功能
+            log.info("查不到 %s 的名稱（%s）", chat_id, e.__class__.__name__)
+            return ""
+        set_chat_name(self.cfg.data_dir, chat_id, name or "")
+        return name or ""
+
+    def fill_chat_names(self) -> None:
+        """儀表板顯示前，補查還沒有名稱的聊天（每個聊天每次啟動最多查一次）。"""
+        for c in known_chats(self.cfg.data_dir):
+            if not c["name"] and c["chat_id"] not in self._named:
+                self.chat_name(c["chat_id"])
 
     def _allowed(self, chat_id: str) -> bool:
         return not self.s.allowed_ids or chat_id in self.s.allowed_ids

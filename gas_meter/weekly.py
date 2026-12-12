@@ -324,8 +324,13 @@ class WeeklyReporter:
             out = Outcome("ok", datetime.fromisoformat(rec.time), value=rec.reading, decimals=rec.decimals,
                           image=self.cfg.data_dir / "latest.jpg")
         template = str(load_section("report").get("message", DEFAULT_MESSAGE)).strip()
-        line = "✅ 已發到 LINE" if report_sent(self.cfg.data_dir, today.strftime("%Y-%m")) \
-            else "⚠️ LINE 沒有發出去（看執行紀錄）"
+        from .report import load_report_settings
+        if report_sent(self.cfg.data_dir, today.strftime("%Y-%m")):
+            line = "✅ 已發到 LINE"
+        elif not load_report_settings().to:
+            line = "⚠️ 還沒指定抄表員的 LINE 群組，LINE 沒有發（到儀表板「修改設定」選）"
+        else:
+            line = "⚠️ LINE 沒有發出去（看執行紀錄）"
         image = out.image if self.ws.send_image and out.image else None
         return "\n".join([head, format_reading(template, out), "", line]), image
 

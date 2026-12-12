@@ -116,12 +116,14 @@
   .settings.open { display: block; }
   .field { margin-bottom: 14px; }
   .field > label, .field > .flabel { display: block; font-size: 13px; color: var(--text-secondary); margin-bottom: 6px; }
-  .field input[type=time], .field input[type=number], .field textarea {
+  .field input[type=time], .field input[type=number], .field textarea, .field select {
     font: inherit; color: var(--text-primary); background: var(--page); border: 1px solid var(--border);
     border-radius: 8px; padding: 7px 10px;
   }
   .field input[type=number] { width: 90px; }
   .field textarea { width: 100%; min-height: 84px; resize: vertical; line-height: 1.5; }
+  .field select { width: 100%; max-width: 560px; }
+  .field .note { margin-top: 4px; }
   .months { display: flex; flex-wrap: wrap; gap: 6px; }
   .months button {
     font: inherit; font-size: 13px; min-width: 52px; padding: 6px 0; border-radius: 8px; cursor: pointer;
@@ -204,6 +206,11 @@
       </div>
       <div class="field">
         <label class="switch"><input type="checkbox" id="fEnabled"> 定期在 LINE 回報</label>
+      </div>
+      <div class="field">
+        <label for="fReportTo">定期回報發到哪個 LINE 聊天（抄表員的群組）</label>
+        <select id="fReportTo"></select>
+        <div class="note" id="fReportToNote">把瓦斯小幫手拉進抄表員的群組後，這裡就會出現那個群組。只有定期回報會發過去，儀表板按鈕不會。</div>
       </div>
       <div class="field">
         <span class="flabel">回報的月份</span>
@@ -625,13 +632,17 @@ function renderSettings() {
     $("sReport").textContent = "定期 LINE 回報已關閉";
     $("sReportSub").textContent = "";
   }
-  const groups = s.chat_count - s.user_count;
-  const parts = [s.user_count ? `${s.user_count} 個一對一聊天` : "", groups ? `${groups} 個群組` : ""].filter(Boolean);
-  $("sGroups").textContent = s.chat_count ? `會送到 ${parts.join("、")}` : "還沒有可以送的聊天";
+  const to = s.report_to.filter((c) => c.present);
   const lr = s.last_report;
-  $("sGroupsSub").textContent = s.chat_count
-    ? (lr ? `最近一次回報：${fmtWhen(lr.time)}・${lr.reading} m³` : "還沒有回報過")
-    : "傳一句話給瓦斯小幫手，或把它拉進群組，就會記住";
+  if (to.length) {
+    $("sGroups").textContent = `定期回報發到：${to.map(chatLabel).join("、")}`;
+  } else if (s.report_to.length) {
+    $("sGroups").textContent = "⚠️ 指定的群組裡已經沒有瓦斯小幫手，定期回報 LINE 不會發";
+  } else {
+    $("sGroups").textContent = "還沒指定抄表員的群組：定期回報 LINE 不會發";
+  }
+  $("sGroupsSub").textContent = (to.length ? (lr ? `最近一次回報：${fmtWhen(lr.time)}・${lr.reading} m³・` : "還沒回報過・") : "在「修改設定」選群組・")
+    + (s.user_count ? `按鈕只發給你的私訊（${s.user_count} 個好友），不發群組` : "按鈕不會發 LINE（還沒有好友傳過話給它）");
   if (!s.discord_ready) {
     $("sWeekly").textContent = "Discord 沒有設定";
     $("sWeeklySub").textContent = "在 .env 填 DISCORD_WEBHOOK_URL 後重啟";
@@ -642,15 +653,28 @@ function renderSettings() {
     $("sWeekly").textContent = "Discord 自動週報已關閉";
     $("sWeeklySub").textContent = "下面的按鈕還是可以手動發";
   }
-  const lineOk = s.line_running && s.chat_count > 0;
+  const lineOk = s.line_running && s.user_count > 0;
   $("lineNow").disabled = !lineOk && !s.discord_ready;
   $("discordWeek").disabled = $("discordMonth").disabled = !s.discord_ready;
-  const to = [lineOk ? "LINE" : "", s.discord_ready ? "Discord" : ""].filter(Boolean).join(" 和 ");
-  $("lineNote").textContent = to ? `「含立即」會先截圖再發到 ${to}；「純 DB」只用已存的紀錄，不截圖` : "LINE Bot 沒有在執行，Discord 也沒有設定";
+  const dest = [lineOk ? "你的 LINE 私訊" : "", s.discord_ready ? "Discord" : ""].filter(Boolean).join(" 和 ");
+  $("lineNote").textContent = dest ? `「含立即」會先截圖再發到 ${dest}（不會發到群組）；「純 DB」只用已存的紀錄，不截圖` : "LINE Bot 沒有在執行，Discord 也沒有設定";
+}
+
+function chatLabel(c) {
+  const kind = c.kind === "user" ? "好友" : c.kind === "room" ? "聊天室" : "群組";
+  return c.name ? `${kind}「${c.name}」` : `${kind} ${c.chat_id.slice(0, 9)}…`;
 }
 
 function fillForm() {
   const s = SETTINGS;
+  const current = s.report_to[0]?.chat_id ?? "";
+  const chats = [...s.chats].sort((a, b) => (a.kind === "user") - (b.kind === "user"));  // 群組排前面
+  if (current && !chats.some((c) => c.chat_id === current)) chats.unshift({ ...s.report_to[0], name: "（瓦斯小幫手已不在裡面）" });
+  const sel = $("fReportTo");
+  sel.innerHTML = "";
+  sel.append(new Option("不發 LINE（只發 Discord）", ""));
+  for (const c of chats) sel.append(new Option(`${chatLabel(c)}・ID ${c.chat_id}`, c.chat_id));
+  sel.value = current;
   $("fTime").value = s.daily_time;
   $("fEnabled").checked = s.report_enabled;
   $("fDay").value = s.day;
@@ -697,6 +721,7 @@ $("settings").addEventListener("submit", async (e) => {
     months: [...$("fMonths").querySelectorAll("button[aria-pressed=true]")].map((b) => +b.dataset.m),
     day: +$("fDay").value,
     message: $("fMsg").value,
+    report_to: $("fReportTo").value,
     price_per_m3: $("fPrice").value,
     basic_fee_per_month: $("fFee").value,
   };
@@ -715,8 +740,8 @@ $("settings").addEventListener("submit", async (e) => {
 });
 
 $("lineNow").addEventListener("click", async () => {
-  const s = SETTINGS, lineOk = s.line_running && s.chat_count > 0;
-  const to = [lineOk ? `LINE（${s.chat_count} 個聊天）` : "", s.discord_ready ? "Discord" : ""].filter(Boolean).join(" 和 ");
+  const s = SETTINGS, lineOk = s.line_running && s.user_count > 0;
+  const to = [lineOk ? `你的 LINE 私訊（${s.user_count} 個好友，不含群組）` : "", s.discord_ready ? "Discord" : ""].filter(Boolean).join(" 和 ");
   if (!confirm(`要現在截圖，並把度數發到 ${to} 嗎？`)) return;
   const b = $("lineNow");
   b.disabled = true; $("toast").textContent = "截圖辨識中，讀到後會發出去…";
@@ -726,7 +751,7 @@ $("lineNow").addEventListener("click", async () => {
       $("toast").textContent = `沒有發出去：${j.error}`;
     } else {
       const parts = [];
-      if (lineOk) parts.push(j.sent ? `LINE ${j.sent} 個聊天` : `LINE 失敗（${j.errors.join("；")}）`);
+      if (lineOk) parts.push(j.sent ? `LINE 私訊 ${j.sent} 個` : `LINE 失敗（${j.errors.join("；")}）`);
       if (j.discord) parts.push(j.discord === "sent" ? "Discord" : `Discord 失敗（${j.discord}）`);
       $("toast").textContent = `✓ ${j.value} m³ 已發到 ${parts.join("、")}`;
     }

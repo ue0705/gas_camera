@@ -84,7 +84,7 @@ sequenceDiagram
 
 | 按鈕 | API | 會截圖？ | 發到 |
 |---|---|---|---|
-| 在 LINE/Discord 中報一次（含立即） | `POST /api/report-now` | 會：`take_reading(source="dashboard")`，不是 ok 就不發 | LINE 所有聊天（`Reporter.report_now`）＋ Discord（度數＋截圖，`send_reading`） |
+| 在 LINE/Discord 中報一次（含立即） | `POST /api/report-now` | 會：`take_reading(source="dashboard")`，不是 ok 就不發 | LINE 只發一對一的好友（`Reporter.button_targets`，不發群組）＋ Discord（度數＋截圖，`send_reading`） |
 | 在 Discord 中週報（純 DB） | `POST /api/discord-report {"kind":"weekly"}` | 不會，只讀資料庫 | Discord：今天和前 7 天 |
 | 在 Discord 中月報（純 DB） | `POST /api/discord-report {"kind":"monthly"}` | 不會，只讀資料庫 | Discord：今天和前 30 天（連續 3 天以上沒資料併成一行） |
 

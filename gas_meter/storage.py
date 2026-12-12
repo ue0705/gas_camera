@@ -24,7 +24,8 @@ CREATE TABLE IF NOT EXISTS chats (
     chat_id   TEXT PRIMARY KEY,
     kind      TEXT NOT NULL,            -- user（一對一）/ group / room
     joined_at TEXT NOT NULL,
-    left_at   TEXT
+    left_at   TEXT,
+    name      TEXT NOT NULL DEFAULT ''  -- 群組名稱 / 好友的顯示名稱（向 LINE 查來的，儀表板顯示用）
 );
 
 -- 定期回報送出的紀錄。period 例如 2026-12，用來避免同一期重複報
@@ -111,7 +112,10 @@ def connect(data_dir: Path) -> sqlite3.Connection:
 
 def _migrate(con: sqlite3.Connection) -> None:
     have = {r["name"] for r in con.execute("PRAGMA table_info(readings)")}
+    chat_cols = {r["name"] for r in con.execute("PRAGMA table_info(chats)")}
     with con:
+        if "name" not in chat_cols:
+            con.execute("ALTER TABLE chats ADD COLUMN name TEXT NOT NULL DEFAULT ''")
         for name, decl in EXTRA_COLUMNS.items():
             if name not in have:
                 con.execute(f"ALTER TABLE readings ADD COLUMN {name} {decl}")
@@ -241,15 +245,16 @@ def remember_chat(data_dir: Path, chat_id: str, kind: str) -> bool:
     """記住 Bot 所在的群組；是新群組（或重新加入）時回傳 True。"""
     with _lock:
         con = connect(data_dir)
-        with con:
+        try:
             row = con.execute("SELECT left_at FROM chats WHERE chat_id = ?", (chat_id,)).fetchone()
             if row is not None and row["left_at"] is None:
-                con.close()
-                return False
-            con.execute("INSERT INTO chats (chat_id, kind, joined_at, left_at) VALUES (?, ?, ?, NULL) "
-                        "ON CONFLICT(chat_id) DO UPDATE SET joined_at = excluded.joined_at, left_at = NULL",
-                        (chat_id, kind, now_iso()))
-        con.close()
+                return False  # 已經記住了（重啟後第一次收到這個聊天的訊息會走到這裡）
+            with con:
+                con.execute("INSERT INTO chats (chat_id, kind, joined_at, left_at) VALUES (?, ?, ?, NULL) "
+                            "ON CONFLICT(chat_id) DO UPDATE SET joined_at = excluded.joined_at, left_at = NULL",
+                            (chat_id, kind, now_iso()))
+        finally:
+            con.close()
     return True
 
 
@@ -259,6 +264,24 @@ def forget_chat(data_dir: Path, chat_id: str) -> None:
         with con:
             con.execute("UPDATE chats SET left_at = ? WHERE chat_id = ?", (now_iso(), chat_id))
         con.close()
+
+
+def set_chat_name(data_dir: Path, chat_id: str, name: str) -> None:
+    with _lock:
+        con = connect(data_dir)
+        with con:
+            con.execute("UPDATE chats SET name = ? WHERE chat_id = ?", (name, chat_id))
+        con.close()
+
+
+def known_chats(data_dir: Path) -> list[dict]:
+    """Bot 目前所在的聊天：[{chat_id, kind, name, joined_at}]（不含已離開 / 封鎖的）。"""
+    with _lock:
+        con = connect(data_dir)
+        rows = con.execute("SELECT chat_id, kind, name, joined_at FROM chats WHERE left_at IS NULL "
+                           "ORDER BY joined_at").fetchall()
+        con.close()
+    return [dict(r) for r in rows]
 
 
 def active_chats(data_dir: Path) -> list[str]:

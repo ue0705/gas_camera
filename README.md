@@ -46,10 +46,10 @@
 |---|---|
 | LINE 隨問隨答 | 群組或一對一輸入「報瓦斯」（或「瓦斯度數」、「瓦斯表」），回覆度數＋截圖；在哪裡問就回在哪裡。「瓦斯說明」看說明 |
 | 每日紀錄 | 每天 12:00 讀一次存進 SQLite，不發 LINE；失敗每 5 分鐘重試 |
-| 定期回報 | 2、4、6、8、10、12 月 24 日中午那次讀數成功時，主動發到 LINE，也同步發到 Discord（失敗 LINE 不報、不補報，Discord 會提醒自己去看表） |
+| 定期回報 | 2、4、6、8、10、12 月 24 日中午那次讀數成功時，主動發到 LINE **指定的抄表員群組**（儀表板下拉選單選），也同步發到 Discord（失敗 LINE 不報、不補報，Discord 會提醒自己去看表） |
 | Discord 週報 | 每週一中午排程讀完後，把今天和前 7 天的每日度數、用量、估計瓦斯費發到 Discord；中午讀取失敗也會發（有幾天算幾天），並提醒這次截取失敗 |
 | 儀表板 | 目前度數、7 天 / 本月用量、每日用量圖、走勢圖、讀數紀錄、最新截圖、執行紀錄 |
-| 手動回報 | 儀表板三個按鈕：「在 LINE/Discord 中報一次（含立即）」會先截圖再發；「在 Discord 中週報 / 月報（純 DB）」只用資料庫裡的紀錄整理今天和前 7 / 30 天，不截圖 |
+| 手動回報 | 儀表板三個按鈕：「在 LINE/Discord 中報一次（含立即）」會先截圖再發（LINE 只發給自己的私訊，不會吵到抄表員群組）；「在 Discord 中週報 / 月報（純 DB）」只用資料庫裡的紀錄整理今天和前 7 / 30 天，不截圖 |
 | 線上設定 | 儀表板直接改排程時間、回報月份 / 日期 / 文字，馬上生效 |
 | 小數 | 讀小數點後兩位（看不清楚的位數不猜），在儀表板教新數字 |
 | 合理性檢查 | 不能變少、增加量要符合過去用量（平日 / 週末分開算）；可疑的標成「待確認」，之後自動或手動確認 |
@@ -160,7 +160,7 @@ assets/            LINE Bot 頭像與產生腳本
 
 ## 版本
 
-版本號在 `pyproject.toml` 與 `gas_meter/__init__.py`（目前 0.8.0），儀表板標題旁會顯示版本與建置時間。
+版本號在 `pyproject.toml` 與 `gas_meter/__init__.py`（目前 0.9.0），儀表板標題旁會顯示版本與建置時間。
 
 ---
 
@@ -203,10 +203,10 @@ are no AI / OCR API fees. The metal pole in the photo is for the premium look �
 |---|---|
 | Ask on LINE | Type 「報瓦斯」 (or 「瓦斯度數」, 「瓦斯表」) in a group or 1:1 chat; the bot replies with the reading and a snapshot in the same chat. Replies are free under the LINE Messaging API |
 | Daily log | Reads the meter at 12:00 every day into SQLite (no LINE message); retries every 5 minutes on failure |
-| Bimonthly report | On the 24th of Feb/Apr/Jun/Aug/Oct/Dec, the noon reading is pushed to LINE and copied to Discord — LINE only if it succeeded (no catch-up); Discord gets a reminder if it failed |
+| Bimonthly report | On the 24th of Feb/Apr/Jun/Aug/Oct/Dec, the noon reading is pushed to the meter reader's LINE group (picked from a dropdown on the dashboard) and copied to Discord — LINE only if it succeeded (no catch-up); Discord gets a reminder if it failed |
 | Weekly Discord summary | Every Monday after the noon reading: each day's reading, usage and estimated cost for today and the previous 7 days, posted to a Discord webhook. If the noon reading failed it still posts what data there is, with a warning |
 | Dashboard | Current reading, 7-day / month usage, daily usage chart, trend chart, reading history, latest snapshot, logs |
-| Manual reports | Three dashboard buttons: report on LINE/Discord now (takes a fresh snapshot first), and a weekly / 30-day summary to Discord built only from the database (no snapshot) |
+| Manual reports | Three dashboard buttons: report on LINE/Discord now (takes a fresh snapshot first; LINE goes only to your own 1:1 chat, never to groups), and a weekly / 30-day summary to Discord built only from the database (no snapshot) |
 | Settings in the browser | Change the schedule, report months / day / message text, gas price and basic fee; applied immediately |
 | Decimals | Reads two decimal places (the red drums); digits it is not sure about are left out rather than guessed; teach new digits on the dashboard |
 | Plausibility check | A reading may not go down, and the increase must fit past usage (weekdays and weekends tracked separately). Suspicious readings become "pending" and are confirmed later, automatically or by hand |
@@ -297,4 +297,4 @@ Every setting in `config.toml` has a (Chinese) comment. Sections: `[camera]`, `[
 
 ## Version
 
-The version is in `pyproject.toml` and `gas_meter/__init__.py` (currently 0.8.0); the dashboard shows it next to the title together with the build time.
+The version is in `pyproject.toml` and `gas_meter/__init__.py` (currently 0.9.0); the dashboard shows it next to the title together with the build time.

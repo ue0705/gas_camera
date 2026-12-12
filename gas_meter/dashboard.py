@@ -6,6 +6,7 @@
 import csv
 import io
 import logging
+import re
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
@@ -20,7 +21,7 @@ from .billing import billing_payload, load_billing
 from .decimals import decimal_templates
 from .learn import forget
 from .reading import take_reading
-from .storage import (Record, active_chat_kinds, active_chats, all_records, get_record, last_report,
+from .storage import (Record, active_chat_kinds, all_records, known_chats, get_record, last_report,
                       latest_with_cells, set_decimals, set_status)
 
 log = logging.getLogger("gas_bot")
@@ -175,8 +176,11 @@ def settings_payload(sv: Services) -> dict:
     h, m = (int(x) for x in times[0].split(":")) if times else (12, 0)
     now = datetime.now()
     next_record = sv.scheduler.next_run(now) if sv.scheduler and getattr(sv.scheduler, "enabled", True) else None
-    targets = sv.reporter.targets() if sv.reporter else [c for c in (rs.to or active_chats(sv.cfg.data_dir))]
-    kinds = active_chat_kinds(sv.cfg.data_dir)
+    if sv.bot:
+        sv.bot.fill_chat_names()
+    chats = known_chats(sv.cfg.data_dir)
+    by_id = {c["chat_id"]: c for c in chats}
+    users = [c for c in chats if c["kind"] == "user"]
     return {
         "daily_time": f"{h:02d}:{m:02d}",
         "daily_times": times,
@@ -188,9 +192,10 @@ def settings_payload(sv: Services) -> dict:
         "next_record": _iso(next_record),
         "next_report": _iso(next_report(now, rs, h, m)) if sched.get("enabled", True) else None,
         "line_running": sv.bot is not None,
-        "chat_count": len(targets),
-        "user_count": sum(1 for c in targets if kinds.get(c, "group" if c[:1] in "CR" else "user") == "user"),
-        "fixed_targets": bool(rs.to),
+        "chats": chats,  # Bot 目前所在的聊天（含名稱），給「修改設定」選定期回報的群組
+        # 定期回報的對象；Bot 已經不在裡面的也列出來（present = False），提醒要重新選
+        "report_to": [{**by_id.get(c, {"chat_id": c, "kind": "", "name": ""}), "present": c in by_id} for c in rs.to],
+        "user_count": len(users),  # 儀表板按鈕只發給一對一的好友
         "last_report": last_report(sv.cfg.data_dir),
         "discord_ready": bool(sv.weekly and sv.weekly.ready),
         "weekly_enabled": bool(sv.weekly and sv.weekly.ws.enabled),
@@ -245,10 +250,15 @@ def validate_settings(body: dict) -> tuple[dict, str | None]:
         billing = {"price_per_m3": price, "basic_fee_per_month": int(fee)}
         if current is None or abs(current.price - price) > 1e-9:
             billing["price_since"] = date.today().isoformat()  # 改了單價：從今天起算
+    report = {"enabled": bool(body.get("report_enabled", True)), "months": months, "day": day, "message": message}
+    if "report_to" in body:  # 定期回報發到哪個聊天（抄表員的群組）；"" = 不發 LINE
+        to = str(body.get("report_to") or "").strip()
+        if to and not re.fullmatch(r"[CRU][0-9a-f]{32}", to):
+            return {}, "聊天 ID 格式不對"
+        report["to"] = [to] if to else []
     changes = {
         "schedule": {"daily_times": [f"{h:02d}:{m:02d}"]},
-        "report": {"enabled": bool(body.get("report_enabled", True)), "months": months, "day": day,
-                   "message": message},
+        "report": report,
     }
     if billing:
         changes["billing"] = billing
@@ -364,7 +374,7 @@ def create_dashboard(cfg: Config, services: Services | None = None) -> Flask:
     @app.post("/api/report-now")
     def report_now():
         """立即截圖，讀到後發到 LINE（所有聊天）和 Discord。只有這個會真的截圖。"""
-        line_ok = bool(sv.reporter and sv.reporter.targets())
+        line_ok = bool(sv.reporter and sv.reporter.button_targets())  # 只發一對一的好友，不發群組
         discord_ok = bool(sv.weekly and sv.weekly.ready)
         if not line_ok and not discord_ok:
             return jsonify({"error": "LINE Bot 沒有在執行或沒有聊天，Discord 也沒有設定"}), 400

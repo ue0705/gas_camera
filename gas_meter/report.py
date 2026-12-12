@@ -4,11 +4,11 @@
 - 那次讀取失敗（例如截圖逾時）就不報，也不補報，由人自己處理
 - Bot 啟動時補讀的那次不算，只有排程時間到了的那次才會報
 
-設定在 config.toml 的 [report]。要送去哪些群組：
-- [report] to 有填聊天室 ID 就只送那些
-- 沒填的話，送到 Bot 目前所有的聊天：一對一的好友和所在的群組
-  （加好友、被拉進群組、或有人傳訊息給它時會自動記住；被封鎖或踢出群組就不送）
-- .env 有設 LINE_ALLOWED_IDS 的話，只送給清單內的群組
+設定在 config.toml 的 [report]。送去哪裡（抄表員的群組不能隨便發，所以分開）：
+- 定期回報：只送 [report] to 指定的聊天（通常是抄表員的群組，儀表板「修改設定」可以選）。
+  沒指定就不發 LINE（Discord 會提醒）
+- 儀表板「在 LINE/Discord 中報一次（含立即）」：只送一對一的好友（自己），不送任何群組
+- 被封鎖或踢出群組的聊天不送；.env 有設 LINE_ALLOWED_IDS 的話，只送給清單內的
 """
 
 import calendar
@@ -19,7 +19,7 @@ from datetime import date, datetime, timedelta
 from .config import load_section
 from .line_bot import GasBot, format_reading
 from .reading import Outcome
-from .storage import active_chats, add_report, report_sent
+from .storage import active_chat_kinds, add_report, report_sent
 
 log = logging.getLogger("gas_bot")
 
@@ -82,10 +82,10 @@ class Reporter:
         log.info(self.describe())
 
     def report_now(self, out: Outcome) -> tuple[int, list[str]]:
-        """儀表板的「在 LINE/Discord 中報一次（含立即）」：用這次讀數推播，回傳 (成功群組數, 錯誤)。"""
-        targets = self.targets()
+        """儀表板的「在 LINE/Discord 中報一次（含立即）」：只推播給一對一的好友，回傳 (成功數, 錯誤)。"""
+        targets = self.button_targets()
         if not targets:
-            return 0, ["還不知道要送去哪裡：先傳一句話給瓦斯小幫手，或把它拉進群組"]
+            return 0, ["還沒有一對一的好友：先加瓦斯小幫手好友、傳一句話給它"]
         messages = self.bot.build_messages(format_reading(self.bot.s.message, out), out)
         sent, errors = 0, []
         for chat_id in targets:
@@ -102,11 +102,18 @@ class Reporter:
     def describe(self) -> str:
         if not self.rs.enabled:
             return "定期回報已關閉"
-        return f"定期回報：每年 {describe(self.rs)}，中午排程讀完後主動發到 LINE（讀取失敗就不報）"
+        where = f"{len(self.targets())} 個指定的聊天" if self.rs.to else "（還沒指定群組，LINE 不會發）"
+        return f"定期回報：每年 {describe(self.rs)}，中午排程讀完後主動發到 LINE {where}（讀取失敗就不報）"
 
     def targets(self) -> list[str]:
-        chats = self.rs.to or active_chats(self.cfg.data_dir)
-        return [c for c in chats if self.bot._allowed(c)]
+        """定期回報的對象：只有 [report] to 指定、而且 Bot 還在裡面的聊天。"""
+        active = active_chat_kinds(self.cfg.data_dir)
+        return [c for c in self.rs.to if c in active and self.bot._allowed(c)]
+
+    def button_targets(self) -> list[str]:
+        """儀表板按鈕的對象：只有一對一的好友（自己），絕不發到群組。"""
+        return [c for c, kind in active_chat_kinds(self.cfg.data_dir).items()
+                if kind == "user" and self.bot._allowed(c)]
 
     def on_scheduled_reading(self, out: Outcome | None) -> None:
         try:
@@ -127,8 +134,8 @@ class Reporter:
             return
         targets = self.targets()
         if not targets:
-            log.warning("定期回報：還不知道要送去哪裡，這期沒有報。"
-                        "傳一句話給瓦斯小幫手，或把它拉進群組，就會記住")
+            log.warning("定期回報：還沒指定要發到哪個群組（或 Bot 已不在那個群組），這期 LINE 沒有報。"
+                        "到儀表板「修改設定」選抄表員的群組")
             return
         messages = self.bot.build_messages(format_reading(self.bot.s.message, out), out)
         for chat_id in targets:

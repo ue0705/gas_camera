@@ -114,6 +114,7 @@ erDiagram
         text kind "user / group / room"
         text joined_at
         text left_at "離開或封鎖時填入"
+        text name "群組名稱 / 好友顯示名稱（向 LINE 查）"
     }
     reports {
         int id PK
