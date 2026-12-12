@@ -46,7 +46,7 @@
 |---|---|
 | LINE 隨問隨答 | 群組或一對一輸入「報瓦斯」（或「瓦斯度數」、「瓦斯表」），回覆度數＋截圖；在哪裡問就回在哪裡。「瓦斯說明」看說明 |
 | 每日紀錄 | 每天 12:00 讀一次存進 SQLite，不發 LINE；失敗每 5 分鐘重試 |
-| 定期回報 | 2、4、6、8、10、12 月 24 日中午那次讀數成功時，主動發到 LINE **指定的抄表員群組**（儀表板下拉選單選），也同步發到 Discord（失敗 LINE 不報、不補報，Discord 會提醒自己去看表） |
+| 定期回報 | 2、4、6、8、10、12 月 24 日中午那次讀數成功時，主動發到 LINE **指定的抄表員群組**（儀表板下拉選單選；抄表員是 LINE 官方帳號、拉不進群組時，就發到自己的私訊並附轉傳提示，長按轉傳即可），也同步發到 Discord（失敗 LINE 不報、不補報，Discord 會提醒自己去看表） |
 | Discord 週報 | 每週一中午排程讀完後，把今天和前 7 天的每日度數、用量、估計瓦斯費發到 Discord；中午讀取失敗也會發（有幾天算幾天），並提醒這次截取失敗 |
 | 儀表板 | 目前度數、7 天 / 本月用量、每日用量圖、走勢圖、讀數紀錄、最新截圖、執行紀錄 |
 | 手動回報 | 儀表板三個按鈕：「在 LINE/Discord 中報一次（含立即）」會先截圖再發（LINE 只發給自己的私訊，不會吵到抄表員群組）；「在 Discord 中週報 / 月報（純 DB）」只用資料庫裡的紀錄整理今天和前 7 / 30 天，不截圖 |
@@ -160,7 +160,7 @@ assets/            LINE Bot 頭像與產生腳本
 
 ## 版本
 
-版本號在 `pyproject.toml` 與 `gas_meter/__init__.py`（目前 0.9.0），儀表板標題旁會顯示版本與建置時間。
+版本號在 `pyproject.toml` 與 `gas_meter/__init__.py`（目前 0.10.0），儀表板標題旁會顯示版本與建置時間。
 
 ---
 
@@ -297,4 +297,4 @@ Every setting in `config.toml` has a (Chinese) comment. Sections: `[camera]`, `[
 
 ## Version
 
-The version is in `pyproject.toml` and `gas_meter/__init__.py` (currently 0.9.0); the dashboard shows it next to the title together with the build time.
+The version is in `pyproject.toml` and `gas_meter/__init__.py` (currently 0.10.0); the dashboard shows it next to the title together with the build time.

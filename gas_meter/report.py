@@ -9,6 +9,9 @@
   沒指定就不發 LINE（Discord 會提醒）
 - 儀表板「在 LINE/Discord 中報一次（含立即）」：只送一對一的好友（自己），不送任何群組
 - 被封鎖或踢出群組的聊天不送；.env 有設 LINE_ALLOWED_IDS 的話，只送給清單內的
+- 抄表員是 LINE 官方帳號時，Bot 沒辦法直接傳給它（LINE 不讓官方帳號互傳）：
+  把 to 設成自己（一對一的好友），回報前面會多一則轉傳提示（forward_hint），自己長按轉傳給抄表員。
+  提示和回報在同一次推播裡，只算一則
 """
 
 import calendar
@@ -30,6 +33,11 @@ class ReportSettings:
     months: list[int]
     day: int
     to: list[str]
+    forward_hint: bool = True  # 發給一對一的好友時，前面加一則「長按轉傳給抄表員」的提示
+
+
+FORWARD_HINT = ("👉 今天是抄表日（{day}）。\n"
+                "長按下面的回報文字 →「轉傳」，再勾選瓦斯表照片，一起傳給抄表員的官方帳號。")
 
 
 def load_report_settings() -> ReportSettings:
@@ -42,6 +50,7 @@ def load_report_settings() -> ReportSettings:
         months=months,
         day=int(s.get("day", 24)),
         to=[str(x).strip() for x in s.get("to", []) if str(x).strip()],
+        forward_hint=bool(s.get("forward_hint", True)),
     )
 
 
@@ -138,8 +147,13 @@ class Reporter:
                         "到儀表板「修改設定」選抄表員的群組")
             return
         messages = self.bot.build_messages(format_reading(self.bot.s.message, out), out)
+        kinds = active_chat_kinds(self.cfg.data_dir)
         for chat_id in targets:
-            err = self.bot.push(chat_id, messages)
+            msgs = messages
+            if self.rs.forward_hint and kinds.get(chat_id) == "user":  # 發給自己：前面加轉傳提示（同一次推播，只算一則）
+                from linebot.v3.messaging import TextMessage
+                msgs = [TextMessage(text=FORWARD_HINT.format(day=f"{today:%m/%d}"))] + list(messages)
+            err = self.bot.push(chat_id, msgs)
             add_report(self.cfg.data_dir, period, chat_id, out.number, "failed" if err else "sent", err or "")
             if err:
                 log.error("定期回報送到 %s 失敗：%s", chat_id, err)

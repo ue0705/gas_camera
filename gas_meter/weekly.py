@@ -325,9 +325,11 @@ class WeeklyReporter:
                           image=self.cfg.data_dir / "latest.jpg")
         template = str(load_section("report").get("message", DEFAULT_MESSAGE)).strip()
         from .report import load_report_settings
+        rs = load_report_settings()
         if report_sent(self.cfg.data_dir, today.strftime("%Y-%m")):
-            line = "✅ 已發到 LINE"
-        elif not load_report_settings().to:
+            to_self = any(c.startswith("U") for c in rs.to)
+            line = "✅ 已發到你的 LINE 私訊，記得轉傳給抄表員" if to_self else "✅ 已發到 LINE"
+        elif not rs.to:
             line = "⚠️ 還沒指定抄表員的 LINE 群組，LINE 沒有發（到儀表板「修改設定」選）"
         else:
             line = "⚠️ LINE 沒有發出去（看執行紀錄）"

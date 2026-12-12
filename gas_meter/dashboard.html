@@ -635,7 +635,8 @@ function renderSettings() {
   const to = s.report_to.filter((c) => c.present);
   const lr = s.last_report;
   if (to.length) {
-    $("sGroups").textContent = `定期回報發到：${to.map(chatLabel).join("、")}`;
+    $("sGroups").textContent = `定期回報發到：${to.map(chatLabel).join("、")}`
+      + (to.some((c) => c.kind === "user") ? "（附轉傳提示，你再轉傳給抄表員）" : "");
   } else if (s.report_to.length) {
     $("sGroups").textContent = "⚠️ 指定的群組裡已經沒有瓦斯小幫手，定期回報 LINE 不會發";
   } else {
