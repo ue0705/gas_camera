@@ -30,6 +30,16 @@
 - 🛠 維運手冊：[docs/runbook.md](docs/runbook.md)
 - 🤖 給 Claude Code 的專案說明：[CLAUDE.md](CLAUDE.md)、[.claude/skills/gas-meter/SKILL.md](.claude/skills/gas-meter/SKILL.md)
 
+## 硬體與成本
+
+**不限品牌**：Tapo C100 支援 RTSP / ONVIF 區網串流（可以接 NAS、NVR、VLC 或智慧家庭平台）。
+程式只是用 ffmpeg 從 RTSP 抓畫面，再用 OpenCV 把畫面裡的數字讀出來，所以任何支援 RTSP 串流的網路攝影機都能用。
+換別的攝影機時，在 `.env` 改 `RTSP_URL`，再重新量數字格子的位置（`[meter]`）、教一次數字樣本就好。
+
+**成本大約五百元**：整個專案只花了這台攝影機的錢（支援 RTSP 的網路攝影機通常五百元內買得到）。
+程式跑在家裡原本就有的 NAS（Mac 或任何能跑 Docker 的電腦也行），LINE 回覆用免費額度，不用付任何 AI / OCR API 費用。
+照片裡的鐵桿支架是為了高級感，大概一百元。XD
+
 ## 功能
 
 | 功能 | 說明 |
@@ -174,6 +184,17 @@ It runs 24/7 in Docker on a QNAP NAS at home; a Mac is used only for development
 
 The photos at the top show the real installation, the camera's view, the LINE chat (a redrawn mock-up with the
 address hidden) and the live dashboard. The bot, dashboard and docs are in Traditional Chinese.
+
+## Hardware and cost
+
+**Any brand works.** The Tapo C100 supports RTSP / ONVIF streaming on the local network (for NAS, NVR, VLC or smart
+home platforms). This project just grabs frames over RTSP with ffmpeg and reads the digits with OpenCV, so any IP
+camera with an RTSP stream will do. With a different camera, change `RTSP_URL` in `.env`, re-measure the digit
+positions (`[meter]`) and teach the digit samples once.
+
+**About NT$500 in total.** The camera is the only thing this project cost (RTSP cameras are usually under NT$500).
+It runs on a NAS we already had (a Mac or any machine that runs Docker works too), LINE replies are free, and there
+are no AI / OCR API fees. The metal pole in the photo is for the premium look — about NT$100. XD
 
 ## Features
 
