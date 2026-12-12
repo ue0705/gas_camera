@@ -9,7 +9,13 @@
 辨識完全在本機用 OpenCV 樣本比對，**不使用任何 AI / OCR API**。
 
 **為什麼做這個**：社區的瓦斯抄表，居然是在電梯裡貼一張紙，叫住戶自己看表、再上去填度數；漏填的還要另外加抄表員的 LINE 回報。
-有了這個專案，回報變成全自動：抄表日中午自動讀表，直接用 LINE 把度數和截圖傳給抄表員，不用再跑電梯填紙。
+
+為什麼只有瓦斯這麼麻煩？電表和水表都裝在戶外，可以派人來抄；瓦斯表裝在室內，抄表員沒辦法進每一戶，只好請住戶自己報。
+電表已經有可以自動回傳度數的智慧電表；智慧水表雖然也有，但要整棟住戶同意才能換，目前還不普及；
+至於智慧瓦斯表，短期內大概輪不到我們家：人工抄表一戶的成本很低，換一顆智慧表卻貴得多，沒有人急著換。
+既然等不到，就自己做一個。
+
+有了這個專案，回報幾乎全自動：抄表日中午自動讀表，度數和截圖直接送到 LINE，轉傳給抄表員就好，不用再跑電梯填紙。
 平常也每天記錄用量，在儀表板看每日用量、走勢和瓦斯費估算。
 這是「住家水電瓦斯數位孿生」計畫裡，瓦斯的那一塊。
 
@@ -177,8 +183,16 @@ posts a weekly summary to Discord every Monday, and has a web dashboard with usa
 
 **Why**: in our apartment building, gas meter readings were collected with a sheet of paper taped up in the elevator —
 every household had to read its own meter and go write the number down, and anyone who missed it had to add the
-meter reader on LINE and report there. This project makes the report fully automatic: on reading day the noon
-reading and a snapshot go straight to the meter reader on LINE. It also logs usage every day for the dashboard.
+meter reader on LINE and report there.
+
+Why only gas? Electricity and water meters are outdoors, so someone can come and read them; the gas meter is inside
+the apartment, so the meter reader cannot visit every home and asks residents to report instead. Smart electricity
+meters already report automatically; smart water meters exist but need the whole building to agree, so they are
+still rare; and a smart gas meter is unlikely to reach us any time soon — reading a meter by hand costs very little,
+while a smart meter costs a lot more, so nobody is in a hurry. Rather than wait, I built one.
+
+This project makes the report almost automatic: on reading day the noon reading and a snapshot arrive on LINE,
+ready to forward to the meter reader. It also logs usage every day for the dashboard.
 It is the gas part of a "digital twin" of our home's water, electricity and gas.
 Recognition runs entirely on-device with OpenCV template matching: **no AI or OCR API, no per-request cost**.
 It runs 24/7 in Docker on a QNAP NAS at home; a Mac is used only for development.
