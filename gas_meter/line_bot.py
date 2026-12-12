@@ -389,8 +389,9 @@ def start_background_services(cfg: Config, bot: "GasBot | None" = None, reporter
 
     def on_scheduled(out):
         if reporter:
-            reporter.on_scheduled_reading(out)
-        weekly.on_scheduled_reading(out)
+            reporter.on_scheduled_reading(out)  # LINE 定期回報（雙月 24 日）
+        weekly.on_report_day(out)  # 同一份回報也發到 Discord（要在 LINE 之後，才知道 LINE 有沒有發出去）
+        weekly.on_scheduled_reading(out)  # Discord 週報（週一）
 
     scheduler = DailyScheduler(cfg, on_scheduled, on_catch_up=weekly.on_scheduled_reading)
     scheduler.start()

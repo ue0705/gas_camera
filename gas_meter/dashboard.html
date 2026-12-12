@@ -619,8 +619,8 @@ function renderSettings() {
   $("sDaily").textContent = s.schedule_enabled ? `每天 ${s.daily_times.join("、")} 自動記錄一次` : "每日自動記錄已關閉";
   $("sDailySub").textContent = s.schedule_enabled ? `只存進資料庫，不發 LINE・下一次：${fmtWhen(s.next_record)}` : "";
   if (s.report_enabled) {
-    $("sReport").textContent = `${s.months.join("、")} 月的 ${s.day} 日，${s.daily_time} 記錄後報到 LINE`;
-    $("sReportSub").textContent = `那次讀取失敗就不報・下一次：${fmtWhen(s.next_report)}`;
+    $("sReport").textContent = `${s.months.join("、")} 月的 ${s.day} 日，${s.daily_time} 記錄後報到 LINE${s.discord_ready ? " 和 Discord" : ""}`;
+    $("sReportSub").textContent = `${s.discord_ready ? "那次讀取失敗 LINE 就不報，Discord 會提醒" : "那次讀取失敗就不報"}・下一次：${fmtWhen(s.next_report)}`;
   } else {
     $("sReport").textContent = "定期 LINE 回報已關閉";
     $("sReportSub").textContent = "";

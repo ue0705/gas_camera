@@ -74,6 +74,12 @@ sequenceDiagram
 
 手動預覽 / 補發：`python -m gas_meter weekly [--send] [--day YYYY-MM-DD]`。
 
+### 抄表日也發到 Discord（`WeeklyReporter.on_report_day`）
+
+排程讀完後的順序：LINE 定期回報（`Reporter`）→ Discord 抄表日回報 → Discord 週報。
+回報日（同 `[report]`）中午：成功就把 LINE 那段文字（`[report] message`）＋截圖發到 Discord，並附「LINE 有沒有發出去」（查 `reports` 表）；
+失敗或待確認就發提醒「LINE 這期沒有報，請自己看表回報抄表員」。每期一次（`notices` 的 `bimonthly-YYYY-MM`）。
+
 ### 儀表板的手動回報按鈕
 
 | 按鈕 | API | 會截圖？ | 發到 |

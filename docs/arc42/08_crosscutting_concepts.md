@@ -144,4 +144,4 @@
 
 - 版本號：`pyproject.toml` 與 `gas_meter/__init__.py` 的 `__version__` 同步修改。
 - 建置時間：`deploy.sh` 用 Mac 的時間帶入 `BUILD_TIME` → 容器環境變數 `GAS_BUILD_TIME`。
-- 儀表板標題旁顯示 `v0.7.0・build 2026-12-12 22:00`；在 Mac 本機執行時顯示「本機執行」。
+- 儀表板標題旁顯示 `v0.8.0・build 2026-12-12 22:30`；在 Mac 本機執行時顯示「本機執行」。

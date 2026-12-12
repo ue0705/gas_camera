@@ -303,6 +303,53 @@ class WeeklyReporter:
                 return t
         return None
 
+    def build_report_day(self, out: Outcome | None, today: date) -> tuple[str, Path | None]:
+        """雙月抄表日（[report]）中午排程讀完後發到 Discord 的內容：和 LINE 同一段文字，失敗就提醒。"""
+        from .line_bot import DEFAULT_MESSAGE, format_reading
+        from .storage import report_sent
+
+        records = all_records(self.cfg.data_dir)
+        failure = failure_text(out, records, today)
+        head = f"📅 **抄表日定期回報** {_day(today)}"
+        ok = [r for r in records if r.status == "ok" and r.number is not None]
+        if failure:
+            lines = [head, f"⚠️ **本次截取資料失敗**：{failure}。",
+                     "LINE 這期沒有報，請自己看表回報抄表員。"]
+            if ok:
+                lines.append(f"最後一次成功：{ok[-1].display} m³（{_hm(ok[-1].time)}）")
+            image = out.image if out is not None and out.image else None
+            return "\n".join(lines), image
+        if out is None:  # 今天的排程讀數已經在補讀時記錄了：用那筆
+            rec = today_schedule_ok(records, today)
+            out = Outcome("ok", datetime.fromisoformat(rec.time), value=rec.reading, decimals=rec.decimals,
+                          image=self.cfg.data_dir / "latest.jpg")
+        template = str(load_section("report").get("message", DEFAULT_MESSAGE)).strip()
+        line = "✅ 已發到 LINE" if report_sent(self.cfg.data_dir, today.strftime("%Y-%m")) \
+            else "⚠️ LINE 沒有發出去（看執行紀錄）"
+        image = out.image if self.ws.send_image and out.image else None
+        return "\n".join([head, format_reading(template, out), "", line]), image
+
+    def on_report_day(self, out: Outcome | None) -> None:
+        """排程讀完後呼叫：今天是 [report] 的回報日，就把回報也發到 Discord（每期一次）。"""
+        try:
+            from .report import is_report_day, load_report_settings
+            rs = load_report_settings()
+            today = datetime.now().date()
+            if not rs.enabled or not self.ws.webhook or not is_report_day(today, rs):
+                return
+            key = f"bimonthly-{today:%Y-%m}"
+            if notice_sent(self.cfg.data_dir, key):
+                return
+            content, image = self.build_report_day(out, today)
+            err = send_discord(self.ws.webhook, content, image)
+            add_notice(self.cfg.data_dir, key, "failed" if err else "sent", err or "")
+            if err:
+                log.error("Discord 抄表日回報發送失敗：%s", err)
+            else:
+                log.info("📨 Discord 抄表日回報已發送（%s）", key)
+        except Exception:  # noqa: BLE001 — 不能影響每日排程
+            log.exception("Discord 抄表日回報發生錯誤")
+
     def on_scheduled_reading(self, out: Outcome | None) -> None:
         try:
             self._handle(out)

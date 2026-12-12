@@ -68,5 +68,5 @@ description: 瓦斯小幫手專案（Tapo 攝影機讀瓦斯表 + LINE Bot + 儀
 - 合理性檢查 `[check]`：前 14 天每天上限 5 度；之後 p90 × 2.5，平日 / 週末分開；不足 24 小時以 24 小時計；`max_increase` 50 以上一定是誤讀。
 - 定期回報：雙月 24 日，接在中午排程後；只有 `ok` 會報；每期只報一次（`reports` 表）。
 - LINE：關鍵字用 reply（免費）；定期回報用 push（計入每月 200 則）。
-- Discord 週報：`weekly.py`、`[weekly]`，每週一中午排程後發（失敗也發並提醒），Webhook 在 `.env` 的 `DISCORD_WEBHOOK_URL`（機密，不要印出）；`notices` 表防重複；預覽 / 補發 `python -m gas_meter weekly [--send]`。儀表板「含立即」會截圖、「週報 / 月報（純 DB）」只讀資料庫（`/api/discord-report`）。
+- Discord：雙月抄表日回報也同步發（失敗會提醒，`on_report_day`）。週報：`weekly.py`、`[weekly]`，每週一中午排程後發（失敗也發並提醒），Webhook 在 `.env` 的 `DISCORD_WEBHOOK_URL`（機密，不要印出）；`notices` 表防重複；預覽 / 補發 `python -m gas_meter weekly [--send]`。儀表板「含立即」會截圖、「週報 / 月報（純 DB）」只讀資料庫（`/api/discord-report`）。
 - 瓦斯費：`[billing]`（林口區 = 欣泰石油氣，11.46 元/m³ 自 2026-08-01、基本費 60 元/月、兩個月一期，已對照帳單）；`billing.py` 估算，計費期間 = 雙月 24 日抄表日之間。調價時改設定（儀表板可改），不要寫爬蟲。
