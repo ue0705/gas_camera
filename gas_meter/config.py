@@ -50,6 +50,16 @@ class CheckSettings:
 
 
 @dataclass(frozen=True)
+class LearnSettings:
+    """[learn] 自動學新數字（見 learn.py）。"""
+    enabled: bool = True
+    interval_hours: float = 2.0       # 還有數字沒學會時，每隔幾小時多讀一次（0 = 不多讀）
+    max_gap_hours: float = 3.0        # 有好幾個可能時，距離上次確認讀數幾小時內才取最接近的
+    min_score: float = 0.88           # 已有樣本的數字：分數至少這麼多才算「是它」（白天畫面對夜視樣本約 0.92；還要落在可能的度數範圍內才採用）
+    untaught_max_score: float = 0.75  # 還沒樣本的數字：那一格和所有已知數字都要低於這個分數
+
+
+@dataclass(frozen=True)
 class Config:
     rtsp_url: str
     stream: str
@@ -60,6 +70,7 @@ class Config:
     layout: DigitLayout
     decimal: DecimalLayout | None
     check: CheckSettings
+    learn: LearnSettings
     min_score: float
     min_margin: float
     max_increase: int
@@ -109,6 +120,8 @@ def load_config(path: Path = CONFIG_PATH, need_camera: bool = True) -> Config:
         decimal=_decimal_layout(raw.get("decimal", {})),
         check=CheckSettings(**{k: type(getattr(CheckSettings, k))(v) for k, v in raw.get("check", {}).items()
                                if k in CheckSettings.__dataclass_fields__}),
+        learn=LearnSettings(**{k: type(getattr(LearnSettings, k))(v) for k, v in raw.get("learn", {}).items()
+                               if k in LearnSettings.__dataclass_fields__}),
         layout=DigitLayout(
             centers_x=tuple(int(x) for x in m["digit_centers_x"]),
             top=int(m["digit_top"]),

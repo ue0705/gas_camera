@@ -52,6 +52,7 @@ description: 瓦斯小幫手專案（Tapo 攝影機讀瓦斯表 + LINE Bot + 儀
 
 ## 常見工作
 
+- **自動學的整數樣本**：`templates/<數字>/auto_<讀數時間>_p<位>.png`（`learn.py`、`[learn]`）；學錯就在儀表板把那筆標誤讀（會一起刪），或直接刪檔。
 - **整數樣本**：`docker exec gas-meter python -m gas_meter label <4 位度數> --image /app/data/unknown/<檔名>.jpg`
 - **小數樣本**：儀表板「小數辨識」卡片，或 `POST /api/decimal/teach {"id": <讀數 id>, "digits": "46"}`
 - **手動確認讀數**：`POST /api/records/<id>/status {"status": "ok" | "rejected"}`

@@ -18,6 +18,7 @@ from .config import Config, load_section, update_config
 from . import check
 from .billing import billing_payload, load_billing
 from .decimals import decimal_templates
+from .learn import forget
 from .reading import take_reading
 from .storage import (Record, active_chat_kinds, active_chats, all_records, get_record, last_report,
                       latest_with_cells, set_decimals, set_status)
@@ -252,7 +253,7 @@ def validate_settings(body: dict) -> tuple[dict, str | None]:
 def create_dashboard(cfg: Config, services: Services | None = None) -> Flask:
     app = Flask(__name__)
     sv = services or Services(cfg=cfg)
-    image_dirs = [cfg.data_dir / "unknown", cfg.data_dir / "rejected", cfg.data_dir / "pending"]
+    image_dirs = [cfg.data_dir / d for d in ("unknown", "rejected", "pending", "learned")]
     cells_dir = cfg.data_dir / "decimal_cells"
 
     @app.get("/")
@@ -280,6 +281,10 @@ def create_dashboard(cfg: Config, services: Services | None = None) -> Flask:
             return jsonify({"error": "狀態只能是 ok 或 rejected"}), 400
         set_status(cfg.data_dir, rec_id, status, "儀表板手動確認正確" if status == "ok" else "儀表板手動標記誤讀")
         log.info("儀表板把讀數 %s（%s）改成 %s", rec.display, rec.time, status)
+        if status == "rejected":  # 那次自動學的整數樣本也一起刪掉
+            stamp = datetime.fromisoformat(rec.time).strftime("%Y%m%d_%H%M%S")
+            for f in forget(cfg.templates_dir, stamp):
+                log.info("刪掉自動學的樣本 %s", f.relative_to(cfg.templates_dir.parent))
         return jsonify({"ok": True})
 
     @app.get("/cells/<name>")

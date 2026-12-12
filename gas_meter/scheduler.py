@@ -113,3 +113,48 @@ class DailyScheduler(threading.Thread):
                 time.sleep(self.interval)
         log.error("排程：今天重試 %d 次都失敗，請到儀表板查看截圖", self.retries + 1)
         return out
+
+
+class LearnScheduler(threading.Thread):
+    """還有整數數字沒學會時，每隔 [learn] interval_hours 小時多讀一次（不發 LINE）。
+
+    只靠每天中午一次的話，兩次之間常常用掉 1 度以上，個位數會一次跳過兩個沒看過的數字，
+    learn.py 就分不出是哪一個。讀得密一點，新數字出現時通常只差 1，就能自動學會。
+    0～9 都有樣本之後自動停止。時間錯開整點 30 分，避免和中午的排程撞在一起。
+    """
+
+    OFFSET_MIN = 30
+
+    def __init__(self, cfg: Config):
+        super().__init__(daemon=True, name="learn-scheduler")
+        self.cfg = cfg
+        self.hours = cfg.learn.interval_hours
+
+    def missing(self) -> list[int]:
+        from .digits import Templates
+        return sorted(set(range(10)) - set(Templates(self.cfg.templates_dir).known_digits))
+
+    def next_run(self, now: datetime) -> datetime:
+        step = timedelta(hours=self.hours)
+        t = now.replace(hour=0, minute=self.OFFSET_MIN, second=0, microsecond=0)
+        while t <= now:
+            t += step
+        return t
+
+    def run(self) -> None:
+        if not self.cfg.learn.enabled or self.hours <= 0:
+            return
+        while True:
+            missing = self.missing()
+            if not missing:
+                log.info("學習讀數：0～9 都有樣本了，停止多讀")
+                return
+            target = self.next_run(datetime.now())
+            log.info("學習讀數：還沒學會 %s，下一次 %s", missing, target.strftime("%m/%d %H:%M"))
+            while datetime.now() < target:
+                time.sleep(min(60, max(1, (target - datetime.now()).total_seconds())))
+            try:
+                out = take_reading(self.cfg, retries=0, source="learn")
+                log.info("學習讀數：%s %s", out.status, out.display or out.text or out.problem.splitlines()[-1])
+            except Exception:  # noqa: BLE001 — 背景執行緒不能因為一次錯誤就停掉
+                log.exception("學習讀數時發生錯誤")

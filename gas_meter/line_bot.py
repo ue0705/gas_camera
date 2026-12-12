@@ -381,10 +381,11 @@ def start_background_services(cfg: Config, bot: "GasBot | None" = None, reporter
     from werkzeug.serving import make_server
 
     from .dashboard import Services, create_dashboard
-    from .scheduler import DailyScheduler
+    from .scheduler import DailyScheduler, LearnScheduler
 
     scheduler = DailyScheduler(cfg, reporter.on_scheduled_reading if reporter else None)
     scheduler.start()
+    LearnScheduler(cfg).start()
 
     d = load_section("dashboard")
     if not d.get("enabled", True):

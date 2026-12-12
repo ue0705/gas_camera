@@ -1,6 +1,8 @@
-"""讀一次度數：截圖 → 整數比對 → 小數比對 → 合理性檢查 → 記錄。命令列、LINE Bot、排程、儀表板共用。"""
+"""讀一次度數：截圖 → 整數比對（有 ? 時自動推算、學新數字）→ 小數比對 → 合理性檢查 → 記錄。
+命令列、LINE Bot、排程、儀表板共用。"""
 
 import logging
+import math
 import shutil
 import threading
 from dataclasses import dataclass
@@ -9,11 +11,11 @@ from pathlib import Path
 
 import cv2
 
-from . import check
+from . import check, learn
 from .capture import CaptureError, full_path, grab_frame, with_stream
 from .config import Config
 from .decimals import DecimalReading, decimal_templates, read_decimals, save_cells
-from .digits import Reading, Templates, load_gray, read_digits
+from .digits import Reading, Templates, load_gray, oriented, read_digits
 from .storage import Record, all_records, append_record, last_ok_record, records_after, set_status
 
 log = logging.getLogger("gas_bot")
@@ -110,14 +112,29 @@ def _take_reading(cfg: Config, image: Path | None, save: bool, retries: int | No
             return Outcome("capture_failed", now, last=last, problem=str(e))
 
     # 2. 整數逐位比對
-    reading = read_digits(load_gray(image), cfg.layout, Templates(cfg.templates_dir))
+    gray = load_gray(image)
+    templates = Templates(cfg.templates_dir)
+    reading = read_digits(gray, cfg.layout, templates)
     text = reading.text(cfg.min_score, cfg.min_margin)
     value = reading.value(cfg.min_score, cfg.min_margin)
+    history = all_records(cfg.data_dir)
+    caps = check.caps_from(history, cfg.check)
+    inferred: learn.Inference | None = None
+    if value is None and cfg.learn.enabled and last is not None and last.reading is not None:
+        # 2b. 有 ? → 用上次確認的度數推算（見 learn.py）
+        t_last = datetime.fromisoformat(last.time)
+        upper = min(math.floor(check.high(last) + check.allowed(t_last, now, caps, cfg.check)),
+                    last.reading + cfg.max_increase)
+        inferred = learn.infer(oriented(gray, reading), reading, cfg.layout, templates, cfg.min_score,
+                               cfg.min_margin, last.reading, upper,
+                               (now - t_last).total_seconds() / 3600, cfg.learn)
+        value = inferred.value
     if value is None:
         saved = keep(image, "unknown")
-        record(Record(ts, None, "unknown_digit", f"讀到 {text}", str(saved)))
+        hint = f"（{inferred.reason}）" if inferred and inferred.candidates else ""
+        record(Record(ts, None, "unknown_digit", f"讀到 {text}{hint}", str(saved)))
         return Outcome("unknown_digit", now, text=text, last=last, image=saved, reading=reading,
-                       problem=f"有數字不確定：{text}")
+                       problem=f"有數字不確定：{text}{hint}")
 
     # 3. 小數（只保留從左邊開始有把握的位數）
     dec = _decimal_part(cfg, image, reading)
@@ -129,15 +146,23 @@ def _take_reading(cfg: Config, image: Path | None, save: bool, retries: int | No
     # 4. 合理性檢查（和上一筆確認過的讀數比，依過去用量算出合理範圍）
     new = Record(ts, value, "", value=value + (int(decimals) / 10 ** len(decimals) if decimals else 0.0),
                  decimals=decimals, cells=cells)
-    history = all_records(cfg.data_dir)
-    caps = check.caps_from(history, cfg.check)
     verdict = check.judge(new, last, caps, cfg.check, cfg.max_increase)
     if verdict.drop_decimals:
         new.decimals, new.value = "", float(value)
     new.status = verdict.status
     score = f"min score {min(m.score for m in reading.matches):.2f}"
     dec_note = f"小數 {dec.text}" if dec else ""
-    note = "；".join(x for x in (verdict.reason, score, dec_note) if x)
+    learn_note = ""
+    if inferred is not None:
+        learn_note = f"畫面 {text}，{inferred.reason}"
+        if verdict.status == "ok" and save and inferred.teach:
+            # 通過合理性檢查才存成樣本；截圖留在 data/learned/ 方便事後檢查
+            learn.teach(templates, oriented(gray, reading), cfg.layout, inferred, f"{now:%Y%m%d_%H%M%S}")
+            new.image = str(keep(image, "learned"))
+            taught = "、".join(f"第 {i + 1} 位={d}" for i, d in inferred.teach)
+            learn_note += f"；自動學會 {taught}"
+            log.info("🧠 自動學會新樣本：%s（%s → %s，%s）", taught, text, value, inferred.reason)
+    note = "；".join(x for x in (verdict.reason, learn_note, score, dec_note) if x)
 
     if verdict.status in ("rejected", "pending"):
         new.image = str(keep(image, "rejected" if verdict.status == "rejected" else "pending"))

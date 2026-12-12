@@ -1,6 +1,6 @@
 [project]
 name = "gas-camera"
-version = "0.4.1"
+version = "0.5.0"
 description = "用 Tapo 攝影機定時截圖，辨識瓦斯表度數"
 requires-python = ">=3.12"
 dependencies = [

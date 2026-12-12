@@ -37,6 +37,7 @@
 | 小數 | 讀小數點後兩位（看不清楚的位數不猜），在儀表板教新數字 |
 | 合理性檢查 | 不能變少、增加量要符合過去用量（平日 / 週末分開算）；可疑的標成「待確認」，之後自動或手動確認 |
 | 瓦斯費估算 | 林口區由欣泰石油氣供氣：顯示每立方公尺單價、本期（雙月 24 日抄表）到目前的氣費、照目前速度推估的本期氣費，附官方計價說明連結 |
+| 自動學新數字 | 整數出現沒看過的數字（例如 1533→1534 的 4）時，用上一次的度數推出來並自動存成樣本；還沒學齊 0～9 前每 2 小時多讀一次 |
 | 手動補讀數 | `python -m gas_meter add 2026-10-25 1514` 補一筆帳單上的抄表度數，當作本期瓦斯費的起點 |
 
 回報文字範例（可在儀表板修改）：
@@ -52,6 +53,7 @@
 1. **截圖**：ffmpeg 從 RTSP `stream1`（1080p）連抓 8 張，失敗才改用 `stream2`（720p）；取中位數去雜訊，
    存原始解析度（小數用）與 1280x720（整數用）各一張。
 2. **整數**：4 位各切一個固定格子，和 `templates/0~9` 的樣本比對；分數不夠就顯示 `?`。畫面上下顛倒會自動轉正。
+   有 `?` 時用上一筆確認讀數推算：範圍內只有一個度數對得上（或距離上次很近）就採用，並把那格存成 `auto_` 樣本；轉到一半的滾輪不學。
 3. **小數**：從原始解析度切出紅色小數格、放大、局部對比增強（CLAHE），和 `templates/decimal/0~9` 比對；只保留有把握的位數。
 4. **檢查**：和上一筆確認讀數比較；不合理的標成「待確認」，超過 `max_increase` 的判定誤讀。
 5. **記錄**：寫進 `data/gas.db`。只有確認過的讀數會拿來算用量和回報。
@@ -96,12 +98,13 @@ gas_meter/
   __main__.py      命令列
   capture.py       ffmpeg 截圖、多張中位數合成、串流備援
   digits.py        整數樣本比對
+  learn.py         自動學新數字（用上次度數推算）
   decimals.py      小數增強與比對
   check.py         合理性檢查（歷史用量上限、待確認處理）
   billing.py       瓦斯費估算（單價、基本費、本期與推估）
   reading.py       一次完整讀數流程
   storage.py       SQLite
-  scheduler.py     每日排程
+  scheduler.py     每日排程、學習用讀數
   report.py        雙月定期回報
   line_bot.py      LINE Bot、Cloudflare 通道、啟動所有服務
   dashboard.py     儀表板 API（dashboard.html / logs.html 是網頁）
@@ -123,6 +126,7 @@ assets/            LINE Bot 頭像與產生腳本
 | `[camera]` | 串流（`stream` / `fallback_stream`）、逾時、重試、一次抓幾張（`frames`） |
 | `[meter]` | 整數格子位置（1280x720 座標）、比對門檻、`max_increase` |
 | `[decimal]` | 小數格子位置、讀幾位、比對門檻 |
+| `[learn]` | 自動學新數字：開關、多讀的間隔、門檻 |
 | `[check]` | 合理性檢查：暖機天數、寬鬆上限、倍數、下限、容許誤差 |
 | `[line]` | 關鍵字、是否附截圖、本機 port、固定公開網址（選填） |
 | `[schedule]` | 每日時間、重試、啟動補做 |
@@ -135,7 +139,7 @@ assets/            LINE Bot 頭像與產生腳本
 
 ## 版本
 
-版本號在 `pyproject.toml` 與 `gas_meter/__init__.py`（目前 0.4.1），儀表板標題旁會顯示版本與建置時間。
+版本號在 `pyproject.toml` 與 `gas_meter/__init__.py`（目前 0.5.0），儀表板標題旁會顯示版本與建置時間。
 
 ---
 
@@ -167,6 +171,7 @@ address hidden) and the live dashboard. The bot, dashboard and docs are in Tradi
 | Decimals | Reads two decimal places (the red drums); digits it is not sure about are left out rather than guessed; teach new digits on the dashboard |
 | Plausibility check | A reading may not go down, and the increase must fit past usage (weekdays and weekends tracked separately). Suspicious readings become "pending" and are confirmed later, automatically or by hand |
 | Gas bill estimate | Price per m³, cost so far in the current two-month billing period, and a projection to the end of the period, with links to the gas company's official pricing |
+| Learns new digits | When a digit it has never seen appears (e.g. the 4 in 1533→1534), it infers the value from the last reading and saves the cell as a new sample; until 0–9 are all known it reads every 2 hours |
 | Manual reading | `python -m gas_meter add 2026-10-25 1514` adds a reading from a paper bill as the start of the billing period |
 
 ## How it works
@@ -175,6 +180,8 @@ address hidden) and the live dashboard. The bot, dashboard and docs are in Tradi
    A per-pixel median removes noise; a full-resolution image (for decimals) and a 1280×720 image (for integers) are saved.
 2. **Integers**: each of the 4 digits is cut from a fixed cell and matched against samples in `templates/0~9`
    (`cv2.matchTemplate`, TM_CCOEFF_NORMED). A low score shows `?`. An upside-down image is rotated automatically.
+   For a `?`, it tries every value between the last confirmed reading and the most that could have been used since;
+   if only one fits (or the last reading was recent), it is used and the cell is saved as an `auto_` sample. A drum caught mid-roll is never learned.
 3. **Decimals**: the red decimal cells are cut from the full-resolution image, upscaled and enhanced with
    local contrast (CLAHE), then matched against `templates/decimal/0~9`. Only confident leading digits are kept.
 4. **Check**: compared with the last confirmed reading. Implausible readings are marked "pending";
@@ -222,12 +229,13 @@ gas_meter/
   __main__.py      command line
   capture.py       ffmpeg capture, multi-frame median, stream fallback
   digits.py        integer template matching
+  learn.py         learns new digits from the last reading
   decimals.py      decimal enhancement and matching
   check.py         plausibility check (usage caps, pending readings)
   billing.py       gas bill estimate
   reading.py       one complete reading
   storage.py       SQLite
-  scheduler.py     daily schedule
+  scheduler.py     daily schedule, learning reads
   report.py        bimonthly report
   line_bot.py      LINE bot, Cloudflare tunnel, starts all services
   dashboard.py     dashboard API (dashboard.html / logs.html are the pages)
@@ -241,11 +249,11 @@ docs/              arc42 architecture docs, runbook, images
 
 ## Configuration
 
-Every setting in `config.toml` has a (Chinese) comment. Sections: `[camera]`, `[meter]`, `[decimal]`, `[check]`,
+Every setting in `config.toml` has a (Chinese) comment. Sections: `[camera]`, `[meter]`, `[decimal]`, `[learn]`, `[check]`,
 `[line]`, `[schedule]`, `[report]`, `[billing]`, `[dashboard]`, `[storage]`.
 `.env` holds `RTSP_URL`, `LINE_CHANNEL_SECRET`, `LINE_CHANNEL_ACCESS_TOKEN` and `LINE_ALLOWED_IDS`
 (recommended: restricts who can query the bot).
 
 ## Version
 
-The version is in `pyproject.toml` and `gas_meter/__init__.py` (currently 0.4.1); the dashboard shows it next to the title together with the build time.
+The version is in `pyproject.toml` and `gas_meter/__init__.py` (currently 0.5.0); the dashboard shows it next to the title together with the build time.

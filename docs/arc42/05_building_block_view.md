@@ -51,11 +51,12 @@ flowchart TB
 | `capture.py` | ffmpeg 從 RTSP 抓多張畫面 → 中位數合成 → 存原始解析度與 1280x720 兩張；串流備援與重試 | `grab_frame(urls, out, timeout, retries, frames)`、`full_path()` |
 | `digits.py` | 整數：切格子、和 `templates/0~9` 比對、自動判斷畫面是否上下顛倒 | `read_digits()`、`Templates`、`Reading` |
 | `decimals.py` | 小數：從原始解析度切格子、放大、CLAHE 增強、和 `templates/decimal/0~9` 比對；存增強圖供教學 | `read_decimals()`、`save_cells()` |
+| `learn.py` | 整數有 `?` 時用上一筆確認讀數推算度數、檢查字是否在格子中間、自動存 `auto_` 樣本；誤讀時刪掉 | `infer()`、`teach()`、`forget()` |
 | `check.py` | 合理性檢查：依歷史用量算上限、判定 ok / pending / rejected、用後續讀數證實或推翻待確認讀數 | `caps_from()`、`judge()`、`resolve()` |
 | `billing.py` | 讀 `[billing]`：單價、基本費、幾個月一期；算本期（上一個抄表日 ~ 下一個抄表日）到目前的氣費與照目前速度的推估 | `load_billing()`、`period_estimate()`、`billing_payload()` |
 | `reading.py` | 一次完整讀數流程（截圖 → 整數 → 小數 → 檢查 → 記錄 → 處理待確認）；全域鎖 | `take_reading()` → `Outcome` |
 | `storage.py` | SQLite：讀數、聊天室、回報紀錄；自動補欄位；匯入舊 CSV | `append_record()`、`last_ok_record()`、`set_status()`… |
-| `scheduler.py` | 每日固定時間讀一次、失敗重試、啟動時補做；設定改了立即重排 | `DailyScheduler.run()`、`reload()` |
+| `scheduler.py` | 每日固定時間讀一次、失敗重試、啟動時補做；設定改了立即重排。還有數字沒學會時每 2 小時多讀一次 | `DailyScheduler.run()`、`reload()`、`LearnScheduler` |
 | `report.py` | 判斷是不是回報日、每期只報一次、決定送給誰 | `Reporter.on_scheduled_reading()`、`report_now()` |
 | `line_bot.py` | LINE Webhook、關鍵字、記住群組 / 使用者、回覆與推播、Cloudflare 通道、紀錄檔、啟動所有服務 | `run_bot()`、`GasBot`、`format_outcome()` |
 | `dashboard.py` + `dashboard.html` + `logs.html` | 儀表板 API 與單頁網頁（純 HTML/SVG/JS，沒有前端框架） | `create_dashboard()`、`build_payload()` |
@@ -82,11 +83,12 @@ flowchart LR
 |---|---|---|
 | `config.toml` | 所有可調參數（攝影機、格子位置、門檻、排程、回報、儀表板） | ✅（NAS 上另有一份 `config/config.toml`） |
 | `.env` | `RTSP_URL`、`LINE_CHANNEL_SECRET`、`LINE_CHANNEL_ACCESS_TOKEN`、`LINE_ALLOWED_IDS` | ❌ 機密 |
-| `templates/0~9/*.png` | 整數樣本 | ✅ |
+| `templates/0~9/*.png` | 整數樣本（`auto_` 開頭是自動學的） | ✅ |
 | `templates/decimal/0~9/*.png` | 小數樣本（增強後的 28x40 灰階圖） | ✅ |
 | `data/gas.db` | 讀數、聊天室、回報紀錄 | ❌ |
 | `data/latest.jpg`、`latest_full.jpg` | 最新截圖（1280x720 / 原始解析度） | ❌ |
 | `data/unknown/`、`pending/`、`rejected/` | 有問題的截圖 | ❌ |
+| `data/learned/` | 自動學新數字時的截圖（事後檢查用） | ❌ |
 | `data/decimal_cells/` | 每次讀數的小數格增強圖（教數字用，保留最近 300 次） | ❌ |
 | `data/gas.log` | 執行紀錄（1 MB × 3 輪替） | ❌ |
 
@@ -101,7 +103,7 @@ erDiagram
         real value "含小數"
         text decimals "讀到的小數位，例如 46"
         text status "ok / pending / rejected / unknown_digit / capture_failed"
-        text source "schedule / line / cli / dashboard / report / manual"
+        text source "schedule / line / cli / dashboard / report / manual / learn"
         text note
         text image "有問題時保留的截圖"
         text cells "小數格圖檔名前綴"
