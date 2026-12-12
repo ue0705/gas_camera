@@ -27,6 +27,7 @@ flowchart LR
 | 瓦斯表 + 攝影機 | RTSP 影像（stream1 / stream2） | — |
 | LINE 使用者 / 群組 | 文字訊息（關鍵字）、加入 / 離開群組、加好友 / 封鎖事件 | 度數文字、截圖 |
 | 屋主（瀏覽器） | 立即讀取、立即回報、改設定（含單價、基本費）、教小數、確認待確認讀數 | 儀表板、氣費估算、CSV、執行紀錄 |
+| Discord 頻道（Webhook） | — | 每週一的週報文字＋截圖（`DISCORD_WEBHOOK_URL`） |
 | 瓦斯公司（欣泰石油氣） | — | 不連線。單價與基本費由人工對照官網 / 帳單填進設定，儀表板附官方說明連結 |
 
 ## 3.2 技術情境
@@ -52,6 +53,7 @@ flowchart LR
     lineapp --> lineapi
     lineapi -- HTTPS Webhook<br/>/callback --> cf --> app
     app -- HTTPS：reply / push / 設定 Webhook --> lineapi
+    app -- HTTPS：週報 Webhook --> discord[discord.com]
     lineapi -- 下載截圖 /img/... --> cf
 ```
 
@@ -62,10 +64,11 @@ flowchart LR
 | LINE Webhook | HTTPS → Cloudflare 臨時通道 → `127.0.0.1:8765/callback` | LINE → 容器 | 用 Channel secret 驗證簽章 |
 | LINE API | HTTPS | 容器 → LINE | reply（免費）、push（計額度）、更新 Webhook 網址 |
 | 截圖公開網址 | HTTPS `/img/<隨機檔名>.jpg` | LINE → 容器 | 檔名含隨機字串，只保留最近 20 張 |
+| Discord Webhook | HTTPS POST（JSON 或 multipart 附圖） | 容器 → Discord | 網址是機密，在 `.env` 的 `DISCORD_WEBHOOK_URL`；紀錄不印網址 |
 | 部署 | SSH（port 2201，金鑰 `~/.ssh/qnap_gas`） | Mac → NAS | `deploy.sh` 用 tar 傳程式碼 |
 
 ## 3.3 不在範圍內
 
 - 其他表（水表、電表）、多台攝影機。
 - 對外公開的儀表板、使用者登入。
-- 自動通知「讀取失敗」（屋主自己會注意）。
+- 每次讀取失敗都即時通知（屋主自己會注意）；只有週一的 Discord 週報會提醒「本次截取資料失敗」。

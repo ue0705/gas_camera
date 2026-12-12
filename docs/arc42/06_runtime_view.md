@@ -61,7 +61,18 @@ sequenceDiagram
     end
 ```
 
-- 程式啟動時如果已經過了 12:00、今天還沒有讀數，會補做一次讀數（補做的不觸發回報）。
+- 程式啟動時如果已經過了 12:00、今天還沒有讀數，會補做一次讀數（補做的不觸發 LINE 回報，但會觸發 Discord 週報）。
+
+### Discord 週報（`weekly.py`）
+
+排程讀完（含重試）或啟動補讀後，`WeeklyReporter.on_scheduled_reading(Outcome)` 也會被呼叫：
+
+1. 今天不是 `[weekly] weekday`（預設週一）、`.env` 沒有 `DISCORD_WEBHOOK_URL`、或 `notices` 表已有 `weekly-<日期>` 的 sent → 不做事。
+2. Outcome 是 ok（或 None 但今天已有排程的 ok 讀數）→ 成功；否則（截圖失敗、數字不確定、誤讀、待確認）→ 開頭加「⚠️ 本次截取資料失敗」和原因。
+3. 用全部 ok 讀數的每日代表值（`daily_points`，和儀表板同一套）整理今天和前 7 天：每天中午度數與用量、這週用量與平均、和上週平均比、本期氣費估算。有幾天的資料就算幾天。
+4. 用 Webhook 發出（成功時附這次截圖），結果記到 `notices` 表。
+
+手動預覽 / 補發：`python -m gas_meter weekly [--send] [--day YYYY-MM-DD]`。
 - 回報日：`[report] months` 裡的月份、`day` 日（超過當月天數就用月底）。
 
 ## 6.3 合理性檢查與待確認

@@ -29,10 +29,13 @@ def _parse_times(values: list[str]) -> list[tuple[int, int]]:
 
 
 class DailyScheduler(threading.Thread):
-    def __init__(self, cfg: Config, on_scheduled: Callable[[Outcome | None], None] | None = None):
-        """on_scheduled：排程時間到、讀完（含重試）後呼叫，傳入最後結果。啟動時的補讀不會呼叫。"""
+    def __init__(self, cfg: Config, on_scheduled: Callable[[Outcome | None], None] | None = None,
+                 on_catch_up: Callable[[Outcome | None], None] | None = None):
+        """on_scheduled：排程時間到、讀完（含重試）後呼叫，傳入最後結果。
+        on_catch_up：啟動時補讀完呼叫（定期回報不接這個，Discord 週報有接）。"""
         super().__init__(daemon=True, name="daily-scheduler")
         self.on_scheduled = on_scheduled
+        self.on_catch_up = on_catch_up
         self.cfg = cfg
         self._changed = threading.Event()
         self.reload(notify=False)
@@ -68,7 +71,9 @@ class DailyScheduler(threading.Thread):
             if self.times else now
         if self.enabled and self.times and self.catch_up and now > first and not has_ok_reading_on(self.cfg.data_dir, now.date(), SOURCE):
             log.info("今天的排程時間已過、還沒有紀錄，現在補讀一次")
-            self._job()  # 補讀只存資料庫，不觸發定期回報
+            out = self._job()  # 補讀不觸發 LINE 定期回報
+            if self.on_catch_up:
+                self.on_catch_up(out)
 
         while True:
             if not self.enabled or not self.times:

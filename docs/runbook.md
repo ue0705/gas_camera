@@ -24,6 +24,7 @@
 - 12:00 自動讀一次存進資料庫（不發 LINE）。失敗每 5 分鐘重試，最多 7 次。
 - 雙月 24 日（2、4、6、8、10、12 月）中午那次讀數是「成功」時，主動發到 LINE。失敗或「待確認」就不報、不補報。
 - 有人在 LINE 輸入「報瓦斯」就即時讀一次、回在同一個聊天室。
+- 每週一中午那次讀完（含重試）後，把今天和前 7 天的摘要發到 Discord（`[weekly]`）。中午失敗也會發，開頭寫「⚠️ 本次截取資料失敗」。
 
 ## 處理狀況
 
@@ -75,6 +76,12 @@
 2. 看到 `429`：Cloudflare 限流，等幾分鐘會自己恢復（程式會退避重試）。
 3. 看到 `api.line.me` 查不到：檢查 `compose.yaml` 的 `dns` 設定。
 4. 都正常：LINE Developers 後台確認 Webhook 已啟用、Channel access token 沒過期。
+
+### Discord 週報沒收到
+
+1. 執行紀錄找「Discord 週報」：啟動時會寫「每週一中午排程讀完後發」或「沒有設定 DISCORD_WEBHOOK_URL」。
+2. 「發送失敗：Discord 回應 HTTP 401 / 404」：Webhook 被刪掉或網址錯了，在 Discord 頻道設定 → 整合 → Webhook 重新複製，改 NAS 的 `.env` 後重啟容器（`docker compose up -d`）。
+3. 補發這週的：`docker exec gas-meter python -m gas_meter weekly --send`（先不加 `--send` 預覽）。
 
 ### 攝影機被移動過
 

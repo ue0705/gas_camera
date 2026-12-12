@@ -37,6 +37,15 @@ CREATE TABLE IF NOT EXISTS reports (
     status  TEXT NOT NULL,              -- sent / failed
     note    TEXT NOT NULL DEFAULT ''
 );
+
+-- 其他通知（Discord 週報）送出的紀錄。key 例如 weekly-2026-12-14，用來避免同一週重複發
+CREATE TABLE IF NOT EXISTS notices (
+    id      INTEGER PRIMARY KEY AUTOINCREMENT,
+    key     TEXT NOT NULL,
+    time    TEXT NOT NULL,
+    status  TEXT NOT NULL,              -- sent / failed
+    note    TEXT NOT NULL DEFAULT ''
+);
 """
 
 # 後來加的欄位（舊資料庫會自動補上）
@@ -302,6 +311,24 @@ def last_report(data_dir: Path) -> dict | None:
                           "ORDER BY time DESC, id DESC LIMIT 1").fetchone()
         con.close()
     return dict(row) if row else None
+
+
+# ---------- 其他通知（Discord 週報） ----------
+def add_notice(data_dir: Path, key: str, status: str, note: str = "") -> None:
+    with _lock:
+        con = connect(data_dir)
+        with con:
+            con.execute("INSERT INTO notices (key, time, status, note) VALUES (?, ?, ?, ?)",
+                        (key, now_iso(), status, note))
+        con.close()
+
+
+def notice_sent(data_dir: Path, key: str) -> bool:
+    with _lock:
+        con = connect(data_dir)
+        row = con.execute("SELECT 1 FROM notices WHERE key = ? AND status = 'sent' LIMIT 1", (key,)).fetchone()
+        con.close()
+    return row is not None
 
 
 def now_iso() -> str:

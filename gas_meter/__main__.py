@@ -16,6 +16,10 @@
 查看目前有哪些數字的樣本：
   uv run python -m gas_meter templates
 
+預覽 / 立刻發一次 Discord 週報（[weekly]，Webhook 在 .env 的 DISCORD_WEBHOOK_URL）：
+  uv run python -m gas_meter weekly            # 只印出內容
+  uv run python -m gas_meter weekly --send     # 發到 Discord
+
 啟動 LINE Bot（在群組輸入「報瓦斯」就回覆度數）：
   uv run python -m gas_meter bot
 """
@@ -117,6 +121,23 @@ def cmd_add(cfg: Config, day: str, value: str, at: str, note: str) -> int:
     return 0
 
 
+def cmd_weekly(cfg: Config, send: bool, day: str | None) -> int:
+    from datetime import date
+
+    from .weekly import WeeklyReporter
+
+    today = date.fromisoformat(day) if day else date.today()
+    reporter = WeeklyReporter(cfg)
+    if not send:
+        content, image = reporter.build(None, today)
+        print(content)
+        print(f"\n（附圖：{image if image and image.exists() else '無'}；加 --send 才會發到 Discord）")
+        return 0
+    err = reporter.send(None, today, f"manual-{today.isoformat()}")
+    print(f"發送失敗：{err}" if err else "已發到 Discord")
+    return 1 if err else 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(prog="gas_meter", description="辨識瓦斯表整數度數")
     ap.add_argument("--image", type=Path, help="用現有圖片測試，不連攝影機")
@@ -140,6 +161,10 @@ def main() -> int:
     adp.add_argument("--at", default="12:00", help="時間，預設 12:00")
     adp.add_argument("--note", default="", help="備註，例如「10 月帳單抄表度數」")
 
+    wp = sub.add_parser("weekly", help="預覽或立刻發一次 Discord 週報")
+    wp.add_argument("--send", action="store_true", help="發到 Discord（預設只印出內容）")
+    wp.add_argument("--day", help="當作哪一天的週報，例如 2026-12-14（預設今天）")
+
     bp = sub.add_parser("bot", help="啟動 LINE Bot ＋ 每日排程 ＋ 網頁儀表板")
     bp.add_argument("--no-tunnel", action="store_true", help="不開 Cloudflare 臨時通道（本機測試用）")
     bp.add_argument("--no-line", action="store_true", help="不開 LINE Bot，只跑每日排程和儀表板")
@@ -156,6 +181,8 @@ def main() -> int:
         return cmd_add(load_config(need_camera=False), args.day, args.value, args.at, args.note)
     if args.cmd == "templates":
         return cmd_templates(load_config(need_camera=False))
+    if args.cmd == "weekly":
+        return cmd_weekly(load_config(need_camera=False), args.send, args.day)
     cfg = load_config(need_camera=args.image is None)
     return cmd_read(cfg, args.image, args.debug, not args.no_save)
 

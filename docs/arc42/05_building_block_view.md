@@ -58,6 +58,7 @@ flowchart TB
 | `storage.py` | SQLite：讀數、聊天室、回報紀錄；自動補欄位；匯入舊 CSV | `append_record()`、`last_ok_record()`、`set_status()`… |
 | `scheduler.py` | 每日固定時間讀一次、失敗重試、啟動時補做；設定改了立即重排。還有數字沒學會時每 2 小時多讀一次 | `DailyScheduler.run()`、`reload()`、`LearnScheduler` |
 | `report.py` | 判斷是不是回報日、每期只報一次、決定送給誰 | `Reporter.on_scheduled_reading()`、`report_now()` |
+| `weekly.py` | Discord 週報：整理今天和前 7 天的每日度數、用量、估計氣費；中午失敗也發並提醒；每週只發一次 | `WeeklyReporter.on_scheduled_reading()`、`build_message()`、`send_discord()` |
 | `line_bot.py` | LINE Webhook、關鍵字、記住群組 / 使用者、回覆與推播、Cloudflare 通道、紀錄檔、啟動所有服務 | `run_bot()`、`GasBot`、`format_outcome()` |
 | `dashboard.py` + `dashboard.html` + `logs.html` | 儀表板 API 與單頁網頁（純 HTML/SVG/JS，沒有前端框架） | `create_dashboard()`、`build_payload()` |
 
@@ -120,6 +121,13 @@ erDiagram
         text time
         text chat_id
         real reading
+        text status "sent / failed"
+        text note
+    }
+    notices {
+        int id PK
+        text key "weekly-2026-12-14 或 manual-…"
+        text time
         text status "sent / failed"
         text note
     }

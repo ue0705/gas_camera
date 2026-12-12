@@ -5,8 +5,13 @@
 **中文** ｜ [English](#english)
 
 用一台對著瓦斯表的 TP-Link Tapo C100 攝影機，自動讀出瓦斯表度數：
-在 LINE 輸入「報瓦斯」就回覆度數與截圖、每天中午自動記錄、雙月 24 日主動回報，並有網頁儀表板。
+在 LINE 輸入「報瓦斯」就回覆度數與截圖、每天中午自動記錄、雙月 24 日主動回報、每週一發 Discord 週報，並有網頁儀表板。
 辨識完全在本機用 OpenCV 樣本比對，**不使用任何 AI / OCR API**。
+
+**為什麼做這個**：社區的瓦斯抄表，居然是在電梯裡貼一張紙，叫住戶自己看表、再上去填度數；漏填的還要另外加抄表員的 LINE 回報。
+有了這個專案，回報變成全自動：抄表日中午自動讀表，直接用 LINE 把度數和截圖傳給抄表員，不用再跑電梯填紙。
+平常也每天記錄用量，在儀表板看每日用量、走勢和瓦斯費估算。
+這是「住家水電瓦斯數位孿生」計畫裡，瓦斯的那一塊。
 
 <table>
 <tr>
@@ -32,6 +37,7 @@
 | LINE 隨問隨答 | 群組或一對一輸入「報瓦斯」（或「瓦斯度數」、「瓦斯表」），回覆度數＋截圖；在哪裡問就回在哪裡。「瓦斯說明」看說明 |
 | 每日紀錄 | 每天 12:00 讀一次存進 SQLite，不發 LINE；失敗每 5 分鐘重試 |
 | 定期回報 | 2、4、6、8、10、12 月 24 日中午那次讀數成功時，主動發到 LINE（失敗就不報、不補報） |
+| Discord 週報 | 每週一中午排程讀完後，把今天和前 7 天的每日度數、用量、估計瓦斯費發到 Discord；中午讀取失敗也會發（有幾天算幾天），並提醒這次截取失敗 |
 | 儀表板 | 目前度數、7 天 / 本月用量、每日用量圖、走勢圖、讀數紀錄、最新截圖、執行紀錄 |
 | 線上設定 | 儀表板直接改排程時間、回報月份 / 日期 / 文字，馬上生效 |
 | 小數 | 讀小數點後兩位（看不清楚的位數不猜），在儀表板教新數字 |
@@ -106,6 +112,7 @@ gas_meter/
   storage.py       SQLite
   scheduler.py     每日排程、學習用讀數
   report.py        雙月定期回報
+  weekly.py        Discord 週報
   line_bot.py      LINE Bot、Cloudflare 通道、啟動所有服務
   dashboard.py     儀表板 API（dashboard.html / logs.html 是網頁）
   config.py        設定檔讀寫
@@ -131,15 +138,18 @@ assets/            LINE Bot 頭像與產生腳本
 | `[line]` | 關鍵字、是否附截圖、本機 port、固定公開網址（選填） |
 | `[schedule]` | 每日時間、重試、啟動補做 |
 | `[report]` | 回報開關、月份、日期、文字、指定對象 |
+| `[weekly]` | Discord 週報：開關、星期幾、往前幾天、是否附截圖 |
 | `[billing]` | 瓦斯公司、每度單價、基本費、幾個月一期、官方說明連結（單價和基本費也能在儀表板改） |
 | `[dashboard]` | 儀表板 host / port（8788） |
 | `[storage]` | 資料與樣本資料夾 |
 
-`.env`：`RTSP_URL`、`LINE_CHANNEL_SECRET`、`LINE_CHANNEL_ACCESS_TOKEN`、`LINE_ALLOWED_IDS`（建議填入，限制誰能查詢）。
+`.env`：`RTSP_URL`、`LINE_CHANNEL_SECRET`、`LINE_CHANNEL_ACCESS_TOKEN`、`LINE_ALLOWED_IDS`（建議填入，限制誰能查詢）、`DISCORD_WEBHOOK_URL`（選填，Discord 週報）。
+
+預覽 / 補發週報：`uv run python -m gas_meter weekly`（加 `--send` 才會發）。
 
 ## 版本
 
-版本號在 `pyproject.toml` 與 `gas_meter/__init__.py`（目前 0.5.0），儀表板標題旁會顯示版本與建置時間。
+版本號在 `pyproject.toml` 與 `gas_meter/__init__.py`（目前 0.6.0），儀表板標題旁會顯示版本與建置時間。
 
 ---
 
@@ -152,7 +162,13 @@ assets/            LINE Bot 頭像與產生腳本
 A TP-Link Tapo C100 camera pointed at a household gas meter reads the meter automatically.
 Ask a LINE bot "報瓦斯" ("report gas") and it replies with the reading and a snapshot. It also records the
 reading every day at noon, pushes a report to LINE on the 24th of every even month (the billing cycle),
-and has a web dashboard with usage charts and a gas bill estimate.
+posts a weekly summary to Discord every Monday, and has a web dashboard with usage charts and a gas bill estimate.
+
+**Why**: in our apartment building, gas meter readings were collected with a sheet of paper taped up in the elevator —
+every household had to read its own meter and go write the number down, and anyone who missed it had to add the
+meter reader on LINE and report there. This project makes the report fully automatic: on reading day the noon
+reading and a snapshot go straight to the meter reader on LINE. It also logs usage every day for the dashboard.
+It is the gas part of a "digital twin" of our home's water, electricity and gas.
 Recognition runs entirely on-device with OpenCV template matching: **no AI or OCR API, no per-request cost**.
 It runs 24/7 in Docker on a QNAP NAS at home; a Mac is used only for development.
 
@@ -166,6 +182,7 @@ address hidden) and the live dashboard. The bot, dashboard and docs are in Tradi
 | Ask on LINE | Type 「報瓦斯」 (or 「瓦斯度數」, 「瓦斯表」) in a group or 1:1 chat; the bot replies with the reading and a snapshot in the same chat. Replies are free under the LINE Messaging API |
 | Daily log | Reads the meter at 12:00 every day into SQLite (no LINE message); retries every 5 minutes on failure |
 | Bimonthly report | On the 24th of Feb/Apr/Jun/Aug/Oct/Dec, the noon reading is pushed to LINE — only if it succeeded (no catch-up) |
+| Weekly Discord summary | Every Monday after the noon reading: each day's reading, usage and estimated cost for today and the previous 7 days, posted to a Discord webhook. If the noon reading failed it still posts what data there is, with a warning |
 | Dashboard | Current reading, 7-day / month usage, daily usage chart, trend chart, reading history, latest snapshot, logs |
 | Settings in the browser | Change the schedule, report months / day / message text, gas price and basic fee; applied immediately |
 | Decimals | Reads two decimal places (the red drums); digits it is not sure about are left out rather than guessed; teach new digits on the dashboard |
@@ -237,6 +254,7 @@ gas_meter/
   storage.py       SQLite
   scheduler.py     daily schedule, learning reads
   report.py        bimonthly report
+  weekly.py        weekly Discord summary
   line_bot.py      LINE bot, Cloudflare tunnel, starts all services
   dashboard.py     dashboard API (dashboard.html / logs.html are the pages)
   config.py        reads and writes config.toml
@@ -250,10 +268,10 @@ docs/              arc42 architecture docs, runbook, images
 ## Configuration
 
 Every setting in `config.toml` has a (Chinese) comment. Sections: `[camera]`, `[meter]`, `[decimal]`, `[learn]`, `[check]`,
-`[line]`, `[schedule]`, `[report]`, `[billing]`, `[dashboard]`, `[storage]`.
-`.env` holds `RTSP_URL`, `LINE_CHANNEL_SECRET`, `LINE_CHANNEL_ACCESS_TOKEN` and `LINE_ALLOWED_IDS`
-(recommended: restricts who can query the bot).
+`[line]`, `[schedule]`, `[report]`, `[weekly]`, `[billing]`, `[dashboard]`, `[storage]`.
+`.env` holds `RTSP_URL`, `LINE_CHANNEL_SECRET`, `LINE_CHANNEL_ACCESS_TOKEN`, `LINE_ALLOWED_IDS`
+(recommended: restricts who can query the bot) and optionally `DISCORD_WEBHOOK_URL` (weekly summary).
 
 ## Version
 
-The version is in `pyproject.toml` and `gas_meter/__init__.py` (currently 0.5.0); the dashboard shows it next to the title together with the build time.
+The version is in `pyproject.toml` and `gas_meter/__init__.py` (currently 0.6.0); the dashboard shows it next to the title together with the build time.

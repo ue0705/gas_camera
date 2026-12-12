@@ -383,7 +383,16 @@ def start_background_services(cfg: Config, bot: "GasBot | None" = None, reporter
     from .dashboard import Services, create_dashboard
     from .scheduler import DailyScheduler, LearnScheduler
 
-    scheduler = DailyScheduler(cfg, reporter.on_scheduled_reading if reporter else None)
+    from .weekly import WeeklyReporter
+    weekly = WeeklyReporter(cfg)
+    log.info(weekly.describe())
+
+    def on_scheduled(out):
+        if reporter:
+            reporter.on_scheduled_reading(out)
+        weekly.on_scheduled_reading(out)
+
+    scheduler = DailyScheduler(cfg, on_scheduled, on_catch_up=weekly.on_scheduled_reading)
     scheduler.start()
     LearnScheduler(cfg).start()
 
