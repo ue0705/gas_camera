@@ -41,7 +41,7 @@ description: 瓦斯小幫手專案（Tapo 攝影機讀瓦斯表 + LINE Bot + 儀
    - 只改 `dashboard.html` / `logs.html` 時不用重建容器：網頁每次請求都重讀檔案，用 `docker exec -i gas-meter sh -c 'cat > /app/gas_meter/<檔名>'` 換掉（NAS 專案資料夾的 `gas_meter/` 也要一起更新），避免 Cloudflare 429
 3. 有功能變動：`pyproject.toml` 與 `gas_meter/__init__.py` 的版本一起加，`uv lock`。
 4. 需要的話更新 NAS 設定（規則 4）。
-5. `./deploy.sh`，然後確認：
+5. `./deploy.sh`（會自動清掉 gas-meter 的舊 `<none>` 映像檔，只用 compose 標籤過濾，不要用不帶 filter 的 `docker image prune` / `builder prune`，NAS 上還有其他專案），然後確認：
 
    ```bash
    curl -s http://192.168.51.230:8788/api/data | python3 -c "import json,sys; d=json.load(sys.stdin); print(d['version'], d['build_time'], d['summary']['latest'])"

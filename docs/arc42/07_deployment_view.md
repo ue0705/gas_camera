@@ -57,6 +57,9 @@ flowchart TB
 > `config.toml` 新增區段時，NAS 的 `config/config.toml` 不會自動更新；程式對缺少的區段有預設值，
 > 但要啟用新功能需要手動把新區段加進 NAS 的設定（見 [維運手冊](../runbook.md#新增設定區段)）。
 
+> 每次 `docker compose up --build` 都會讓舊的 `gas-meter:latest` 變成 `<none>` 映像檔（約 900 MB）。
+> `deploy.sh` 部署完會用 `docker image prune --filter label=com.docker.compose.project=gas-meter` 只清這個專案的舊映像檔。
+
 ## 7.4 環境對照
 
 | | 開發（Mac） | 正式（NAS） |

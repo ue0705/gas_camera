@@ -147,9 +147,16 @@ ssh qnap-gas 'PATH=/share/CACHEDEV12_DATA/.qpkg/container-station/bin:$PATH dock
 1. 改程式，在 Mac 上用 `uv run python -m gas_meter --image <截圖>` 或 `bot --no-line` 測試。
 2. 有功能變動就把 `pyproject.toml` 和 `gas_meter/__init__.py` 的版本一起加一，執行 `uv lock`。
 3. 需要的話更新 NAS 設定（見上一節）。
-4. `./deploy.sh`；儀表板標題旁會顯示新版本與建置時間。
+4. `./deploy.sh`；儀表板標題旁會顯示新版本與建置時間。部署完會自動刪掉 gas-meter 的舊映像檔（`<none>`，每個約 900 MB），只清這個專案的（compose 標籤），不動其他專案。
+   只改 `dashboard.html` / `logs.html` 時可以不重建，見 SKILL.md。
 5. 確認：執行紀錄頁看到「✅ LINE 連得到」、儀表板「立即讀取一次」成功。
 6. `git commit` 並 `git push`。
+
+### NAS 空間：舊映像檔與建置快取
+
+- 查看：`docker system df`（NAS 上的 docker 在 `/share/CACHEDEV12_DATA/.qpkg/container-station/bin/docker`）。
+- 手動清 gas-meter 的舊映像檔：`docker image prune -f --filter label=com.docker.compose.project=gas-meter`（deploy.sh 每次都會做）。
+- 建置快取（Build Cache）是 NAS 上所有專案共用的，清掉只會讓下次 build 變慢、不會掉資料；要清請先確認不影響其他專案：`docker builder prune -f --filter until=72h`。
 
 ## 備份
 
