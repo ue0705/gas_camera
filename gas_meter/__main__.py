@@ -20,6 +20,9 @@
   uv run python -m gas_meter weekly            # 只印出內容
   uv run python -m gas_meter weekly --send     # 發到 Discord
 
+手動查一次欣泰石油氣帳單歷史（帳號 .env 的 HTGAS_USER_NO / HTGAS_USER_NAME）：
+  uv run python -m gas_meter htgas             # 查完印出帳單清單，並寫入 data/gas.db
+
 啟動 LINE Bot（在群組輸入「報瓦斯」就回覆度數）：
   uv run python -m gas_meter bot
 """
@@ -121,6 +124,25 @@ def cmd_add(cfg: Config, day: str, value: str, at: str, note: str) -> int:
     return 0
 
 
+def cmd_htgas(cfg: Config) -> int:
+    from . import htgas
+    settings = htgas.load_settings()
+    if not settings.configured:
+        print("沒設定欣泰帳號。請在 .env 填 HTGAS_USER_NO 和 HTGAS_USER_NAME 後再試。")
+        return 2
+    print(f"查欣泰：用戶 {settings.user_no_masked} / {settings.user_name_masked}（最多試 {settings.max_retries} 次驗證碼）")
+    result = htgas.run_sync(cfg)
+    if not result.ok:
+        print(f"❌ 失敗：{result.error}（驗證碼試了 {result.captcha_tries} 次）")
+        return 1
+    print(f"✅ 共 {len(result.bills)} 期，驗證碼第 {result.captcha_tries} 次過關")
+    print(f"{'年月':>7s}  {'指針':>6s}  {'計費':>5s}  {'金額':>6s}  狀態")
+    for b in result.bills:
+        y, m = b.ym[:4], int(b.ym[4:])
+        print(f"{y}/{m:<3d}   {b.pointer:>6.0f}  {b.usage:>5.0f}  {b.amount:>6.0f}  {b.status}")
+    return 0
+
+
 def cmd_weekly(cfg: Config, send: bool, day: str | None) -> int:
     from datetime import date
 
@@ -165,6 +187,8 @@ def main() -> int:
     wp.add_argument("--send", action="store_true", help="發到 Discord（預設只印出內容）")
     wp.add_argument("--day", help="當作哪一天的週報，例如 2026-12-14（預設今天）")
 
+    sub.add_parser("htgas", help="手動查一次欣泰石油氣帳單歷史（寫入 data/gas.db）")
+
     bp = sub.add_parser("bot", help="啟動 LINE Bot ＋ 每日排程 ＋ 網頁儀表板")
     bp.add_argument("--no-tunnel", action="store_true", help="不開 Cloudflare 臨時通道（本機測試用）")
     bp.add_argument("--no-line", action="store_true", help="不開 LINE Bot，只跑每日排程和儀表板")
@@ -183,6 +207,8 @@ def main() -> int:
         return cmd_templates(load_config(need_camera=False))
     if args.cmd == "weekly":
         return cmd_weekly(load_config(need_camera=False), args.send, args.day)
+    if args.cmd == "htgas":
+        return cmd_htgas(load_config(need_camera=False))
     cfg = load_config(need_camera=args.image is None)
     return cmd_read(cfg, args.image, args.debug, not args.no_save)
 

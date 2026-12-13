@@ -74,9 +74,27 @@ sequenceDiagram
 
 手動預覽 / 補發：`python -m gas_meter weekly [--send] [--day YYYY-MM-DD]`。
 
+### 欣泰石油氣帳單歷史（`htgas.run_sync`）
+
+每天中午排程讀完後，`line_bot._run_htgas_sync` 在背景執行緒呼叫 `htgas.run_sync(cfg)`：
+
+1. `load_settings()` 從 `.env` 讀 `HTGAS_USER_NO`（9 碼）、`HTGAS_USER_NAME`，缺一就 log 一行後 return。
+2. 開 [查詢頁](https://www.htgas.com.tw/officialweb/OFFICIALWEB/UserQueryQ.aspx) 拿 `__VIEWSTATE` + session cookie。
+3. POST `DataReceiver.ashx` with `_txtActionType=getToken` → 回 `token^tokenC`。
+4. GET `CImage.aspx?_txtTokenC=<tokenC>` 拿 4 碼數字驗證碼（JPEG，380×75）。
+5. `ddddocr` 離線辨識；位數不是 4 → 直接丟掉從第 3 步重來。
+6. POST `DataReceiver.ashx` with `_txtActionType=setData` + token + 辨識出的 4 碼 → 回 `"ok"` 或「驗證碼錯誤」。
+7. 驗證碼錯 → 從第 3 步重來；預設最多試 5 次（`[htgas] max_captcha_retries`）。
+8. POST `MDSAPI/Proxy.ashx` with JSON body（`USERDIS`=前 2 碼、`USERSNO`=後 7 碼、`USERNAME`=戶名） → 回 JSON：
+   `data[0].Exists_Name_No`（用戶是否存在）、`data[0].history`（歷史清單，欄位 `RPR_BILL_YMX` / `UCD_COLT_PNT` / `RPR_RBLL_DRG` / `RPR_FEE_ALL` / `RPR_STATUS`）。
+9. 用 `storage.upsert_htgas_bills` 寫入 `htgas_bills`（同一期 `RPR_STATUS` 從「未繳」變「已繳」會 UPDATE）。
+10. `storage.record_htgas_sync` 寫入 `htgas_sync`（單筆，記 last_ok_at / last_error / captcha_tries）。
+
+兩次查詢間最少 60 秒（`MIN_INTERVAL`），避免被狂點。手動測試：`python -m gas_meter htgas`。
+
 ### 抄表日也發到 Discord（`WeeklyReporter.on_report_day`）
 
-排程讀完後的順序：LINE 定期回報（`Reporter`）→ Discord 抄表日回報 → Discord 週報。
+排程讀完後的順序：LINE 定期回報（`Reporter`）→ Discord 抄表日回報 → Discord 週報 → 欣泰帳單查詢。
 回報日（同 `[report]`）中午：成功就把 LINE 那段文字（`[report] message`）＋截圖發到 Discord，並附「LINE 有沒有發出去」（查 `reports` 表）；
 失敗或待確認就發提醒「LINE 這期沒有報，請自己看表回報抄表員」。每期一次（`notices` 的 `bimonthly-YYYY-MM`）。
 

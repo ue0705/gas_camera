@@ -71,3 +71,4 @@ description: 瓦斯小幫手專案（Tapo 攝影機讀瓦斯表 + LINE Bot + 儀
 - LINE：關鍵字用 reply（免費）；定期回報用 push（計入每月 200 則）。
 - Discord：雙月抄表日回報也同步發（失敗會提醒，`on_report_day`）。週報：`weekly.py`、`[weekly]`，每週一中午排程後發（失敗也發並提醒），Webhook 在 `.env` 的 `DISCORD_WEBHOOK_URL`（機密，不要印出）；`notices` 表防重複；預覽 / 補發 `python -m gas_meter weekly [--send]`。儀表板「含立即」會截圖、「週報 / 月報（純 DB）」只讀資料庫（`/api/discord-report`）。
 - 瓦斯費：`[billing]`（林口區 = 欣泰石油氣，11.46 元/m³ 自 2026-08-01、基本費 60 元/月、兩個月一期，已對照帳單）；`billing.py` 估算，計費期間 = 雙月 24 日抄表日之間。調價時改設定（儀表板可改），不要寫爬蟲。
+- 欣泰帳單歷史：`htgas.py`、`[htgas]`。中午排程讀完後呼叫 `htgas.run_sync()`，用 `ddddocr`（本地 ONNX 模型）認驗證碼；一天一次、60 秒 rate limit；帳號 `.env` 的 `HTGAS_USER_NO`（9 碼）/ `HTGAS_USER_NAME`（戶名；是個資，不要印出）。資料存 `htgas_bills` 表，同步狀態存 `htgas_sync`，dashboard 顯示在「欣泰瓦斯帳單歷史」。手動測試：`uv run python -m gas_meter htgas`。網站結構改了（`__VIEWSTATE` 缺失、`MDSAPI code` 非 00000）再動 `htgas.py`，否則不要碰頻率。

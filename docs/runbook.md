@@ -26,8 +26,21 @@
 - 有人在 LINE 輸入「報瓦斯」就即時讀一次、回在同一個聊天室。
 - 每週一中午那次讀完（含重試）後，把今天和前 7 天的摘要發到 Discord（`[weekly]`）。中午失敗也會發，開頭寫「⚠️ 本次截取資料失敗」。
 - 儀表板按鈕：「在 LINE/Discord 中報一次（含立即）」會截圖再發；「在 Discord 中週報 / 月報（純 DB）」只用資料庫整理，不截圖。
+- 中午讀完後順便查一次[欣泰石油氣帳單歷史](https://www.htgas.com.tw/officialweb/OFFICIALWEB/UserQueryQ.aspx)（`[htgas]`），儀表板顯示每期度數、金額、繳費狀態。驗證碼用 `ddddocr` 自動辨識，失敗會在 5 次內重試；全部失敗也只是這天不更新、不會中斷其他功能。
 
 ## 處理狀況
+
+### 欣泰帳單歷史沒更新
+
+- 看儀表板「欣泰瓦斯帳單歷史」區塊的「上一次失敗」訊息，和日誌關鍵字 `欣泰`。
+- 常見原因：
+  - **沒設帳號**：`.env` 的 `HTGAS_USER_NO`（9 碼）或 `HTGAS_USER_NAME`（戶名）沒填，日誌會寫「沒設帳號⋯略過」。
+  - **驗證碼試 5 次都沒過**：ddddocr 有時連續失手，不用管，隔天中午再試就會過。
+  - **網站結構改了**：「查詢頁沒有 `__VIEWSTATE`」或「MDSAPI code=⋯」，要調整 `gas_meter/htgas.py`。
+  - **用戶號碼或姓名有誤**：欣泰回 `Exists_Name_No=false`，檢查 `.env` 的值（姓名要全名，不是「姓◎◎」的遮罩版）。
+- 手動測試（Mac 上直接跑，不經過 NAS）：`uv run python -m gas_meter htgas`，會印出 12 期帳單並寫入 `data/gas.db`。
+- 頻率是**一天一次**（中午讀表後觸發），而且程式本身有 60 秒的 rate limit。不要為了除錯去改這個頻率，欣泰網站不想被機器頻繁打擾。
+
 
 ### 出現「數字不確定」（整數有 `?`）
 
@@ -131,7 +144,7 @@ ssh qnap-gas 'PATH=/share/CACHEDEV12_DATA/.qpkg/container-station/bin:$PATH dock
 - **從儀表板**：排程時間、回報月份 / 日期 / 文字、瓦斯單價、基本費 → 「修改設定」，存檔立即生效（會寫回 NAS 的 `config/config.toml`，留 `.bak`）。
 - **其他參數**：直接改 NAS 的 `/share/Container/gas-meter/config/config.toml`，再重啟容器。
 - **地址**：真實地址只在 NAS 的 `config/config.toml`（GitHub 上的 `config.toml` 是 `<地址>`）。NAS 設定檔不見、容器重新複製預設值時，要在儀表板「修改設定」把回報文字的地址改回來。
-- **機密**（攝影機帳密、LINE 金鑰、`LINE_ALLOWED_IDS`）：改 NAS 的 `/share/Container/gas-meter/.env`，再重啟容器。
+- **機密**（攝影機帳密、LINE 金鑰、`LINE_ALLOWED_IDS`、`HTGAS_USER_NO` / `HTGAS_USER_NAME`）：改 NAS 的 `/share/Container/gas-meter/.env`，再重啟容器。
 
 ### 新增設定區段
 

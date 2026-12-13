@@ -47,6 +47,25 @@ CREATE TABLE IF NOT EXISTS notices (
     status  TEXT NOT NULL,              -- sent / failed
     note    TEXT NOT NULL DEFAULT ''
 );
+
+-- 欣泰石油氣帳單歷史（每天中午查一次；同一期會 UPSERT 更新「已繳 / 未繳」）
+CREATE TABLE IF NOT EXISTS htgas_bills (
+    ym         TEXT PRIMARY KEY,   -- 收據年月份，例如 '202611'
+    pointer    REAL NOT NULL,      -- 指針度數
+    usage      REAL NOT NULL,      -- 計費度數
+    amount     REAL NOT NULL,      -- 總金額
+    status     TEXT NOT NULL,      -- 已繳 / 未繳 等
+    updated_at TEXT NOT NULL       -- 本機最後更新時間 ISO
+);
+
+-- 欣泰同步狀態（單筆；每次 sync 結束 UPSERT 一次）
+CREATE TABLE IF NOT EXISTS htgas_sync (
+    id              INTEGER PRIMARY KEY CHECK(id = 1),
+    last_try_at     TEXT NOT NULL DEFAULT '',   -- 最後一次嘗試的時間（成功或失敗）
+    last_ok_at      TEXT NOT NULL DEFAULT '',   -- 最後一次成功的時間
+    last_error      TEXT NOT NULL DEFAULT '',   -- 最後一次失敗的原因（成功時清空）
+    captcha_tries   INTEGER NOT NULL DEFAULT 0  -- 最後一次成功花了幾次驗證碼
+);
 """
 
 # 後來加的欄位（舊資料庫會自動補上）
@@ -352,6 +371,71 @@ def notice_sent(data_dir: Path, key: str) -> bool:
         row = con.execute("SELECT 1 FROM notices WHERE key = ? AND status = 'sent' LIMIT 1", (key,)).fetchone()
         con.close()
     return row is not None
+
+
+# ---------- 欣泰石油氣帳單 ----------
+def upsert_htgas_bills(data_dir: Path, bills: list) -> tuple[int, int]:
+    """寫入或更新 htgas_bills。回傳 (新增幾筆, 更新幾筆)。
+    bills 是 htgas.Bill 的清單（避免循環 import，這裡用 duck typing）。"""
+    added = updated = 0
+    now = now_iso()
+    with _lock:
+        con = connect(data_dir)
+        with con:
+            for b in bills:
+                cur = con.execute("SELECT pointer, usage, amount, status FROM htgas_bills WHERE ym = ?", (b.ym,))
+                row = cur.fetchone()
+                if row is None:
+                    con.execute("INSERT INTO htgas_bills (ym, pointer, usage, amount, status, updated_at) "
+                                "VALUES (?, ?, ?, ?, ?, ?)",
+                                (b.ym, b.pointer, b.usage, b.amount, b.status, now))
+                    added += 1
+                elif (row["pointer"], row["usage"], row["amount"], row["status"]) != (b.pointer, b.usage, b.amount, b.status):
+                    con.execute("UPDATE htgas_bills SET pointer=?, usage=?, amount=?, status=?, updated_at=? WHERE ym=?",
+                                (b.pointer, b.usage, b.amount, b.status, now, b.ym))
+                    updated += 1
+        con.close()
+    return added, updated
+
+
+def all_htgas_bills(data_dir: Path) -> list[dict]:
+    """全部帳單歷史，最新的在前。"""
+    with _lock:
+        con = connect(data_dir)
+        rows = con.execute("SELECT ym, pointer, usage, amount, status, updated_at "
+                           "FROM htgas_bills ORDER BY ym DESC").fetchall()
+        con.close()
+    return [dict(r) for r in rows]
+
+
+def record_htgas_sync(data_dir: Path, ok: bool, error: str = "", captcha_tries: int = 0) -> None:
+    """記錄一次同步嘗試。成功時清空 last_error 並更新 last_ok_at。"""
+    now = now_iso()
+    with _lock:
+        con = connect(data_dir)
+        with con:
+            row = con.execute("SELECT last_ok_at FROM htgas_sync WHERE id = 1").fetchone()
+            last_ok = now if ok else (row["last_ok_at"] if row else "")
+            err = "" if ok else error
+            if row is None:
+                con.execute("INSERT INTO htgas_sync (id, last_try_at, last_ok_at, last_error, captcha_tries) "
+                            "VALUES (1, ?, ?, ?, ?)", (now, last_ok, err, captcha_tries))
+            else:
+                con.execute("UPDATE htgas_sync SET last_try_at=?, last_ok_at=?, last_error=?, captcha_tries=? "
+                            "WHERE id=1", (now, last_ok, err, captcha_tries))
+        con.close()
+
+
+def htgas_sync_status(data_dir: Path) -> dict:
+    """同步狀態；給儀表板用。沒跑過時各欄位都是空字串。"""
+    with _lock:
+        con = connect(data_dir)
+        row = con.execute("SELECT last_try_at, last_ok_at, last_error, captcha_tries "
+                          "FROM htgas_sync WHERE id = 1").fetchone()
+        con.close()
+    if row is None:
+        return {"last_try_at": "", "last_ok_at": "", "last_error": "", "captcha_tries": 0}
+    return dict(row)
 
 
 def now_iso() -> str:

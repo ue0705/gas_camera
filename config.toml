@@ -115,6 +115,13 @@ method_url = "https://www.htgas.com.tw/gas_fee.aspx?p=7"
 basic_fee_url = "https://www.htgas.com.tw/gas_fee.aspx?p=%E7%93%A6%E6%96%AF%E8%A8%88%E9%87%8F%E8%A1%A8%E5%9F%BA%E6%9C%AC%E8%B2%BB%E8%A8%88%E8%B2%BB%E6%A8%99%E6%BA%96"
 gov_url = "https://www.moeaea.gov.tw/ECW/populace/content/wHandMenuFile.ashx?menu_id=974&file_id=963&sub_menu_id=5682"
 
+[htgas]
+# 欣泰石油氣帳單查詢（https://www.htgas.com.tw/officialweb/OFFICIALWEB/UserQueryQ.aspx）。
+# 用戶號碼 / 姓名放在 .env 的 HTGAS_USER_NO / HTGAS_USER_NAME（個資，不進 git）。
+# 中午排程讀瓦斯表之後順便查一次，解析驗證碼要用 ddddocr（已在 pyproject.toml）。
+enabled = true
+max_captcha_retries = 5   # 驗證碼最多試幾次（ddddocr 約 70% 一次中，5 次足夠）
+
 [dashboard]
 # 網頁儀表板。host = "0.0.0.0" 讓同一個 Wi-Fi 的手機也能看；只想在這台 Mac 上看就改成 "127.0.0.1"
 # 儀表板不會經過 Cloudflare 通道，外網看不到

@@ -180,6 +180,18 @@
     <div class="links" id="bLinks"></div>
   </section>
 
+  <section class="card" style="margin-bottom:16px" aria-labelledby="htgasTitle" id="htgasCard" hidden>
+    <h2 id="htgasTitle">欣泰瓦斯帳單歷史</h2>
+    <p class="caveat" id="htgasCaveat"></p>
+    <div style="overflow-x:auto">
+      <table class="rec" id="htgasTable">
+        <thead><tr><th>收據年月</th><th class="num">指針度數</th><th class="num">計費度數</th><th class="num">總金額</th><th>狀態</th></tr></thead>
+        <tbody id="htgasBody"></tbody>
+      </table>
+    </div>
+    <div class="sub" id="htgasStatus" style="margin-top:8px"></div>
+  </section>
+
   <section class="card" style="margin-bottom:16px" aria-labelledby="schedTitle">
     <div class="sched">
       <div>
@@ -494,8 +506,42 @@ function render() {
     </tr>`).join("");
   renderDecimal();
   renderBilling();
+  renderHtgas();
   drawUsage();
   drawReading();
+}
+
+function renderHtgas() {
+  const h = DATA.htgas;
+  if (!h || !h.enabled) { $("htgasCard").hidden = true; return; }
+  $("htgasCard").hidden = false;
+  if (!h.configured) {
+    $("htgasCaveat").innerHTML = `還沒設定欣泰帳號。到 NAS 的 <code>.env</code> 填 <code>HTGAS_USER_NO</code>（9 碼）和 <code>HTGAS_USER_NAME</code>（戶名），重啟容器之後，中午排程會自動去 <a href="${esc(h.query_url)}" target="_blank" rel="noopener">欣泰網站</a>查帳單歷史。`;
+    $("htgasBody").innerHTML = "";
+    $("htgasStatus").textContent = "";
+    return;
+  }
+  $("htgasCaveat").innerHTML = `用戶 <code>${esc(h.user_no_masked)}</code>・${esc(h.user_name_masked)}・資料來源：<a href="${esc(h.query_url)}" target="_blank" rel="noopener">欣泰石油氣帳單查詢</a>（每天中午排程讀表後自動查一次）`;
+  if (!h.bills.length) {
+    $("htgasBody").innerHTML = `<tr><td colspan="5" class="muted">還沒抓到帳單。中午排程成功後會更新。</td></tr>`;
+  } else {
+    $("htgasBody").innerHTML = h.bills.map((b) => {
+      const y = b.ym.slice(0, 4), m = +b.ym.slice(4, 6);
+      const paid = b.status && b.status.includes("已繳");
+      return `<tr>
+        <td>${y}/${m}</td>
+        <td class="num">${b.pointer}</td>
+        <td class="num">${b.usage}</td>
+        <td class="num">${money(b.amount)}</td>
+        <td><span style="color:${paid ? "var(--ok,#4caf50)" : "var(--warn,#e58a00)"}">${esc(b.status)}</span></td>
+      </tr>`;
+    }).join("");
+  }
+  const parts = [];
+  if (h.last_ok_at) parts.push(`最近成功：${fmtWhen(h.last_ok_at)}（驗證碼第 ${h.captcha_tries} 次過關）`);
+  else parts.push("還沒成功查過");
+  if (h.last_error) parts.push(`上一次失敗：${esc(h.last_error)}`);
+  $("htgasStatus").innerHTML = parts.join("　・　");
 }
 
 function renderBilling() {

@@ -21,7 +21,7 @@ ENV TZ=Asia/Taipei \
 
 # ffmpeg：從攝影機截圖；tzdata：中午 12:00 要用台灣時間；curl：下載 cloudflared
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ffmpeg tzdata ca-certificates curl libglib2.0-0 \
+ && apt-get install -y --no-install-recommends ffmpeg tzdata ca-certificates curl libglib2.0-0 libgomp1 \
  && rm -rf /var/lib/apt/lists/*
 
 # cloudflared：讓 LINE 連得進來的 Cloudflare 臨時通道（只往外連，NAS 不用開任何 port）

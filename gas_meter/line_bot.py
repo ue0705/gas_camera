@@ -403,6 +403,17 @@ def _ensure_port_free(port: int) -> None:
                              f"查看是誰：lsof -iTCP:{port} -sTCP:LISTEN")
 
 
+def _run_htgas_sync(cfg: Config) -> None:
+    """排程完順便查欣泰帳單；放在背景執行緒，不擋主流程、錯誤只記 log。"""
+    def job():
+        try:
+            from . import htgas
+            htgas.run_sync(cfg)
+        except Exception:  # noqa: BLE001
+            log.exception("欣泰帳單查詢執行緒錯誤")
+    threading.Thread(target=job, daemon=True, name="htgas-sync").start()
+
+
 def start_background_services(cfg: Config, bot: "GasBot | None" = None, reporter=None) -> None:
     """每日排程 + 網頁儀表板（不論有沒有開 LINE Bot 都會跑）。"""
     from werkzeug.serving import make_server
@@ -419,6 +430,7 @@ def start_background_services(cfg: Config, bot: "GasBot | None" = None, reporter
             reporter.on_scheduled_reading(out)  # LINE 定期回報（雙月 24 日）
         weekly.on_report_day(out)  # 同一份回報也發到 Discord（要在 LINE 之後，才知道 LINE 有沒有發出去）
         weekly.on_scheduled_reading(out)  # Discord 週報（週一）
+        _run_htgas_sync(cfg)  # 順便去欣泰拉帳單歷史（一天一次就好）
 
     scheduler = DailyScheduler(cfg, on_scheduled, on_catch_up=weekly.on_scheduled_reading)
     scheduler.start()

@@ -21,7 +21,8 @@ from .billing import billing_payload, load_billing
 from .decimals import decimal_templates
 from .learn import forget
 from .reading import take_reading
-from .storage import (Record, active_chat_kinds, all_records, known_chats, get_record, last_report,
+from .storage import (Record, active_chat_kinds, all_htgas_bills, all_records, htgas_sync_status,
+                      known_chats, get_record, last_report,
                       latest_with_cells, set_decimals, set_status)
 
 log = logging.getLogger("gas_bot")
@@ -123,6 +124,25 @@ def decimal_payload(cfg: Config) -> dict:
             "missing": [d for d in range(10) if d not in t.samples], "latest": latest}
 
 
+def htgas_payload(cfg: Config) -> dict:
+    """欣泰石油氣帳單歷史 + 同步狀態。"""
+    from . import htgas as htgas_mod
+    s = htgas_mod.load_settings()
+    status = htgas_sync_status(cfg.data_dir)
+    return {
+        "enabled": s.enabled,
+        "configured": s.configured,
+        "user_no_masked": s.user_no_masked if s.configured else "",
+        "user_name_masked": s.user_name_masked if s.configured else "",
+        "bills": all_htgas_bills(cfg.data_dir),  # 最新的在前
+        "last_try_at": status["last_try_at"],
+        "last_ok_at": status["last_ok_at"],
+        "last_error": status["last_error"],
+        "captcha_tries": status["captcha_tries"],
+        "query_url": htgas_mod.PAGE_URL,
+    }
+
+
 def build_payload(cfg: Config) -> dict:
     records = all_records(cfg.data_dir)
     points = daily_points(records)
@@ -146,6 +166,7 @@ def build_payload(cfg: Config) -> dict:
         "usage": usage,
         "billing": billing_payload(points, latest_ok.number if latest_ok else None,
                                    latest_ok.time if latest_ok else None, date.today()),
+        "htgas": htgas_payload(cfg),
         "records": [{"id": r.id, "time": r.time, "reading": r.reading, "display": r.display, "status": r.status,
                      "source": r.source, "cells": r.cells,
                      "note": r.note, "image": Path(r.image).name if r.image else ""}
