@@ -44,6 +44,8 @@
   header { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 20px; }
   header h1 { font-size: 22px; margin: 0; flex: 1 1 auto; }
   header h1 .build { font-size: 13px; font-weight: 400; color: var(--text-secondary); margin-left: 6px; white-space: nowrap; }
+  header h1 a { font-size: 13px; font-weight: 400; margin-left: 10px; text-decoration: none; }
+  header h1 a:hover { text-decoration: underline; }
   .muted { color: var(--text-secondary); font-size: 13px; }
   .btn {
     font: inherit; font-size: 14px; border: 1px solid var(--border); border-radius: 8px;
@@ -153,7 +155,10 @@
 <div class="viz-root">
 <div class="wrap">
   <header>
-    <h1>🔥 瓦斯表儀表板 <span class="build" id="build"></span></h1>
+    <h1>🔥 瓦斯表儀表板 <span class="build" id="build"></span>
+      <a class="muted" href="https://www.htgas.com.tw/officialweb/OFFICIALWEB/UserQueryQ.aspx" target="_blank" rel="noopener" title="欣泰石油氣帳單查詢">帳單資訊 ↗</a>
+      <a class="muted" href="https://github.com/ue0705/gas_camera" target="_blank" rel="noopener" title="GitHub repo">GitHub ↗</a>
+    </h1>
     <span class="muted" id="updated"></span>
     <button class="btn primary" id="readNow">立即讀取一次</button>
     <a class="btn" href="/export.csv">下載 CSV</a>
@@ -178,18 +183,6 @@
       <div><div class="label">照目前速度，本期約</div><div class="big" id="bProj">–</div><div class="sub" id="bProjSub"></div></div>
     </div>
     <div class="links" id="bLinks"></div>
-  </section>
-
-  <section class="card" style="margin-bottom:16px" aria-labelledby="htgasTitle" id="htgasCard" hidden>
-    <h2 id="htgasTitle">欣泰瓦斯帳單歷史</h2>
-    <p class="caveat" id="htgasCaveat"></p>
-    <div style="overflow-x:auto">
-      <table class="rec" id="htgasTable">
-        <thead><tr><th>收據年月</th><th class="num">指針度數</th><th class="num">計費度數</th><th class="num">總金額</th><th>狀態</th></tr></thead>
-        <tbody id="htgasBody"></tbody>
-      </table>
-    </div>
-    <div class="sub" id="htgasStatus" style="margin-top:8px"></div>
   </section>
 
   <section class="card" style="margin-bottom:16px" aria-labelledby="schedTitle">
@@ -298,6 +291,18 @@
         <p class="note" id="checkDesc" style="margin-top:12px"></p>
       </div>
     </div>
+  </section>
+
+  <section class="card" style="margin-bottom:16px" aria-labelledby="htgasTitle" id="htgasCard" hidden>
+    <h2 id="htgasTitle">欣泰瓦斯帳單歷史</h2>
+    <p class="caveat" id="htgasCaveat"></p>
+    <div style="overflow-x:auto">
+      <table class="rec" id="htgasTable">
+        <thead><tr><th>收據年月</th><th class="num">指針度數</th><th class="num">計費度數</th><th class="num">總金額</th><th>狀態</th></tr></thead>
+        <tbody id="htgasBody"></tbody>
+      </table>
+    </div>
+    <div class="sub" id="htgasStatus" style="margin-top:8px"></div>
   </section>
 
   <section class="card">
