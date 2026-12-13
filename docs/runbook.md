@@ -39,6 +39,7 @@
   - **網站結構改了**：「查詢頁沒有 `__VIEWSTATE`」或「MDSAPI code=⋯」，要調整 `gas_meter/htgas.py`。
   - **用戶號碼或姓名有誤**：欣泰回 `Exists_Name_No=false`，檢查 `.env` 的值（姓名要全名，不是「姓◎◎」的遮罩版）。
 - 手動測試（Mac 上直接跑，不經過 NAS）：`uv run python -m gas_meter htgas`，會印出 12 期帳單並寫入 `data/gas.db`。
+- 線上手動更新：儀表板「欣泰瓦斯帳單歷史」區塊右上角的**「立即更新」**按鈕，走 `POST /api/htgas/sync`，和排程同一條路。
 - 頻率是**一天一次**（中午讀表後觸發），而且程式本身有 60 秒的 rate limit。不要為了除錯去改這個頻率，欣泰網站不想被機器頻繁打擾。
 
 

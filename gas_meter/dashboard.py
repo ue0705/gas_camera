@@ -412,6 +412,31 @@ def create_dashboard(cfg: Config, services: Services | None = None) -> Flask:
             result["discord"] = "sent" if err is None else err
         return jsonify(result)
 
+    @app.post("/api/htgas/sync")
+    def htgas_sync():
+        """手動觸發欣泰帳單查詢（儀表板的「立即更新」按鈕）。
+        htgas.run_sync 自己會做節流（MIN_INTERVAL 秒）和驗證碼重試。"""
+        from . import htgas as htgas_mod
+        result = htgas_mod.run_sync(cfg)
+        friendly = {
+            "not_configured": "還沒設定欣泰帳號（.env 的 HTGAS_USER_NO / HTGAS_USER_NAME）",
+            "disabled": "欣泰查詢已關閉（config.toml [htgas] enabled=false）",
+            "rate_limited": f"剛剛才查過，請等一下再試（兩次查詢至少間隔 {htgas_mod.MIN_INTERVAL} 秒）",
+        }
+        if result.ok:
+            return jsonify({
+                "ok": True,
+                "bills_count": len(result.bills),
+                "captcha_tries": result.captcha_tries,
+                "message": f"抓到 {len(result.bills)} 期帳單（驗證碼第 {result.captcha_tries} 次過關）",
+            })
+        return jsonify({
+            "ok": False,
+            "error": result.error,
+            "message": friendly.get(result.error, result.error),
+            "captcha_tries": result.captcha_tries,
+        }), (429 if result.error == "rate_limited" else 200)
+
     @app.post("/api/discord-report")
     def discord_report():
         """在 Discord 發週報 / 月報：只用資料庫整理，不截圖。body: {"kind": "weekly" | "monthly"}"""

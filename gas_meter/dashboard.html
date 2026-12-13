@@ -294,7 +294,10 @@
   </section>
 
   <section class="card" style="margin-bottom:16px" aria-labelledby="htgasTitle" id="htgasCard" hidden>
-    <h2 id="htgasTitle">欣泰瓦斯帳單歷史</h2>
+    <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:2px">
+      <h2 id="htgasTitle" style="margin:0;flex:1 1 auto">欣泰瓦斯帳單歷史</h2>
+      <button class="btn" id="htgasSync" type="button" title="到欣泰網站查一次最新帳單">立即更新</button>
+    </div>
     <p class="caveat" id="htgasCaveat"></p>
     <div style="overflow-x:auto">
       <table class="rec" id="htgasTable">
@@ -520,6 +523,7 @@ function renderHtgas() {
   const h = DATA.htgas;
   if (!h || !h.enabled) { $("htgasCard").hidden = true; return; }
   $("htgasCard").hidden = false;
+  $("htgasSync").disabled = !h.configured;
   if (!h.configured) {
     $("htgasCaveat").innerHTML = `還沒設定欣泰帳號。到 NAS 的 <code>.env</code> 填 <code>HTGAS_USER_NO</code>（9 碼）和 <code>HTGAS_USER_NAME</code>（戶名），重啟容器之後，中午排程會自動去 <a href="${esc(h.query_url)}" target="_blank" rel="noopener">欣泰網站</a>查帳單歷史。`;
     $("htgasBody").innerHTML = "";
@@ -836,6 +840,22 @@ async function discordReport(kind, btn) {
 }
 $("discordWeek").addEventListener("click", (e) => discordReport("weekly", e.currentTarget));
 $("discordMonth").addEventListener("click", (e) => discordReport("monthly", e.currentTarget));
+
+$("htgasSync").addEventListener("click", async () => {
+  if (!confirm("要現在到欣泰網站查一次帳單歷史嗎？約 5～20 秒。")) return;
+  const b = $("htgasSync");
+  b.disabled = true; $("toast").textContent = "查詢欣泰中（辨識驗證碼 + 查詢，約 5～20 秒）…";
+  try {
+    const r = await fetch("/api/htgas/sync", { method: "POST" });
+    const j = await r.json();
+    $("toast").textContent = j.ok ? `✓ ${j.message}` : `沒有更新：${j.message}`;
+    await load();
+  } catch (err) {
+    $("toast").textContent = "失敗：" + err;
+  } finally {
+    b.disabled = false;
+  }
+});
 
 // ---------- 日間 / 夜色 ----------
 function renderThemeBtn() {
