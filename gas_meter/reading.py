@@ -1,5 +1,5 @@
 """讀一次度數：截圖 → 整數比對（有 ? 時自動推算、學新數字）→ 小數比對 → 合理性檢查 → 記錄。
-命令列、LINE Bot、排程、儀表板共用。"""
+命令列、排程、儀表板共用。"""
 
 import logging
 import math
@@ -54,12 +54,12 @@ class Outcome:
         return self.value + (int(self.decimals) / 10 ** len(self.decimals) if self.decimals else 0.0)
 
 
-_capture_lock = threading.Lock()  # LINE 查詢和每日排程不要同時開兩條串流
+_capture_lock = threading.Lock()  # 儀表板按鈕和每日排程不要同時開兩條串流
 
 
 def take_reading(cfg: Config, image: Path | None = None, save: bool = True,
                  retries: int | None = None, source: str = "cli") -> Outcome:
-    """image 為 None 時從攝影機截圖。retries 可覆蓋 config 的重試次數（LINE Bot 要在時限內回覆）。
+    """image 為 None 時從攝影機截圖。retries 可覆蓋 config 的重試次數。
     source 記錄是誰觸發的：schedule / line / cli / dashboard / report。"""
     with _capture_lock:
         return _take_reading(cfg, image, save, retries, source)

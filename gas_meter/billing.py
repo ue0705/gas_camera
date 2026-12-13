@@ -5,7 +5,7 @@
     計費期間內有調價時，單價用「各單價 × 天數」加權平均。
 這裡只有一個「目前單價」，所以是估算；跨調價的那一期會和帳單差一點。
 
-計費期間：抄表日就是 [report] 的回報日（雙月 24 日），本期 = 上一個抄表日 ~ 下一個抄表日。
+計費期間：抄表日就是自報度數日（[htgas.submit]，預設雙月 20 日），本期 = 上一個抄表日 ~ 下一個抄表日。
 """
 
 from dataclasses import dataclass
@@ -55,13 +55,13 @@ def load_billing() -> Billing | None:
 
 
 def period_bounds(today: date) -> tuple[date, date]:
-    """本期的計費期間（上一個抄表日, 下一個抄表日）。抄表日用 [report] 的月份和日期，和回報開關無關。"""
-    from .report import is_report_day, load_report_settings
+    """本期的計費期間（上一個抄表日, 下一個抄表日）。抄表日用 [htgas.submit] 的月份和日期。"""
+    from .htgas import is_submit_day, load_submit_day_settings
 
-    rs = load_report_settings()
-    start = next((today - timedelta(days=i) for i in range(1, 800) if is_report_day(today - timedelta(days=i), rs)),
+    s = load_submit_day_settings()
+    start = next((today - timedelta(days=i) for i in range(1, 800) if is_submit_day(today - timedelta(days=i), s)),
                  today - timedelta(days=61))
-    end = next((today + timedelta(days=i) for i in range(0, 800) if is_report_day(today + timedelta(days=i), rs)),
+    end = next((today + timedelta(days=i) for i in range(0, 800) if is_submit_day(today + timedelta(days=i), s)),
                start + timedelta(days=61))
     return start, end
 

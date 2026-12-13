@@ -23,8 +23,12 @@
 手動查一次欣泰石油氣帳單歷史（帳號 .env 的 HTGAS_USER_NO / HTGAS_USER_NAME）：
   uv run python -m gas_meter htgas             # 查完印出帳單清單，並寫入 data/gas.db
 
-啟動 LINE Bot（在群組輸入「報瓦斯」就回覆度數）：
-  uv run python -m gas_meter bot
+自報度數到欣泰網站（.env 要再加 HTGAS_USER_PHONE；dry-run 只做到地址檢查，不送出）：
+  uv run python -m gas_meter submit 1533 --dry-run   # 試跑：確認驗證碼和地址 OK
+  uv run python -m gas_meter submit 1533             # 真的送出（NAS 上雙月 20 日會自動呼叫）
+
+啟動所有背景服務（每日排程 + 儀表板 + Discord + 欣泰）：NAS 的 Docker 跑這個
+  uv run python -m gas_meter run
 """
 
 import argparse
@@ -80,7 +84,7 @@ def cmd_label(cfg: Config, value: str, image: Path, rotate180: bool | None) -> i
     gray = load_gray(image)
 
     if rotate180 is None:
-        if templates.known_digits:  # 有樣本時自動判斷方向
+        if templates.known_digits:
             rotate180 = read_digits(gray, cfg.layout, templates).rotated
         else:
             rotate180 = False
@@ -102,12 +106,11 @@ def cmd_templates(cfg: Config) -> int:
     for d in range(10):
         print(f"  {d}: {counts.get(d, 0)} 張")
     missing = [d for d in range(10) if d not in counts]
-    print(f"還沒有樣本的數字：{missing or '無（0~9 都有了）'}")
+    print(f"還沒有樣本的數字：{missing or '無(0~9 都有了)'}")
     return 0
 
 
 def cmd_add(cfg: Config, day: str, value: str, at: str, note: str) -> int:
-    """手動補一筆確認過的讀數（source=manual），例如帳單上的抄表度數。"""
     from datetime import datetime
     from .storage import Record, append_record
     try:
@@ -143,9 +146,32 @@ def cmd_htgas(cfg: Config) -> int:
     return 0
 
 
+def cmd_submit(cfg: Config, reading: str, dry_run: bool) -> int:
+    """手動把度數送到欣泰自報度數網站。"""
+    from . import htgas
+    try:
+        reading_int = int(reading)
+    except ValueError:
+        print("度數要是整數，例如 1533", file=sys.stderr)
+        return 2
+    settings = htgas.load_settings()
+    if not settings.configured_submit:
+        print("沒設定。請在 .env 填 HTGAS_USER_NO / HTGAS_USER_NAME / HTGAS_USER_PHONE 後再試。")
+        print("建議也設 HTGAS_USER_ADDR_CONTAINS（送出前比對欣泰回的地址是否相符，避免誤報）。")
+        return 2
+    print(f"自報度數：用戶 {settings.user_no_masked} / {settings.user_name_masked} / "
+          f"電話 {settings.user_phone_masked} / 度數 {reading_int} m³"
+          + ("（dry-run，不送出）" if dry_run else ""))
+    result = htgas.run_submit(cfg, reading_int, dry_run=dry_run)
+    if result.ok:
+        print(f"✅ {result.message}")
+        return 0
+    print(f"❌ {result.message}")
+    return 1
+
+
 def cmd_weekly(cfg: Config, send: bool, day: str | None) -> int:
     from datetime import date
-
     from .weekly import WeeklyReporter
 
     today = date.fromisoformat(day) if day else date.today()
@@ -173,7 +199,7 @@ def main() -> int:
     orient = lp.add_mutually_exclusive_group()
     orient.add_argument("--rotate180", action="store_true", default=None, help="畫面是上下顛倒的")
     orient.add_argument("--upright", action="store_false", dest="rotate180", help="畫面是正的")
-    lp.set_defaults(rotate180=None)  # 兩個都沒給時自動判斷
+    lp.set_defaults(rotate180=None)
 
     sub.add_parser("templates", help="列出目前有哪些數字的樣本")
 
@@ -189,15 +215,18 @@ def main() -> int:
 
     sub.add_parser("htgas", help="手動查一次欣泰石油氣帳單歷史（寫入 data/gas.db）")
 
-    bp = sub.add_parser("bot", help="啟動 LINE Bot ＋ 每日排程 ＋ 網頁儀表板")
-    bp.add_argument("--no-tunnel", action="store_true", help="不開 Cloudflare 臨時通道（本機測試用）")
-    bp.add_argument("--no-line", action="store_true", help="不開 LINE Bot，只跑每日排程和儀表板")
+    sp = sub.add_parser("submit", help="自報度數：把度數送到欣泰自報度數網站")
+    sp.add_argument("value", help="整數度數，例如 1533")
+    sp.add_argument("--dry-run", action="store_true",
+                    help="只做到地址檢查就停，不真的送出（確認設定用）")
+
+    sub.add_parser("run", help="啟動排程 + 儀表板 + Discord + 欣泰（NAS 跑這個）")
+
     args = ap.parse_args()
 
-    if args.cmd == "bot":
-        from .line_bot import run_bot
-        return run_bot(load_config(), use_tunnel=not args.no_tunnel, use_line=not args.no_line)
-
+    if args.cmd == "run":
+        from .app import run_app
+        return run_app(load_config())
     if args.cmd == "label":
         cfg = load_config(need_camera=False)
         return cmd_label(cfg, args.value, args.label_image or cfg.data_dir / "latest.jpg", args.rotate180)
@@ -209,6 +238,8 @@ def main() -> int:
         return cmd_weekly(load_config(need_camera=False), args.send, args.day)
     if args.cmd == "htgas":
         return cmd_htgas(load_config(need_camera=False))
+    if args.cmd == "submit":
+        return cmd_submit(load_config(need_camera=False), args.value, args.dry_run)
     cfg = load_config(need_camera=args.image is None)
     return cmd_read(cfg, args.image, args.debug, not args.no_save)
 

@@ -19,12 +19,13 @@ import re
 import threading
 import time
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime, timedelta
 
 log = logging.getLogger("gas_bot")
 
 BASE = "https://www.htgas.com.tw"
 PAGE_URL = f"{BASE}/officialweb/OFFICIALWEB/UserQueryQ.aspx"
+SUBMIT_URL = f"{BASE}/officialweb/OFFICIALWEB/MntGrcs_UserInput_Q.aspx"
 RECV_URL = f"{BASE}/officialweb/DataReceiver.ashx"
 CIMG_URL = f"{BASE}/officialweb/CImage.aspx"
 PROXY_URL = f"{BASE}/officialweb/MDSAPI/Proxy.ashx"
@@ -32,6 +33,7 @@ PROXY_URL = f"{BASE}/officialweb/MDSAPI/Proxy.ashx"
 UA = "Mozilla/5.0 (gas-camera; +https://github.com/ue0705/gas_camera)"
 TIMEOUT = 20   # 單次 HTTP 請求逾時（秒）
 MIN_INTERVAL = 60   # 兩次整個 sync 之間至少間隔幾秒（怕被狂點）
+SUBMIT_MIN_INTERVAL = 30   # 兩次送度數之間至少間隔幾秒
 
 # 驗證碼錯誤時 setData 的回應關鍵字（不同版本措辭可能不同，只要出現「驗證碼」+「錯誤」就算）
 CAPTCHA_WRONG = re.compile(r"驗證碼.*錯誤")
@@ -39,6 +41,8 @@ CAPTCHA_WRONG = re.compile(r"驗證碼.*錯誤")
 _viewstate_re = re.compile(r'id="(__VIEWSTATE|__VIEWSTATEGENERATOR|__EVENTVALIDATION)"[^>]*value="([^"]*)"')
 _last_sync_ts = 0.0
 _sync_lock = threading.Lock()
+_last_submit_ts = 0.0
+_submit_lock = threading.Lock()
 
 
 class HtgasError(Exception):
@@ -50,11 +54,19 @@ class HtgasSettings:
     enabled: bool = False
     user_no: str = ""          # 9 碼
     user_name: str = ""
+    user_phone: str = ""        # 聯絡電話（自報度數時表單必填）
+    addr_contains: str = ""     # 地址片段：送出前先比對欣泰回的地址，避免寫錯用戶號碼卻誤報
     max_retries: int = 5        # 驗證碼最多嘗試幾次
 
     @property
     def configured(self) -> bool:
+        """查帳單需要：用戶號碼 + 戶名。"""
         return bool(self.user_no) and bool(self.user_name)
+
+    @property
+    def configured_submit(self) -> bool:
+        """送度數需要：用戶號碼 + 戶名 + 電話。"""
+        return self.configured and bool(self.user_phone)
 
     @property
     def user_no_masked(self) -> str:
@@ -70,6 +82,32 @@ class HtgasSettings:
         if not s:
             return "***"
         return s[0] + "*" * (len(s) - 1)
+
+    @property
+    def user_phone_masked(self) -> str:
+        s = self.user_phone
+        if len(s) < 4:
+            return "***"
+        return f"{s[:3]}***{s[-3:]}"
+
+
+@dataclass(frozen=True)
+class SubmitDaySettings:
+    """哪一天自動送度數：預設雙月（2、4、6、8、10、12 月）的 20 日。"""
+    enabled: bool = True
+    months: tuple[int, ...] = (2, 4, 6, 8, 10, 12)
+    day: int = 20
+
+
+@dataclass
+class SubmitResult:
+    ok: bool
+    reading: str = ""           # 送出的度數顯示版，例如 "1533"（網站只收整數）
+    address_shown: str = ""     # 欣泰 check_new 回的地址（遮罩後；儀表板顯示用）
+    captcha_tries: int = 0
+    error: str = ""
+    message: str = ""           # 繁中友善訊息（Discord / 儀表板用）
+    dry_run: bool = False
 
 
 @dataclass(frozen=True)
@@ -91,18 +129,61 @@ class SyncResult:
 
 
 def load_settings() -> HtgasSettings:
-    """從 .env + config.toml 讀取。user_no / user_name 一定來自 .env。"""
+    """從 .env + config.toml 讀取。user_no / user_name / user_phone 一定來自 .env。"""
     from .config import load_section
     s = load_section("htgas")
     enabled = bool(s.get("enabled", True))  # 預設開啟（但沒填帳號就不會真的查）
     max_retries = int(s.get("max_captcha_retries", 5))
     user_no = re.sub(r"\D", "", os.environ.get("HTGAS_USER_NO", ""))
     user_name = os.environ.get("HTGAS_USER_NAME", "").strip()
+    user_phone = re.sub(r"\D", "", os.environ.get("HTGAS_USER_PHONE", ""))
+    addr_contains = os.environ.get("HTGAS_USER_ADDR_CONTAINS", "").strip()
     if user_no and len(user_no) != 9:
         log.warning("HTGAS_USER_NO 不是 9 碼（%d 碼），忽略", len(user_no))
         user_no = ""
     return HtgasSettings(enabled=enabled, user_no=user_no, user_name=user_name,
+                         user_phone=user_phone, addr_contains=addr_contains,
                          max_retries=max(1, min(max_retries, 10)))
+
+
+def load_submit_day_settings() -> SubmitDaySettings:
+    """哪一天自動送度數（config.toml [htgas.submit]）。預設雙月 20 日。"""
+    from .config import load_section
+    raw = load_section("htgas").get("submit", {})
+    enabled = bool(raw.get("enabled", True))
+    months = sorted({int(x) for x in raw.get("months", [2, 4, 6, 8, 10, 12])})
+    if not months or any(not 1 <= x <= 12 for x in months):
+        raise SystemExit("config.toml [htgas.submit] months 要是 1～12 的月份")
+    day = int(raw.get("day", 20))
+    if not 1 <= day <= 31:
+        raise SystemExit("config.toml [htgas.submit] day 要是 1～31")
+    return SubmitDaySettings(enabled=enabled, months=tuple(months), day=day)
+
+
+def is_submit_day(day: date, s: SubmitDaySettings) -> bool:
+    """今天是不是自動送度數的日子。設 31 遇到小月用月底。"""
+    import calendar
+    last_day = calendar.monthrange(day.year, day.month)[1]
+    return day.month in s.months and day.day == min(s.day, last_day)
+
+
+def next_submit_day(today: date, hour: int, minute: int,
+                    s: SubmitDaySettings) -> datetime | None:
+    """下一次自動送度數的時間（送度數日 + 每日排程時間）。"""
+    if not s.enabled:
+        return None
+    now = datetime.now()
+    for i in range(400):
+        d = today + timedelta(days=i)
+        if is_submit_day(d, s):
+            t = datetime(d.year, d.month, d.day, hour, minute)
+            if t > now:
+                return t
+    return None
+
+
+def describe_submit_days(s: SubmitDaySettings) -> str:
+    return f"{'、'.join(str(m) for m in s.months)} 月的 {s.day} 日"
 
 
 def _parse_hidden(html: str) -> dict[str, str]:
@@ -280,6 +361,232 @@ def _to_float(v) -> float:
         return float(str(v).replace(",", "").strip())
     except (TypeError, ValueError):
         return 0.0
+
+
+def _submit_form_base(hidden: dict[str, str], user_no: str, user_phone: str, gas_num: str) -> dict[str, str]:
+    """自報度數表單每次都帶著的欄位（和查帳單那頁不同：useNo 是單一欄位）。"""
+    return {
+        "__EVENTTARGET": "",
+        "__EVENTARGUMENT": "",
+        "__VIEWSTATE": hidden.get("__VIEWSTATE", ""),
+        "__VIEWSTATEGENERATOR": hidden.get("__VIEWSTATEGENERATOR", ""),
+        "__EVENTVALIDATION": hidden.get("__EVENTVALIDATION", ""),
+        "_txtActionType": "",
+        "_txtToken": "",
+        "_txtTokenC": "",
+        "useNo": user_no,
+        "phoneNum": user_phone,
+        "gasNum": gas_num,
+        "_txtImgcode": "",
+        "PLN": "0",
+    }
+
+
+def submit_reading(settings: HtgasSettings, reading_int: int,
+                   dry_run: bool = False) -> SubmitResult:
+    """送欣泰自報度數表單。
+
+    流程：GET 頁 → 驗證碼 → setData → OFFICIAL_SELECT 檢查地址 → OFFICIAL_INSERT 送出。
+    dry_run=True：做到檢查地址就停，不呼叫 INSERT，不會真的留度數在欣泰系統。
+    settings.addr_contains 有填 → 送出前比對欣泰回的地址必須包含它，不符就當失敗（避免寫錯用戶號碼卻誤報）。
+    """
+    if not settings.configured_submit:
+        return SubmitResult(ok=False, error="not_configured",
+                            message="沒設定（.env 的 HTGAS_USER_NO / HTGAS_USER_NAME / HTGAS_USER_PHONE）",
+                            dry_run=dry_run)
+    if not isinstance(reading_int, int) or reading_int <= 0 or reading_int > 99999:
+        return SubmitResult(ok=False, error="bad_reading",
+                            message=f"度數 {reading_int} 不合理（要是 1～99999 的整數）",
+                            dry_run=dry_run)
+
+    global _last_submit_ts
+    with _submit_lock:
+        if time.time() - _last_submit_ts < SUBMIT_MIN_INTERVAL:
+            return SubmitResult(ok=False, error="rate_limited",
+                                message=f"剛才送過了，請等一下再試（兩次至少間隔 {SUBMIT_MIN_INTERVAL} 秒）",
+                                dry_run=dry_run)
+        _last_submit_ts = time.time()
+
+    try:
+        import requests
+    except ImportError:
+        return SubmitResult(ok=False, error="requests 套件沒裝", dry_run=dry_run)
+    try:
+        import certifi
+        verify = certifi.where()
+    except ImportError:
+        verify = True
+
+    user_no = settings.user_no
+    user_phone = settings.user_phone
+    gas_num = str(reading_int)
+    log.info("自報度數到欣泰：用戶 %s / %s / 電話 %s / 度數 %s / dry_run=%s",
+             settings.user_no_masked, settings.user_name_masked,
+             settings.user_phone_masked, gas_num, dry_run)
+
+    sess = requests.Session()
+    sess.verify = verify
+    sess.headers.update({"User-Agent": UA, "Referer": SUBMIT_URL})
+
+    try:
+        html = sess.get(SUBMIT_URL, timeout=TIMEOUT).text
+        hidden = _parse_hidden(html)
+        if "__VIEWSTATE" not in hidden:
+            return SubmitResult(ok=False, error="no_viewstate",
+                                message="自報度數頁沒有 __VIEWSTATE，網站結構可能改了",
+                                reading=gas_num, dry_run=dry_run)
+
+        for attempt in range(1, settings.max_retries + 1):
+            form = _submit_form_base(hidden, user_no, user_phone, gas_num)
+            form["_txtActionType"] = "getToken"
+            txt = sess.post(RECV_URL, data=form,
+                            headers={"Content-Type": "application/x-www-form-urlencoded"},
+                            timeout=TIMEOUT).text.strip()
+            if "^" not in txt:
+                log.warning("自報度數：getToken 回應不是 token（第 %d 次）", attempt)
+                continue
+            token, token_c = txt.split("^", 1)
+            img = sess.get(f"{CIMG_URL}?_txtTokenC={token_c}", timeout=TIMEOUT).content
+            captcha = _solve_captcha(img)
+            if not captcha:
+                log.info("自報度數：驗證碼 OCR 不是 4 碼（第 %d 次），重拿", attempt)
+                continue
+
+            form["_txtActionType"] = "setData"
+            form["_txtToken"] = token
+            form["_txtTokenC"] = token_c
+            form["_txtImgcode"] = captcha
+            resp = sess.post(RECV_URL, data=form,
+                             headers={"Content-Type": "application/x-www-form-urlencoded"},
+                             timeout=TIMEOUT).text.strip()
+            if resp != "ok":
+                if CAPTCHA_WRONG.search(resp):
+                    log.info("自報度數：驗證碼 %s 錯（第 %d 次），再試", captcha, attempt)
+                    continue
+                return SubmitResult(ok=False, error="setData",
+                                    message=f"setData 回應：{resp[:120]}",
+                                    captcha_tries=attempt, reading=gas_num, dry_run=dry_run)
+            log.info("自報度數：驗證碼過關（第 %d 次），檢查地址", attempt)
+            return _check_and_insert(sess, settings, gas_num, attempt, dry_run)
+
+        return SubmitResult(ok=False, error="captcha_failed",
+                            message=f"驗證碼試 {settings.max_retries} 次都沒過",
+                            captcha_tries=settings.max_retries, reading=gas_num, dry_run=dry_run)
+    except Exception as e:  # noqa: BLE001 - 不要讓排程掛掉
+        return SubmitResult(ok=False, error=type(e).__name__,
+                            message=f"{type(e).__name__}: {e}",
+                            reading=gas_num, dry_run=dry_run)
+
+
+def _check_and_insert(sess, settings: HtgasSettings, gas_num: str,
+                      captcha_tries: int, dry_run: bool) -> SubmitResult:
+    """驗證碼過關後：OFFICIAL_SELECT 檢查地址 → （dry_run 時停，否則）OFFICIAL_INSERT 送出。"""
+    import json as _json
+    user_no = settings.user_no
+    # ① 檢查用戶：回傳地址給使用者確認（網頁上是 confirm dialog）
+    check_body = {
+        "appname": "officialweb", "ws_node": "OFFICIALWEB", "ws_id": "OFFICIAL_SELECT",
+        "serviceCode": "officialweb", "nowPage": 0, "pageSize": 5,
+        "action": "MntGrcsUserInputACheck_new", "UCE_APPL_NOX": user_no,
+    }
+    resp = sess.post(PROXY_URL, data={"data": _json.dumps(check_body)},
+                     headers={"Content-Type": "application/x-www-form-urlencoded"},
+                     timeout=TIMEOUT)
+    try:
+        payload = resp.json()
+    except ValueError:
+        return SubmitResult(ok=False, error="check_not_json",
+                            message=f"地址檢查回應不是 JSON：{resp.text[:120]}",
+                            captcha_tries=captcha_tries, reading=gas_num, dry_run=dry_run)
+    if payload.get("code") != "00000":
+        return SubmitResult(ok=False, error="check_code",
+                            message=f"地址檢查失敗 code={payload.get('code')} msg={payload.get('msg', '')[:80]}",
+                            captcha_tries=captcha_tries, reading=gas_num, dry_run=dry_run)
+    try:
+        address = str(payload["data"][0]["dataList"][0].get("UCE_ADDR", "")).strip()
+    except (KeyError, IndexError, TypeError):
+        address = ""
+    addr_masked = _mask_address(address)
+
+    # 地址比對（可選，但強烈建議設）
+    if settings.addr_contains and settings.addr_contains not in address:
+        return SubmitResult(ok=False, error="addr_mismatch",
+                            message=f"欣泰回的地址 '{addr_masked}' 不含 HTGAS_USER_ADDR_CONTAINS 片段，為安全起見不送出",
+                            captcha_tries=captcha_tries, reading=gas_num,
+                            address_shown=addr_masked, dry_run=dry_run)
+
+    if dry_run:
+        log.info("自報度數 dry_run：地址檢查通過（%s），不送出", addr_masked)
+        return SubmitResult(ok=True, reading=gas_num, address_shown=addr_masked,
+                            captcha_tries=captcha_tries, dry_run=True,
+                            message=f"試跑成功：欣泰回地址 {addr_masked}，度數 {gas_num} m³ 未送出")
+
+    # ② 真正送度數
+    insert_body = {
+        "appname": "officialweb", "ws_node": "OFFICIALWEB", "ws_id": "OFFICIAL_INSERT",
+        "serviceCode": "officialweb", "nowPage": 0, "pageSize": 5,
+        "action": "MntGrcsUserInputA", "UCE_APPL_NOX": user_no,
+        "txtUSE_PHONE": settings.user_phone, "txtUCE_COLT_PNT": gas_num,
+    }
+    resp = sess.post(PROXY_URL, data={"data": _json.dumps(insert_body)},
+                     headers={"Content-Type": "application/x-www-form-urlencoded"},
+                     timeout=TIMEOUT)
+    try:
+        payload = resp.json()
+    except ValueError:
+        return SubmitResult(ok=False, error="insert_not_json",
+                            message=f"送出回應不是 JSON：{resp.text[:120]}",
+                            captcha_tries=captcha_tries, reading=gas_num,
+                            address_shown=addr_masked, dry_run=False)
+    if payload.get("code") != "00000":
+        return SubmitResult(ok=False, error="insert_code",
+                            message=f"送出失敗 code={payload.get('code')} msg={payload.get('msg', '')[:80]}",
+                            captcha_tries=captcha_tries, reading=gas_num,
+                            address_shown=addr_masked, dry_run=False)
+    log.info("自報度數：✅ %s m³ 已送到欣泰（地址 %s；驗證碼第 %d 次過關）",
+             gas_num, addr_masked, captcha_tries)
+    return SubmitResult(ok=True, reading=gas_num, address_shown=addr_masked,
+                        captcha_tries=captcha_tries, dry_run=False,
+                        message=f"已送出 {gas_num} m³ 到欣泰（地址 {addr_masked}）")
+
+
+def _mask_address(addr: str) -> str:
+    """地址遮罩：只留行政區 + 路名前幾個字，門牌號改成 ◎◎。"""
+    if not addr:
+        return "（無地址）"
+    import re as _re
+    return _re.sub(r"\d+", "◎", addr)
+
+
+def run_submit(cfg, reading_int: int, dry_run: bool = False,
+               period_key: str | None = None) -> SubmitResult:
+    """排程和儀表板按鈕的入口：讀設定 → 送出 → 寫 DB → 回傳結果。
+    period_key 例如 '2026-12'，有填時會檢查「本期是否已經送過」避免重複送。
+    """
+    from .storage import htgas_submit_done, record_htgas_submit
+    settings = load_settings()
+    if not settings.enabled:
+        return SubmitResult(ok=False, error="disabled",
+                            message="欣泰功能已關閉（config.toml [htgas] enabled=false）",
+                            dry_run=dry_run)
+    if not dry_run and period_key and htgas_submit_done(cfg.data_dir, period_key):
+        return SubmitResult(ok=False, error="already_submitted",
+                            message=f"{period_key} 這一期已經送過了，不重複送",
+                            dry_run=False)
+
+    try:
+        result = submit_reading(settings, reading_int, dry_run=dry_run)
+    except Exception as e:  # noqa: BLE001 — 這裡是排程邊界
+        log.exception("自報度數未預期的錯誤")
+        result = SubmitResult(ok=False, error=type(e).__name__,
+                              message=f"{type(e).__name__}: {e}",
+                              reading=str(reading_int), dry_run=dry_run)
+
+    if not dry_run:
+        record_htgas_submit(cfg.data_dir, period_key or "", reading_int,
+                            result.ok, result.error, result.message,
+                            result.address_shown, result.captcha_tries)
+    return result
 
 
 def run_sync(cfg) -> SyncResult:

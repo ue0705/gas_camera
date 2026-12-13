@@ -66,6 +66,20 @@ CREATE TABLE IF NOT EXISTS htgas_sync (
     last_error      TEXT NOT NULL DEFAULT '',   -- 最後一次失敗的原因（成功時清空）
     captcha_tries   INTEGER NOT NULL DEFAULT 0  -- 最後一次成功花了幾次驗證碼
 );
+
+-- 自報度數送出紀錄（每次送出不管成功或失敗都 append；成功一次就不會再送同一期）
+CREATE TABLE IF NOT EXISTS htgas_submit (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    period          TEXT NOT NULL DEFAULT '',   -- 'YYYY-MM'，手動送可為空
+    time            TEXT NOT NULL,              -- ISO 本地時間
+    reading         INTEGER NOT NULL,           -- 整數度數 m³
+    ok              INTEGER NOT NULL,           -- 0 / 1
+    error           TEXT NOT NULL DEFAULT '',
+    note            TEXT NOT NULL DEFAULT '',   -- 友善訊息
+    address_shown   TEXT NOT NULL DEFAULT '',   -- 遮罩後的地址
+    captcha_tries   INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_htgas_submit_period ON htgas_submit(period);
 """
 
 # 後來加的欄位（舊資料庫會自動補上）
@@ -436,6 +450,42 @@ def htgas_sync_status(data_dir: Path) -> dict:
     if row is None:
         return {"last_try_at": "", "last_ok_at": "", "last_error": "", "captcha_tries": 0}
     return dict(row)
+
+
+# ---------- 欣泰自報度數送出紀錄 ----------
+def record_htgas_submit(data_dir: Path, period: str, reading: int, ok: bool,
+                        error: str = "", note: str = "", address_shown: str = "",
+                        captcha_tries: int = 0) -> None:
+    with _lock:
+        con = connect(data_dir)
+        with con:
+            con.execute("INSERT INTO htgas_submit (period, time, reading, ok, error, note, "
+                        "address_shown, captcha_tries) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                        (period, now_iso(), reading, 1 if ok else 0, error, note,
+                         address_shown, captcha_tries))
+        con.close()
+
+
+def htgas_submit_done(data_dir: Path, period: str) -> bool:
+    """這一期（例如 '2026-12'）有沒有成功送過。手動送（period 空字串）不算。"""
+    if not period:
+        return False
+    with _lock:
+        con = connect(data_dir)
+        row = con.execute("SELECT 1 FROM htgas_submit WHERE period = ? AND ok = 1 LIMIT 1",
+                          (period,)).fetchone()
+        con.close()
+    return row is not None
+
+
+def last_htgas_submit(data_dir: Path) -> dict | None:
+    """最近一次送出紀錄（給儀表板顯示用）。"""
+    with _lock:
+        con = connect(data_dir)
+        row = con.execute("SELECT period, time, reading, ok, error, note, address_shown, "
+                          "captcha_tries FROM htgas_submit ORDER BY id DESC LIMIT 1").fetchone()
+        con.close()
+    return dict(row) if row else None
 
 
 def now_iso() -> str:

@@ -156,6 +156,7 @@
 <div class="wrap">
   <header>
     <h1>🔥 瓦斯表儀表板 <span class="build" id="build"></span>
+      <a class="muted" href="https://www.htgas.com.tw/officialweb/OFFICIALWEB/MntGrcs_UserInput_Q.aspx" target="_blank" rel="noopener" title="欣泰石油氣自報度數">自報度數 ↗</a>
       <a class="muted" href="https://www.htgas.com.tw/officialweb/OFFICIALWEB/UserQueryQ.aspx" target="_blank" rel="noopener" title="欣泰石油氣帳單查詢">帳單資訊 ↗</a>
       <a class="muted" href="https://github.com/ue0705/gas_camera" target="_blank" rel="noopener" title="GitHub repo">GitHub ↗</a>
     </h1>
@@ -188,20 +189,18 @@
   <section class="card" style="margin-bottom:16px" aria-labelledby="schedTitle">
     <div class="sched">
       <div>
-        <h2 id="schedTitle">排程與 LINE / Discord 回報</h2>
+        <h2 id="schedTitle">排程與 Discord 回報</h2>
         <div class="sched-rows">
           <div class="sched-row"><span class="ico" aria-hidden="true">🕛</span>
             <div><div class="main" id="sDaily">–</div><div class="sub" id="sDailySub"></div></div></div>
-          <div class="sched-row"><span class="ico" aria-hidden="true">📅</span>
-            <div><div class="main" id="sReport">–</div><div class="sub" id="sReportSub"></div></div></div>
-          <div class="sched-row"><span class="ico" aria-hidden="true">💬</span>
-            <div><div class="main" id="sGroups">–</div><div class="sub" id="sGroupsSub"></div></div></div>
+          <div class="sched-row"><span class="ico" aria-hidden="true">📤</span>
+            <div><div class="main" id="sSubmit">–</div><div class="sub" id="sSubmitSub"></div></div></div>
           <div class="sched-row"><span class="ico" aria-hidden="true">📨</span>
             <div><div class="main" id="sWeekly">–</div><div class="sub" id="sWeeklySub"></div></div></div>
         </div>
       </div>
       <div class="sched-actions">
-        <button class="btn primary" id="lineNow">在 LINE/Discord 中報一次（含立即）</button>
+        <button class="btn primary" id="reportNow">立即截圖 + Discord 回報</button>
         <button class="btn" id="discordWeek">在 Discord 中週報（純 DB）</button>
         <button class="btn" id="discordMonth">在 Discord 中月報（純 DB）</button>
         <button class="btn" id="editBtn" aria-expanded="false" aria-controls="settings">修改設定</button>
@@ -213,34 +212,11 @@
       <div class="field">
         <label for="fTime">每天自動記錄的時間</label>
         <input type="time" id="fTime" required>
-      </div>
-      <div class="field">
-        <label class="switch"><input type="checkbox" id="fEnabled"> 定期在 LINE 回報</label>
-      </div>
-      <div class="field">
-        <label for="fReportTo">定期回報發到哪個 LINE 聊天（抄表員的群組）</label>
-        <select id="fReportTo"></select>
-        <div class="note" id="fReportToNote">把瓦斯小幫手拉進抄表員的群組後，這裡就會出現那個群組。只有定期回報會發過去，儀表板按鈕不會。</div>
-      </div>
-      <div class="field">
-        <span class="flabel">回報的月份</span>
-        <div class="months" id="fMonths" role="group" aria-label="回報的月份"></div>
-      </div>
-      <div class="field">
-        <label for="fDay">回報的日期（每月幾號，遇到小月用月底）</label>
-        <input type="number" id="fDay" min="1" max="31" required>
-      </div>
-      <div class="field">
-        <label for="fMsg">回報文字（{reading} = 度數，{time} = 截圖時間；後面會附截圖）</label>
-        <textarea id="fMsg" required></textarea>
+        <div class="note">自報度數日（<span id="fSubmitDesc">雙月 20 日</span>）會在這個時間讀表後自動把度數送到欣泰。</div>
       </div>
       <div class="field field-row">
         <div><label for="fPrice">瓦斯每度單價（元/m³）</label><input type="number" id="fPrice" min="1" max="100" step="0.01"></div>
         <div><label for="fFee">基本費（元/月）</label><input type="number" id="fFee" min="0" max="5000" step="1"></div>
-      </div>
-      <div class="field">
-        <span class="flabel">預覽</span>
-        <div class="preview" id="fPreview"></div>
       </div>
       <div class="form-actions">
         <button class="btn primary" type="submit" id="saveBtn">儲存</button>
@@ -296,6 +272,7 @@
   <section class="card" style="margin-bottom:16px" aria-labelledby="htgasTitle" id="htgasCard" hidden>
     <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:2px">
       <h2 id="htgasTitle" style="margin:0;flex:1 1 auto">欣泰瓦斯帳單歷史</h2>
+      <button class="btn" id="htgasSubmit" type="button" title="把最新成功讀到的度數送到欣泰自報度數網站">立即上傳</button>
       <button class="btn" id="htgasSync" type="button" title="到欣泰網站查一次最新帳單">立即更新</button>
     </div>
     <p class="caveat" id="htgasCaveat"></p>
@@ -305,7 +282,8 @@
         <tbody id="htgasBody"></tbody>
       </table>
     </div>
-    <div class="sub" id="htgasStatus" style="margin-top:8px"></div>
+    <div class="sub" id="htgasSubmitStatus" style="margin-top:8px"></div>
+    <div class="sub" id="htgasStatus" style="margin-top:4px"></div>
   </section>
 
   <section class="card">
@@ -326,7 +304,7 @@ const STATUS = {
   ok: ["✓", "成功"], unknown_digit: ["?", "數字不確定"],
   rejected: ["!", "判定誤讀"], capture_failed: ["✕", "截圖失敗"], pending: ["…", "待確認"],
 };
-const SOURCE = { schedule: "每日排程", line: "LINE 查詢", cli: "手動執行", manual: "手動輸入", dashboard: "儀表板", report: "定期回報", learn: "學習用讀數" };
+const SOURCE = { schedule: "每日排程", line: "舊 LINE 查詢", cli: "手動執行", manual: "手動輸入", dashboard: "儀表板", report: "舊定期回報", learn: "學習用讀數" };
 const $ = (id) => document.getElementById(id);
 const fmtTime = (iso) => {
   const d = new Date(iso);
@@ -530,7 +508,11 @@ function renderHtgas() {
     $("htgasStatus").textContent = "";
     return;
   }
-  $("htgasCaveat").innerHTML = `用戶 <code>${esc(h.user_no_masked)}</code>・${esc(h.user_name_masked)}・資料來源：<a href="${esc(h.query_url)}" target="_blank" rel="noopener">欣泰石油氣帳單查詢</a>（每天中午排程讀表後自動查一次）`;
+  const phoneLine = h.configured_submit
+    ? `電話 ${esc(h.user_phone_masked)}（可自動自報度數）`
+    : "<span style=\"color:var(--warning)\">尚未設 HTGAS_USER_PHONE，自動自報度數會略過</span>";
+  $("htgasCaveat").innerHTML = `用戶 <code>${esc(h.user_no_masked)}</code>・${esc(h.user_name_masked)}・${phoneLine}<br>資料來源：<a href="${esc(h.query_url)}" target="_blank" rel="noopener">帳單查詢頁</a>、<a href="${esc(h.submit_url)}" target="_blank" rel="noopener">自報度數頁</a>（每天中午排程讀表後自動查一次帳單；雙月 20 日讀表成功後自動上傳度數）`;
+  $("htgasSubmit").disabled = !h.configured_submit;
   if (!h.bills.length) {
     $("htgasBody").innerHTML = `<tr><td colspan="5" class="muted">還沒抓到帳單。中午排程成功後會更新。</td></tr>`;
   } else {
@@ -547,10 +529,23 @@ function renderHtgas() {
     }).join("");
   }
   const parts = [];
-  if (h.last_ok_at) parts.push(`最近成功：${fmtWhen(h.last_ok_at)}（驗證碼第 ${h.captcha_tries} 次過關）`);
-  else parts.push("還沒成功查過");
+  if (h.last_ok_at) parts.push(`帳單歷史最近成功：${fmtWhen(h.last_ok_at)}（驗證碼第 ${h.captcha_tries} 次過關）`);
+  else parts.push("帳單歷史還沒成功查過");
   if (h.last_error) parts.push(`上一次失敗：${esc(h.last_error)}`);
   $("htgasStatus").innerHTML = parts.join("　・　");
+
+  const ls = h.last_submit || {};
+  if (ls.time) {
+    const ok = Number(ls.ok) === 1;
+    const icon = ok ? "✓" : "✗";
+    const color = ok ? "var(--good)" : "var(--critical)";
+    const period = ls.period ? `${ls.period}・` : "手動・";
+    const addr = ls.address_shown ? `・地址 ${esc(ls.address_shown)}` : "";
+    const note = ls.note ? `・${esc(ls.note)}` : (ls.error ? `・${esc(ls.error)}` : "");
+    $("htgasSubmitStatus").innerHTML = `<span style="color:${color}">${icon} 最近一次自報度數：</span>${period}${fmtWhen(ls.time)}・度數 ${ls.reading} m³${addr}${note}`;
+  } else {
+    $("htgasSubmitStatus").textContent = "還沒自報過度數。";
+  }
 }
 
 function renderBilling() {
@@ -672,7 +667,7 @@ $("readNow").addEventListener("click", async () => {
   }
 });
 
-// ---------- 排程與 LINE 回報 ----------
+// ---------- 排程與 Discord 回報 ----------
 let SETTINGS = null;
 const fmtWhen = (iso) => {
   if (!iso) return "—";
@@ -684,26 +679,14 @@ const fmtWhen = (iso) => {
 function renderSettings() {
   const s = SETTINGS;
   $("sDaily").textContent = s.schedule_enabled ? `每天 ${s.daily_times.join("、")} 自動記錄一次` : "每日自動記錄已關閉";
-  $("sDailySub").textContent = s.schedule_enabled ? `只存進資料庫，不發 LINE・下一次：${fmtWhen(s.next_record)}` : "";
-  if (s.report_enabled) {
-    $("sReport").textContent = `${s.months.join("、")} 月的 ${s.day} 日，${s.daily_time} 記錄後報到 LINE${s.discord_ready ? " 和 Discord" : ""}`;
-    $("sReportSub").textContent = `${s.discord_ready ? "那次讀取失敗 LINE 就不報，Discord 會提醒" : "那次讀取失敗就不報"}・下一次：${fmtWhen(s.next_report)}`;
+  $("sDailySub").textContent = s.schedule_enabled ? `只存進資料庫、拉欣泰帳單歷史・下一次：${fmtWhen(s.next_record)}` : "";
+  if (s.submit_enabled && s.next_submit) {
+    $("sSubmit").textContent = `${s.submit_describe}，${s.daily_time} 讀表成功後自動上傳到欣泰自報度數`;
+    $("sSubmitSub").textContent = `下一次：${fmtWhen(s.next_submit)}・讀取失敗會在 Discord 提醒`;
   } else {
-    $("sReport").textContent = "定期 LINE 回報已關閉";
-    $("sReportSub").textContent = "";
+    $("sSubmit").textContent = "自動自報度數已關閉";
+    $("sSubmitSub").textContent = "";
   }
-  const to = s.report_to.filter((c) => c.present);
-  const lr = s.last_report;
-  if (to.length) {
-    $("sGroups").textContent = `定期回報發到：${to.map(chatLabel).join("、")}`
-      + (to.some((c) => c.kind === "user") ? "（附轉傳提示，你再轉傳給抄表員）" : "");
-  } else if (s.report_to.length) {
-    $("sGroups").textContent = "⚠️ 指定的群組裡已經沒有瓦斯小幫手，定期回報 LINE 不會發";
-  } else {
-    $("sGroups").textContent = "還沒指定抄表員的群組：定期回報 LINE 不會發";
-  }
-  $("sGroupsSub").textContent = (to.length ? (lr ? `最近一次回報：${fmtWhen(lr.time)}・${lr.reading} m³・` : "還沒回報過・") : "在「修改設定」選群組・")
-    + (s.user_count ? `按鈕只發給你的私訊（${s.user_count} 個好友），不發群組` : "按鈕不會發 LINE（還沒有好友傳過話給它）");
   if (!s.discord_ready) {
     $("sWeekly").textContent = "Discord 沒有設定";
     $("sWeeklySub").textContent = "在 .env 填 DISCORD_WEBHOOK_URL 後重啟";
@@ -714,46 +697,20 @@ function renderSettings() {
     $("sWeekly").textContent = "Discord 自動週報已關閉";
     $("sWeeklySub").textContent = "下面的按鈕還是可以手動發";
   }
-  const lineOk = s.line_running && s.user_count > 0;
-  $("lineNow").disabled = !lineOk && !s.discord_ready;
+  $("reportNow").disabled = !s.discord_ready;
   $("discordWeek").disabled = $("discordMonth").disabled = !s.discord_ready;
-  const dest = [lineOk ? "你的 LINE 私訊" : "", s.discord_ready ? "Discord" : ""].filter(Boolean).join(" 和 ");
-  $("lineNote").textContent = dest ? `「含立即」會先截圖再發到 ${dest}（不會發到群組）；「純 DB」只用已存的紀錄，不截圖` : "LINE Bot 沒有在執行，Discord 也沒有設定";
-}
-
-function chatLabel(c) {
-  const kind = c.kind === "user" ? "好友" : c.kind === "room" ? "聊天室" : "群組";
-  return c.name ? `${kind}「${c.name}」` : `${kind} ${c.chat_id.slice(0, 9)}…`;
+  $("lineNote").textContent = s.discord_ready
+    ? "「立即截圖 + Discord」會重新截圖再發 Discord；「純 DB」只用已存的紀錄，不截圖"
+    : "Discord 沒有設定（.env 的 DISCORD_WEBHOOK_URL）";
 }
 
 function fillForm() {
   const s = SETTINGS;
-  const current = s.report_to[0]?.chat_id ?? "";
-  const chats = [...s.chats].sort((a, b) => (a.kind === "user") - (b.kind === "user"));  // 群組排前面
-  if (current && !chats.some((c) => c.chat_id === current)) chats.unshift({ ...s.report_to[0], name: "（瓦斯小幫手已不在裡面）" });
-  const sel = $("fReportTo");
-  sel.innerHTML = "";
-  sel.append(new Option("不發 LINE（只發 Discord）", ""));
-  for (const c of chats) sel.append(new Option(`${chatLabel(c)}・ID ${c.chat_id}`, c.chat_id));
-  sel.value = current;
   $("fTime").value = s.daily_time;
-  $("fEnabled").checked = s.report_enabled;
-  $("fDay").value = s.day;
-  $("fMsg").value = s.message;
   $("fPrice").value = s.price_per_m3 ?? "";
   $("fFee").value = s.basic_fee_per_month ?? "";
-  $("fMonths").innerHTML = Array.from({ length: 12 }, (_, i) =>
-    `<button type="button" data-m="${i + 1}" aria-pressed="${s.months.includes(i + 1)}">${i + 1} 月</button>`).join("");
+  $("fSubmitDesc").textContent = s.submit_describe;
   $("formErr").textContent = "";
-  updatePreview();
-}
-
-function updatePreview() {
-  const now = new Date();
-  const pad = (x) => String(x).padStart(2, "0");
-  const t = `${pad(now.getMonth() + 1)}/${pad(now.getDate())} ${$("fTime").value || "12:00"}`;
-  const v = DATA?.summary?.latest?.display ?? "1533.46";
-  $("fPreview").textContent = $("fMsg").value.replaceAll("{reading}", v).replaceAll("{time}", t) + "\n［瓦斯表截圖］";
 }
 
 async function loadSettings() {
@@ -769,20 +726,10 @@ function toggleForm(open) {
 
 $("editBtn").addEventListener("click", () => toggleForm(!$("settings").classList.contains("open")));
 $("cancelBtn").addEventListener("click", () => toggleForm(false));
-$("fMonths").addEventListener("click", (e) => {
-  const b = e.target.closest("button[data-m]");
-  if (b) b.setAttribute("aria-pressed", String(b.getAttribute("aria-pressed") !== "true"));
-});
-["fMsg", "fTime"].forEach((id) => $(id).addEventListener("input", updatePreview));
 $("settings").addEventListener("submit", async (e) => {
   e.preventDefault();
   const body = {
     daily_time: $("fTime").value,
-    report_enabled: $("fEnabled").checked,
-    months: [...$("fMonths").querySelectorAll("button[aria-pressed=true]")].map((b) => +b.dataset.m),
-    day: +$("fDay").value,
-    message: $("fMsg").value,
-    report_to: $("fReportTo").value,
     price_per_m3: $("fPrice").value,
     basic_fee_per_month: $("fFee").value,
   };
@@ -800,21 +747,19 @@ $("settings").addEventListener("submit", async (e) => {
   }
 });
 
-$("lineNow").addEventListener("click", async () => {
-  const s = SETTINGS, lineOk = s.line_running && s.user_count > 0;
-  const to = [lineOk ? `你的 LINE 私訊（${s.user_count} 個好友，不含群組）` : "", s.discord_ready ? "Discord" : ""].filter(Boolean).join(" 和 ");
-  if (!confirm(`要現在截圖，並把度數發到 ${to} 嗎？`)) return;
-  const b = $("lineNow");
+$("reportNow").addEventListener("click", async () => {
+  if (!SETTINGS?.discord_ready) return;
+  if (!confirm("要現在截圖，並把度數發到 Discord 嗎？")) return;
+  const b = $("reportNow");
   b.disabled = true; $("toast").textContent = "截圖辨識中，讀到後會發出去…";
   try {
     const j = await (await fetch("/api/report-now", { method: "POST" })).json();
     if (j.error) {
       $("toast").textContent = `沒有發出去：${j.error}`;
     } else {
-      const parts = [];
-      if (lineOk) parts.push(j.sent ? `LINE 私訊 ${j.sent} 個` : `LINE 失敗（${j.errors.join("；")}）`);
-      if (j.discord) parts.push(j.discord === "sent" ? "Discord" : `Discord 失敗（${j.discord}）`);
-      $("toast").textContent = `✓ ${j.value} m³ 已發到 ${parts.join("、")}`;
+      $("toast").textContent = j.discord === "sent"
+        ? `✓ ${j.value} m³ 已發到 Discord`
+        : `Discord 失敗（${j.discord}）`;
     }
     await Promise.all([load(), loadSettings()]);
   } catch (err) {
@@ -849,6 +794,43 @@ $("htgasSync").addEventListener("click", async () => {
     const r = await fetch("/api/htgas/sync", { method: "POST" });
     const j = await r.json();
     $("toast").textContent = j.ok ? `✓ ${j.message}` : `沒有更新：${j.message}`;
+    await load();
+  } catch (err) {
+    $("toast").textContent = "失敗：" + err;
+  } finally {
+    b.disabled = false;
+  }
+});
+
+$("htgasSubmit").addEventListener("click", async () => {
+  const latest = DATA?.summary?.latest?.display;
+  if (!latest) { alert("還沒有成功的讀數可送。"); return; }
+  const readingInt = Math.floor(Number(latest));
+  if (!confirm(`準備把最新度數 ${readingInt} m³ 送到欣泰自報度數網站。\n\n先做「試跑」：會做到驗證碼 + 地址檢查就停，不會真的送出。\n按確定開始試跑。`)) return;
+  const b = $("htgasSubmit");
+  b.disabled = true; $("toast").textContent = "試跑中（驗證碼 + 地址檢查，約 5～15 秒）…";
+  try {
+    let r = await fetch("/api/htgas/submit", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ dry_run: true }),
+    });
+    let j = await r.json();
+    if (!j.ok) {
+      $("toast").textContent = `試跑失敗：${j.message}`;
+      await load();
+      return;
+    }
+    if (!confirm(`試跑成功：\n・度數：${j.reading} m³\n・欣泰地址：${j.address_shown}\n・驗證碼第 ${j.captcha_tries} 次過關\n\n地址正確嗎？按確定才會把 ${j.reading} m³ 正式送到欣泰。`)) {
+      $("toast").textContent = "已取消，未送出";
+      return;
+    }
+    $("toast").textContent = "正式送出中…";
+    r = await fetch("/api/htgas/submit", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ dry_run: false }),
+    });
+    j = await r.json();
+    $("toast").textContent = j.ok ? `✓ ${j.message}` : `沒有送出：${j.message}`;
     await load();
   } catch (err) {
     $("toast").textContent = "失敗：" + err;

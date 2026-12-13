@@ -8,7 +8,7 @@ services:
     image: gas-meter:latest
     container_name: gas-meter
     restart: unless-stopped
-    env_file: .env                  # RTSP_URL、LINE_CHANNEL_SECRET、LINE_CHANNEL_ACCESS_TOKEN
+    env_file: .env                  # RTSP_URL、DISCORD_WEBHOOK_URL、HTGAS_USER_*
     environment:
       TZ: Asia/Taipei
     dns:                            # 這台 QNAP 的 Docker 預設 DNS 查不到外部網址，直接指定

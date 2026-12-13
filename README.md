@@ -5,7 +5,7 @@
 **中文** ｜ [English](#english)
 
 用一台對著瓦斯表的 TP-Link Tapo C100 攝影機，自動讀出瓦斯表度數：
-在 LINE 輸入「報瓦斯」就回覆度數與截圖、每天中午自動記錄、雙月 24 日主動回報、每週一發 Discord 週報，並有網頁儀表板。
+每天中午自動記錄、雙月 20 日自動把度數送到欣泰自報度數網站、每週一發 Discord 週報，並有網頁儀表板可以隨時看。
 辨識完全在本機用 OpenCV 樣本比對，**不使用任何 AI / OCR API**。
 
 ## 為什麼要做這個？
@@ -22,7 +22,7 @@
 這樣的公司不會理你什麼智慧瓦斯表；況且人工抄表一戶成本很低，換一顆智慧表卻貴得多，沒有人急著換。
 既然等不到，就自己做一個。
 
-有了這個專案，回報幾乎全自動：抄表日中午自動讀表，度數和截圖直接送到 LINE，轉傳給抄表員就好，不用再跑電梯填紙。
+有了這個專案，回報幾乎全自動：抄表日（雙月 20 日）中午自動讀表，直接把度數送到[欣泰自報度數網站](https://www.htgas.com.tw/officialweb/OFFICIALWEB/MntGrcs_UserInput_Q.aspx)，結果 Discord 通知自己；失敗才要手動補。不用再跑電梯填紙、也不用追著抄表員回報。
 平常也每天記錄用量，在儀表板看每日用量、走勢和瓦斯費估算。
 
 ## 家庭數位孿生（Digital Twin）
@@ -51,8 +51,8 @@
 <td width="50%" align="center"><img src="docs/images/camera.jpg" alt="Tapo C100 拍到的瓦斯表畫面，度數 1533.46" width="420"><br><sub><b>攝影機畫面</b>：整數 1533 用 1280×720 圖讀，小數 .46 用原始 1080p 增強後讀</sub></td>
 </tr>
 <tr>
-<td width="50%" align="center"><img src="docs/images/line.png" alt="LINE 輸入「報瓦斯」，Bot 回覆度數和瓦斯表截圖" width="320"><br><sub><b>LINE</b>：輸入「報瓦斯」回覆度數＋截圖（示意圖，依 Bot 實際回覆格式重繪，地址已遮蔽）</sub></td>
-<td width="50%" align="center"><img src="docs/images/dashboard.png" alt="網頁儀表板：目前度數、瓦斯費估算、排程、每日用量與走勢" width="420"><br><sub><b>儀表板</b>：NAS 上的實際畫面（2026-12-11），含本期瓦斯費估算</sub></td>
+<td width="50%" align="center"><img src="docs/images/dashboard.png" alt="網頁儀表板：目前度數、瓦斯費估算、排程、每日用量與走勢" width="420"><br><sub><b>儀表板</b>：NAS 上的實際畫面，含本期瓦斯費估算、欣泰帳單歷史、「立即上傳」按鈕</sub></td>
+<td width="50%" align="center"><sub>（抄表員回報：以前用 LINE 轉傳，<br>現在直接從欣泰自報度數網頁送出）</sub></td>
 </tr>
 </table>
 
@@ -69,33 +69,25 @@
 換別的攝影機時，在 `.env` 改 `RTSP_URL`，再重新量數字格子的位置（`[meter]`）、教一次數字樣本就好。
 
 **成本大約五百元**：整個專案只花了這台攝影機的錢（支援 RTSP 的網路攝影機通常五百元內買得到）。
-程式跑在家裡原本就有的 NAS（Mac 或任何能跑 Docker 的電腦也行），LINE 回覆用免費額度，不用付任何 AI / OCR API 費用。
+程式跑在家裡原本就有的 NAS（Mac 或任何能跑 Docker 的電腦也行），自報度數和 Discord 通知都是免費的，不用付任何 AI / OCR API 費用。
 照片裡的鐵桿支架是為了高級感，大概一百元。XD
 
 ## 功能
 
 | 功能 | 說明 |
 |---|---|
-| LINE 隨問隨答 | 群組或一對一輸入「報瓦斯」（或「瓦斯度數」、「瓦斯表」），回覆度數＋截圖；在哪裡問就回在哪裡。「瓦斯說明」看說明 |
-| 每日紀錄 | 每天 12:00 讀一次存進 SQLite，不發 LINE；失敗每 5 分鐘重試 |
-| 定期回報 | 2、4、6、8、10、12 月 24 日中午那次讀數成功時，主動發到 LINE **指定的抄表員群組**（儀表板下拉選單選；抄表員是 LINE 官方帳號、拉不進群組時，就發到自己的私訊並附轉傳提示，長按轉傳即可），也同步發到 Discord（失敗 LINE 不報、不補報，Discord 會提醒自己去看表） |
+| 每日紀錄 | 每天 12:00 讀一次存進 SQLite；失敗每 5 分鐘重試 |
+| 自動自報度數 | 2、4、6、8、10、12 月 **20 日**中午讀表成功後，自動把度數送到[欣泰自報度數網站](https://www.htgas.com.tw/officialweb/OFFICIALWEB/MntGrcs_UserInput_Q.aspx)（驗證碼用 ddddocr 本地辨識、送出前用地址片段比對避免誤報），結果發到 Discord；失敗就在 Discord 提醒自己去網頁填 |
+| 欣泰帳單歷史 | 中午讀表後順便查一次[帳單查詢頁](https://www.htgas.com.tw/officialweb/OFFICIALWEB/UserQueryQ.aspx)，儀表板顯示每期度數、金額、繳費狀態 |
 | Discord 週報 | 每週一中午排程讀完後，把今天和前 7 天的每日度數、用量、估計瓦斯費發到 Discord；中午讀取失敗也會發（有幾天算幾天），並提醒這次截取失敗 |
-| 儀表板 | 目前度數、7 天 / 本月用量、每日用量圖、走勢圖、讀數紀錄、最新截圖、執行紀錄；預設夜色，右上角可切換日間 |
-| 手動回報 | 儀表板三個按鈕：「在 LINE/Discord 中報一次（含立即）」會先截圖再發（LINE 只發給自己的私訊，不會吵到抄表員群組）；「在 Discord 中週報 / 月報（純 DB）」只用資料庫裡的紀錄整理今天和前 7 / 30 天，不截圖 |
-| 線上設定 | 儀表板直接改排程時間、回報月份 / 日期 / 文字，馬上生效 |
+| 儀表板 | 目前度數、7 天 / 本月用量、每日用量圖、走勢圖、讀數紀錄、最新截圖、欣泰帳單歷史、執行紀錄；預設夜色，右上角可切換日間 |
+| 儀表板按鈕 | 「立即讀取一次」、「立即截圖 + Discord 回報」、「立即上傳到欣泰」（dry-run 先檢查地址，確認後才真送）、「立即更新帳單歷史」、Discord 週報 / 月報（純 DB） |
+| 線上設定 | 儀表板改排程時間、瓦斯單價、基本費，馬上生效 |
 | 小數 | 讀小數點後兩位（看不清楚的位數不猜），在儀表板教新數字 |
 | 合理性檢查 | 不能變少、增加量要符合過去用量（平日 / 週末分開算）；可疑的標成「待確認」，之後自動或手動確認 |
-| 瓦斯費估算 | 林口區由欣泰石油氣供氣：顯示每立方公尺單價、本期（雙月 24 日抄表）到目前的氣費、照目前速度推估的本期氣費，附官方計價說明連結 |
+| 瓦斯費估算 | 林口區由欣泰石油氣供氣：顯示每立方公尺單價、本期（雙月 20 日抄表）到目前的氣費、照目前速度推估的本期氣費 |
 | 自動學新數字 | 整數出現沒看過的數字（例如 1533→1534 的 4）時，用上一次的度數推出來並自動存成樣本；還沒學齊 0～9 前每 2 小時多讀一次 |
 | 手動補讀數 | `python -m gas_meter add 2026-10-25 1514` 補一筆帳單上的抄表度數，當作本期瓦斯費的起點 |
-
-回報文字範例（可在儀表板修改）：
-
-```
-1.地址: <地址>
-2.瓦斯表度數：1533.46 m³, 截圖時間 12/11 06:54
-［瓦斯表截圖］
-```
 
 ## 運作方式
 
@@ -112,12 +104,10 @@
 ## 快速開始（Mac 開發環境）
 
 ```bash
-brew install ffmpeg cloudflared
+brew install ffmpeg
 uv sync
-cp .env.example .env    # 填入攝影機帳戶的 RTSP_URL、LINE 的 Channel secret / access token
+cp .env.example .env    # 填入攝影機帳戶的 RTSP_URL、欣泰帳號、Discord Webhook
 ```
-
-`config.toml` 的 `[report] message` 裡的 `<地址>` 請換成自己的（或在儀表板「修改設定」改）。
 
 ```bash
 uv run python -m gas_meter                  # 截圖並辨識一次
@@ -125,8 +115,9 @@ uv run python -m gas_meter --debug          # 另外輸出 data/debug_cells.png�
 uv run python -m gas_meter --image a.jpg    # 用現有圖片測試，不連攝影機
 uv run python -m gas_meter templates        # 列出有哪些整數樣本
 uv run python -m gas_meter label 1534 --image data/unknown/20261211_090000.jpg   # 建立整數樣本
-uv run python -m gas_meter bot --no-line    # 只跑每日排程 + 儀表板（http://127.0.0.1:8788）
-uv run python -m gas_meter bot              # LINE Bot + 排程 + 儀表板（正式環境在 NAS，不要同時跑）
+uv run python -m gas_meter htgas            # 查一次欣泰帳單歷史
+uv run python -m gas_meter submit 1533 --dry-run   # 試跑自報度數（走到地址檢查就停，不會真的送）
+uv run python -m gas_meter run              # 啟動排程 + 儀表板 + Discord + 欣泰（正式環境在 NAS）
 ```
 
 ## 正式環境（QNAP NAS + Docker）
@@ -154,9 +145,9 @@ gas_meter/
   reading.py       一次完整讀數流程
   storage.py       SQLite
   scheduler.py     每日排程、學習用讀數
-  report.py        雙月定期回報
   weekly.py        Discord 週報
-  line_bot.py      LINE Bot、Cloudflare 通道、啟動所有服務
+  htgas.py         欣泰石油氣：帳單歷史查詢 + 自動自報度數（驗證碼用 ddddocr）
+  app.py           啟動入口：排程 + 儀表板 + Discord + 欣泰
   dashboard.py     儀表板 API（dashboard.html / logs.html 是網頁）
   config.py        設定檔讀寫
 templates/         數字樣本（0~9、decimal/0~9）
@@ -164,7 +155,6 @@ config.toml        所有參數（有註解）
 .env.example       機密範本（實際的 .env 不進版控）
 Dockerfile, compose.yaml, docker-entrypoint.sh, deploy.sh
 docs/              arc42 架構文件、維運手冊
-assets/            LINE Bot 頭像與產生腳本
 ```
 
 ## 設定
@@ -178,21 +168,22 @@ assets/            LINE Bot 頭像與產生腳本
 | `[decimal]` | 小數格子位置、讀幾位、比對門檻 |
 | `[learn]` | 自動學新數字：開關、多讀的間隔、門檻 |
 | `[check]` | 合理性檢查：暖機天數、寬鬆上限、倍數、下限、容許誤差 |
-| `[line]` | 關鍵字、是否附截圖、本機 port、固定公開網址（選填） |
 | `[schedule]` | 每日時間、重試、啟動補做 |
-| `[report]` | 回報開關、月份、日期、文字、指定對象 |
 | `[weekly]` | Discord 週報：開關、星期幾、往前幾天、是否附截圖 |
+| `[htgas]` | 欣泰帳單查詢（開關、驗證碼重試次數） |
+| `[htgas.submit]` | 自動自報度數：開關、月份、日期（預設雙月 20 日） |
 | `[billing]` | 瓦斯公司、每度單價、基本費、幾個月一期、官方說明連結（單價和基本費也能在儀表板改） |
 | `[dashboard]` | 儀表板 host / port（8788） |
 | `[storage]` | 資料與樣本資料夾 |
 
-`.env`：`RTSP_URL`、`LINE_CHANNEL_SECRET`、`LINE_CHANNEL_ACCESS_TOKEN`、`LINE_ALLOWED_IDS`（建議填入，限制誰能查詢）、`DISCORD_WEBHOOK_URL`（選填，Discord 週報）。
+`.env`：`RTSP_URL`、`DISCORD_WEBHOOK_URL`（Discord 通知）、`HTGAS_USER_NO`（9 碼）、`HTGAS_USER_NAME`（戶名）、`HTGAS_USER_PHONE`（自報度數必填）、`HTGAS_USER_ADDR_CONTAINS`（地址片段，建議設，自動自報前比對欣泰回的地址必須包含它）。
 
 預覽 / 補發週報：`uv run python -m gas_meter weekly`（加 `--send` 才會發）。
+手動自報度數：`uv run python -m gas_meter submit <度數> --dry-run`（dry-run 不會真的送）。
 
 ## 版本
 
-版本號在 `pyproject.toml` 與 `gas_meter/__init__.py`（目前 0.10.1），儀表板標題旁會顯示版本與建置時間。
+版本號在 `pyproject.toml` 與 `gas_meter/__init__.py`（目前 0.12.0），儀表板標題旁會顯示版本與建置時間。
 
 ---
 
@@ -203,9 +194,9 @@ assets/            LINE Bot 頭像與產生腳本
 [中文](#top) ｜ **English**
 
 A TP-Link Tapo C100 camera pointed at a household gas meter reads the meter automatically.
-Ask a LINE bot "報瓦斯" ("report gas") and it replies with the reading and a snapshot. It also records the
-reading every day at noon, pushes a report to LINE on the 24th of every even month (the billing cycle),
-posts a weekly summary to Discord every Monday, and has a web dashboard with usage charts and a gas bill estimate.
+It records the reading every day at noon, auto-submits the reading to the gas company's self-report web page on
+the 20th of every even month (the billing cycle), posts a weekly summary to Discord every Monday, and has a web
+dashboard with usage charts and a gas bill estimate.
 
 ## Why?
 
@@ -226,8 +217,10 @@ Control Yuan has investigated it ([The News Lens](https://www.thenewslens.com/ar
 [Newtalk](https://newtalk.tw/news/view/2016-12-28/80487)). Nobody there is going to care about smart gas meters.
 Rather than wait, I built one.
 
-This project makes the report almost automatic: on reading day the noon reading and a snapshot arrive on LINE,
-ready to forward to the meter reader. It also logs usage every day for the dashboard.
+This project makes the report almost automatic: on reading day (the 20th of each even month) the noon reading is
+submitted directly to the gas company's [self-report web page](https://www.htgas.com.tw/officialweb/OFFICIALWEB/MntGrcs_UserInput_Q.aspx),
+with the result pushed to Discord. If the reading fails, Discord asks the user to do it by hand. No more paper,
+no more chasing the meter reader. It also logs usage every day for the dashboard.
 
 ## Home digital twin
 
@@ -256,8 +249,8 @@ something you can actually manage.
 Recognition runs entirely on-device with OpenCV template matching: **no AI or OCR API, no per-request cost**.
 It runs 24/7 in Docker on a QNAP NAS at home; a Mac is used only for development.
 
-The photos at the top show the real installation, the camera's view, the LINE chat (a redrawn mock-up with the
-address hidden) and the live dashboard. The bot, dashboard and docs are in Traditional Chinese.
+The photos at the top show the real installation, the camera's view and the live dashboard. The dashboard and docs
+are in Traditional Chinese.
 
 ## Hardware and cost
 
@@ -267,20 +260,21 @@ camera with an RTSP stream will do. With a different camera, change `RTSP_URL` i
 positions (`[meter]`) and teach the digit samples once.
 
 **About NT$500 in total.** The camera is the only thing this project cost (RTSP cameras are usually under NT$500).
-It runs on a NAS we already had (a Mac or any machine that runs Docker works too), LINE replies are free, and there
-are no AI / OCR API fees. The metal pole in the photo is for the premium look — about NT$100. XD
+It runs on a NAS we already had (a Mac or any machine that runs Docker works too). Auto-submitting the reading
+and Discord notifications are free, and there are no AI / OCR API fees. The metal pole in the photo is for the
+premium look — about NT$100. XD
 
 ## Features
 
 | Feature | Description |
 |---|---|
-| Ask on LINE | Type 「報瓦斯」 (or 「瓦斯度數」, 「瓦斯表」) in a group or 1:1 chat; the bot replies with the reading and a snapshot in the same chat. Replies are free under the LINE Messaging API |
-| Daily log | Reads the meter at 12:00 every day into SQLite (no LINE message); retries every 5 minutes on failure |
-| Bimonthly report | On the 24th of Feb/Apr/Jun/Aug/Oct/Dec, the noon reading is pushed to the meter reader's LINE group (picked from a dropdown on the dashboard) and copied to Discord — LINE only if it succeeded (no catch-up); Discord gets a reminder if it failed |
+| Daily log | Reads the meter at 12:00 every day into SQLite; retries every 5 minutes on failure |
+| Auto self-report | On the **20th** of Feb/Apr/Jun/Aug/Oct/Dec, the noon reading is submitted directly to the gas company's self-report web page (CAPTCHA solved locally with ddddocr; the returned address is checked against a configured substring before submission to avoid mis-reporting). Result is posted to Discord; on failure Discord asks the user to do it by hand |
+| Bill history | After the noon reading, also pulls the [bill query page](https://www.htgas.com.tw/officialweb/OFFICIALWEB/UserQueryQ.aspx) so the dashboard can show each period's usage, amount and paid status |
 | Weekly Discord summary | Every Monday after the noon reading: each day's reading, usage and estimated cost for today and the previous 7 days, posted to a Discord webhook. If the noon reading failed it still posts what data there is, with a warning |
-| Dashboard | Current reading, 7-day / month usage, daily usage chart, trend chart, reading history, latest snapshot, logs; dark by default, with a day/night toggle |
-| Manual reports | Three dashboard buttons: report on LINE/Discord now (takes a fresh snapshot first; LINE goes only to your own 1:1 chat, never to groups), and a weekly / 30-day summary to Discord built only from the database (no snapshot) |
-| Settings in the browser | Change the schedule, report months / day / message text, gas price and basic fee; applied immediately |
+| Dashboard | Current reading, 7-day / month usage, daily usage chart, trend chart, reading history, latest snapshot, Hsin-Tai bill history, logs; dark by default, with a day/night toggle |
+| Dashboard buttons | "Read now", "Snapshot + Discord now", "Submit to Hsin-Tai now" (dry-run checks the address first; real submit is a second click), "Refresh bill history", and manual Discord weekly / 30-day summaries |
+| Settings in the browser | Change the schedule, gas price and basic fee; applied immediately |
 | Decimals | Reads two decimal places (the red drums); digits it is not sure about are left out rather than guessed; teach new digits on the dashboard |
 | Plausibility check | A reading may not go down, and the increase must fit past usage (weekdays and weekends tracked separately). Suspicious readings become "pending" and are confirmed later, automatically or by hand |
 | Gas bill estimate | Price per m³, cost so far in the current two-month billing period, and a projection to the end of the period, with links to the gas company's official pricing |
@@ -308,12 +302,10 @@ Architecture documentation (arc42, in Chinese): [docs/arc42/](docs/arc42/README.
 ## Quick start (development on a Mac)
 
 ```bash
-brew install ffmpeg cloudflared
+brew install ffmpeg
 uv sync
-cp .env.example .env    # set RTSP_URL (camera account) and the LINE channel secret / access token
+cp .env.example .env    # RTSP_URL, DISCORD_WEBHOOK_URL, HTGAS_USER_* (see .env.example comments)
 ```
-
-Replace `<地址>` (address) in `[report] message` in `config.toml` with your own, or change it from the dashboard.
 
 ```bash
 uv run python -m gas_meter                  # capture and read once
@@ -321,8 +313,9 @@ uv run python -m gas_meter --debug          # also write data/debug_cells.png to
 uv run python -m gas_meter --image a.jpg    # test with an existing image, no camera
 uv run python -m gas_meter templates        # list the integer samples
 uv run python -m gas_meter label 1534 --image data/unknown/20261211_090000.jpg   # create integer samples
-uv run python -m gas_meter bot --no-line    # daily schedule + dashboard only (http://127.0.0.1:8788)
-uv run python -m gas_meter bot              # LINE bot + schedule + dashboard
+uv run python -m gas_meter htgas            # fetch bill history once
+uv run python -m gas_meter submit 1533 --dry-run   # dry-run of auto self-report (runs through address check, no submit)
+uv run python -m gas_meter run              # schedule + dashboard + Discord + Hsin-Tai
 ```
 
 The digit cell positions in `config.toml` (`[meter]`, `[decimal]`) are specific to this camera placement.
@@ -331,8 +324,8 @@ For another meter, measure the cells with `--debug` and build your own samples w
 ## Production (QNAP NAS + Docker)
 
 `./deploy.sh` sends the code over SSH and rebuilds the container on the NAS. The NAS keeps its own
-`config/config.toml`, `data/`, `templates/` and `.env`, which are never overwritten. LINE reaches the bot through a
-Cloudflare quick tunnel, so no port forwarding is needed. See the
+`config/config.toml`, `data/`, `templates/` and `.env`, which are never overwritten. The dashboard is on the LAN
+only (no port forwarding, no public tunnel). See the
 [deployment view](docs/arc42/07_deployment_view.md) and the [runbook](docs/runbook.md).
 
 ## Project layout
@@ -349,9 +342,9 @@ gas_meter/
   reading.py       one complete reading
   storage.py       SQLite
   scheduler.py     daily schedule, learning reads
-  report.py        bimonthly report
   weekly.py        weekly Discord summary
-  line_bot.py      LINE bot, Cloudflare tunnel, starts all services
+  htgas.py         Hsin-Tai gas: bill history + auto self-report (ddddocr CAPTCHA)
+  app.py           entry point: schedule + dashboard + Discord + Hsin-Tai
   dashboard.py     dashboard API (dashboard.html / logs.html are the pages)
   config.py        reads and writes config.toml
 templates/         digit samples (0~9, decimal/0~9)
@@ -364,9 +357,10 @@ docs/              arc42 architecture docs, runbook, images
 ## Configuration
 
 Every setting in `config.toml` has a (Chinese) comment. Sections: `[camera]`, `[meter]`, `[decimal]`, `[learn]`, `[check]`,
-`[line]`, `[schedule]`, `[report]`, `[weekly]`, `[billing]`, `[dashboard]`, `[storage]`.
-`.env` holds `RTSP_URL`, `LINE_CHANNEL_SECRET`, `LINE_CHANNEL_ACCESS_TOKEN`, `LINE_ALLOWED_IDS`
-(recommended: restricts who can query the bot) and optionally `DISCORD_WEBHOOK_URL` (weekly summary).
+`[schedule]`, `[weekly]`, `[htgas]`, `[htgas.submit]`, `[billing]`, `[dashboard]`, `[storage]`.
+`.env` holds `RTSP_URL`, `DISCORD_WEBHOOK_URL`, `HTGAS_USER_NO` (9 digits), `HTGAS_USER_NAME`,
+`HTGAS_USER_PHONE` (required for auto self-report) and `HTGAS_USER_ADDR_CONTAINS`
+(address substring; recommended, checked against the server before submission to avoid mis-reporting).
 
 ## Version
 

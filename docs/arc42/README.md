@@ -7,10 +7,10 @@
 |---|---|
 | [1. 簡介與目標](01_introduction_and_goals.md) | 要解決什麼問題、品質目標、利害關係人 |
 | [2. 架構限制](02_architecture_constraints.md) | 硬體、外部服務、費用、環境上的限制 |
-| [3. 系統範圍與情境](03_context_and_scope.md) | 系統和外部（攝影機、LINE、Cloudflare、使用者）的邊界 |
+| [3. 系統範圍與情境](03_context_and_scope.md) | 系統和外部（攝影機、Discord、欣泰石油氣、使用者）的邊界 |
 | [4. 解決方案策略](04_solution_strategy.md) | 關鍵技術選擇的總覽 |
 | [5. 建構區塊視圖](05_building_block_view.md) | 模組拆分與職責 |
-| [6. 執行期視圖](06_runtime_view.md) | 主要情境的流程（報瓦斯、每日排程、定期回報、教數字） |
+| [6. 執行期視圖](06_runtime_view.md) | 主要情境的流程（每日排程、自動自報度數、Discord 週報、教數字） |
 | [7. 部署視圖](07_deployment_view.md) | QNAP NAS 上的 Docker 部署 |
 | [8. 跨領域概念](08_crosscutting_concepts.md) | 座標系統、辨識、合理性檢查、設定、記錄、安全 |
 | [9. 架構決策](09_architecture_decisions.md) | ADR：為什麼這樣做 |
@@ -18,4 +18,7 @@
 | [11. 風險與技術債](11_risks_and_technical_debt.md) | 已知風險與待改進項目 |
 | [12. 術語表](12_glossary.md) | 名詞解釋 |
 
-文件版本對應程式版本 `0.10.1`（`gas_meter/__init__.py`）。改架構時請一起更新相關章節。
+文件版本對應程式版本 `0.12.0`（`gas_meter/__init__.py`）。改架構時請一起更新相關章節。
+
+> **v0.12.0（2026-12-13）大改**：拆掉 LINE Bot 與 Cloudflare 臨時通道；瓦斯公司回報改走欣泰「自報度數」網頁（雙月 20 日自動送、`htgas.submit_reading`）；啟動命令 `bot` → `run`。
+> 第 3 / 4 / 6 / 7 / 8 / 9 / 11 / 12 章還保留舊版脈絡（提到 LINE / cloudflared），待下一輪小整理；最新規則見第 5 章與根目錄的 [CLAUDE.md](../../CLAUDE.md)、[.claude/skills/gas-meter/SKILL.md](../../.claude/skills/gas-meter/SKILL.md)。

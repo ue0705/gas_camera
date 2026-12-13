@@ -6,7 +6,6 @@
 import csv
 import io
 import logging
-import re
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
@@ -21,9 +20,9 @@ from .billing import billing_payload, load_billing
 from .decimals import decimal_templates
 from .learn import forget
 from .reading import take_reading
-from .storage import (Record, active_chat_kinds, all_htgas_bills, all_records, htgas_sync_status,
-                      known_chats, get_record, last_report,
-                      latest_with_cells, set_decimals, set_status)
+from .storage import (Record, all_htgas_bills, all_records, htgas_sync_status, get_record,
+                      last_htgas_submit, last_ok_record, latest_with_cells,
+                      set_decimals, set_status)
 
 log = logging.getLogger("gas_bot")
 HTML = Path(__file__).with_name("dashboard.html")
@@ -125,21 +124,26 @@ def decimal_payload(cfg: Config) -> dict:
 
 
 def htgas_payload(cfg: Config) -> dict:
-    """欣泰石油氣帳單歷史 + 同步狀態。"""
+    """欣泰石油氣帳單歷史 + 同步狀態 + 自報度數狀態。"""
     from . import htgas as htgas_mod
     s = htgas_mod.load_settings()
     status = htgas_sync_status(cfg.data_dir)
+    last_submit = last_htgas_submit(cfg.data_dir) or {}
     return {
         "enabled": s.enabled,
         "configured": s.configured,
+        "configured_submit": s.configured_submit,
         "user_no_masked": s.user_no_masked if s.configured else "",
         "user_name_masked": s.user_name_masked if s.configured else "",
+        "user_phone_masked": s.user_phone_masked if s.configured_submit else "",
         "bills": all_htgas_bills(cfg.data_dir),  # 最新的在前
         "last_try_at": status["last_try_at"],
         "last_ok_at": status["last_ok_at"],
         "last_error": status["last_error"],
         "captcha_tries": status["captcha_tries"],
         "query_url": htgas_mod.PAGE_URL,
+        "submit_url": htgas_mod.SUBMIT_URL,
+        "last_submit": last_submit,
     }
 
 
@@ -176,11 +180,9 @@ def build_payload(cfg: Config) -> dict:
 
 @dataclass
 class Services:
-    """儀表板要用到的背景服務。沒開 LINE Bot（--no-line）時 bot / reporter 是 None。"""
+    """儀表板要用到的背景服務。"""
     cfg: Config
     scheduler: object | None = None
-    bot: object | None = None
-    reporter: object | None = None
     weekly: object | None = None  # Discord 週報（WeeklyReporter）
 
 
@@ -189,39 +191,30 @@ def _iso(t: datetime | None) -> str | None:
 
 
 def settings_payload(sv: Services) -> dict:
-    from .report import load_report_settings, next_report
+    from . import htgas as htgas_mod
 
     sched = load_section("schedule")
-    rs = load_report_settings()
     times = sched.get("daily_times", ["12:00"])
     h, m = (int(x) for x in times[0].split(":")) if times else (12, 0)
     now = datetime.now()
+    sch_enabled = bool(sched.get("enabled", True))
     next_record = sv.scheduler.next_run(now) if sv.scheduler and getattr(sv.scheduler, "enabled", True) else None
-    if sv.bot:
-        sv.bot.fill_chat_names()
-    chats = known_chats(sv.cfg.data_dir)
-    by_id = {c["chat_id"]: c for c in chats}
-    users = [c for c in chats if c["kind"] == "user"]
+    submit_s = htgas_mod.load_submit_day_settings()
+    next_submit = htgas_mod.next_submit_day(now.date(), h, m, submit_s) if sch_enabled else None
     return {
         "daily_time": f"{h:02d}:{m:02d}",
         "daily_times": times,
-        "schedule_enabled": bool(sched.get("enabled", True)),
-        "report_enabled": rs.enabled,
-        "months": rs.months,
-        "day": rs.day,
-        "message": str(load_section("report").get("message", "")).strip(),
+        "schedule_enabled": sch_enabled,
         "next_record": _iso(next_record),
-        "next_report": _iso(next_report(now, rs, h, m)) if sched.get("enabled", True) else None,
-        "line_running": sv.bot is not None,
-        "chats": chats,  # Bot 目前所在的聊天（含名稱），給「修改設定」選定期回報的群組
-        # 定期回報的對象；Bot 已經不在裡面的也列出來（present = False），提醒要重新選
-        "report_to": [{**by_id.get(c, {"chat_id": c, "kind": "", "name": ""}), "present": c in by_id} for c in rs.to],
-        "user_count": len(users),  # 儀表板按鈕只發給一對一的好友
-        "last_report": last_report(sv.cfg.data_dir),
+        "submit_enabled": submit_s.enabled,
+        "submit_months": list(submit_s.months),
+        "submit_day": submit_s.day,
+        "submit_describe": htgas_mod.describe_submit_days(submit_s),
+        "next_submit": _iso(next_submit),
         "discord_ready": bool(sv.weekly and sv.weekly.ready),
         "weekly_enabled": bool(sv.weekly and sv.weekly.ws.enabled),
         "weekly_weekday": sv.weekly.ws.weekday_name if sv.weekly else "",
-        "next_weekly": _iso(sv.weekly.next_run(now, h, m)) if sv.weekly and sched.get("enabled", True) else None,
+        "next_weekly": _iso(sv.weekly.next_run(now, h, m)) if sv.weekly and sch_enabled else None,
         "price_per_m3": (b := load_billing()) and b.price,
         "basic_fee_per_month": b and b.basic_fee_per_month,
     }
@@ -235,28 +228,7 @@ def validate_settings(body: dict) -> tuple[dict, str | None]:
             raise ValueError
     except (KeyError, ValueError):
         return {}, "每日時間格式要是 HH:MM，例如 12:00"
-    try:
-        months = sorted({int(x) for x in body.get("months", [])})
-    except (TypeError, ValueError):
-        return {}, "月份格式不對"
-    if not months or any(not 1 <= x <= 12 for x in months):
-        return {}, "至少要選一個月份"
-    try:
-        day = int(body.get("day"))
-    except (TypeError, ValueError):
-        return {}, "日期要是 1～31 的數字"
-    if not 1 <= day <= 31:
-        return {}, "日期要是 1～31 的數字"
-    message = str(body.get("message", "")).replace("\r\n", "\n").strip()
-    if "{reading}" not in message:
-        return {}, "回報文字裡要有 {reading}（會換成度數）"
-    if len(message) > 1000:
-        return {}, "回報文字太長（最多 1000 字）"
-    try:
-        message.format(reading="1533.46", time="12/24 12:00")
-    except (KeyError, IndexError, ValueError):
-        return {}, "回報文字的大括號只能用 {reading} 和 {time}"
-    billing: dict = {}
+    changes: dict = {"schedule": {"daily_times": [f"{h:02d}:{m:02d}"]}}
     if body.get("price_per_m3") not in (None, ""):
         try:
             price = round(float(body["price_per_m3"]), 2)
@@ -271,17 +243,6 @@ def validate_settings(body: dict) -> tuple[dict, str | None]:
         billing = {"price_per_m3": price, "basic_fee_per_month": int(fee)}
         if current is None or abs(current.price - price) > 1e-9:
             billing["price_since"] = date.today().isoformat()  # 改了單價：從今天起算
-    report = {"enabled": bool(body.get("report_enabled", True)), "months": months, "day": day, "message": message}
-    if "report_to" in body:  # 定期回報發到哪個聊天（抄表員的群組）；"" = 不發 LINE
-        to = str(body.get("report_to") or "").strip()
-        if to and not re.fullmatch(r"[CRU][0-9a-f]{32}", to):
-            return {}, "聊天 ID 格式不對"
-        report["to"] = [to] if to else []
-    changes = {
-        "schedule": {"daily_times": [f"{h:02d}:{m:02d}"]},
-        "report": report,
-    }
-    if billing:
         changes["billing"] = billing
     return changes, None
 
@@ -387,30 +348,44 @@ def create_dashboard(cfg: Config, services: Services | None = None) -> Flask:
             return jsonify({"error": f"存檔失敗：{e}"}), 500
         if sv.scheduler:
             sv.scheduler.reload()
-        if sv.reporter:
-            sv.reporter.reload()
         log.info("儀表板修改了設定：%s", changes)
         return jsonify(settings_payload(sv))
 
     @app.post("/api/report-now")
     def report_now():
-        """立即截圖，讀到後發到 LINE（所有聊天）和 Discord。只有這個會真的截圖。"""
-        line_ok = bool(sv.reporter and sv.reporter.button_targets())  # 只發一對一的好友，不發群組
-        discord_ok = bool(sv.weekly and sv.weekly.ready)
-        if not line_ok and not discord_ok:
-            return jsonify({"error": "LINE Bot 沒有在執行或沒有聊天，Discord 也沒有設定"}), 400
+        """立即截圖，讀到後發到 Discord。"""
+        if not (sv.weekly and sv.weekly.ready):
+            return jsonify({"error": "Discord 沒有設定（.env 的 DISCORD_WEBHOOK_URL）"}), 400
         out = take_reading(cfg, source="dashboard")
         if not out.ok:
             label = {"pending": "讀數待確認", "rejected": "判定誤讀", "unknown_digit": "有數字認不出來",
                      "capture_failed": "截圖失敗"}.get(out.status, out.status)
             return jsonify({"error": f"{label}，沒有發出去：{out.display} {out.problem or out.text}".strip()}), 200
-        result: dict = {"value": out.display, "sent": 0, "errors": [], "discord": None}
-        if line_ok:
-            result["sent"], result["errors"] = sv.reporter.report_now(out)
-        if discord_ok:
-            err = sv.weekly.send_reading(out)
-            result["discord"] = "sent" if err is None else err
-        return jsonify(result)
+        err = sv.weekly.send_reading(out)
+        return jsonify({"value": out.display, "discord": "sent" if err is None else err})
+
+    @app.post("/api/htgas/submit")
+    def htgas_submit():
+        """立即把最新度數送到欣泰自報度數網站（儀表板的「立即上傳」按鈕）。
+        body: {"dry_run": true|false}。預設 dry_run=true，使用者確認後才送真的。"""
+        from . import htgas as htgas_mod
+        from .storage import last_ok_record
+        body = request.get_json(silent=True) or {}
+        dry_run = bool(body.get("dry_run", True))
+        rec = last_ok_record(cfg.data_dir)
+        if rec is None or rec.number is None:
+            return jsonify({"ok": False, "message": "還沒有成功的讀數可送"}), 400
+        reading_int = int(rec.number)
+        result = htgas_mod.run_submit(cfg, reading_int, dry_run=dry_run)
+        return jsonify({
+            "ok": result.ok,
+            "dry_run": result.dry_run,
+            "reading": reading_int,
+            "address_shown": result.address_shown,
+            "captcha_tries": result.captcha_tries,
+            "error": result.error,
+            "message": result.message,
+        }), (429 if result.error == "rate_limited" else (200 if result.ok else 200))
 
     @app.post("/api/htgas/sync")
     def htgas_sync():

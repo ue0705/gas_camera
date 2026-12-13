@@ -6,9 +6,10 @@
 flowchart TB
     subgraph gas_meter[gas_meter 套件]
         main[__main__<br/>命令列]
-        bot[line_bot<br/>LINE Bot + 通道 + 啟動]
+        app[app<br/>啟動入口]
         sched[scheduler<br/>每日排程]
-        rep[report<br/>定期回報]
+        wk[weekly<br/>Discord 週報]
+        htgas[htgas<br/>欣泰：帳單 + 自報度數]
         dash[dashboard<br/>儀表板 API + 網頁]
         reading[reading<br/>讀一次度數]
         cap[capture<br/>截圖]
@@ -21,14 +22,15 @@ flowchart TB
     end
 
     main --> reading
-    main --> bot
-    bot --> sched
-    bot --> rep
-    bot --> dash
-    bot --> reading
+    main --> app
+    main --> htgas
+    app --> sched
+    app --> dash
     sched --> reading
-    sched -- 讀完通知 --> rep
-    rep --> bot
+    sched -- 讀完通知 --> wk
+    sched -- 讀完通知 --> htgas
+    htgas --> sto
+    wk --> sto
     dash --> reading
     reading --> cap
     reading --> dig
@@ -37,16 +39,16 @@ flowchart TB
     reading --> sto
     dash --> sto
     dash --> bil
-    rep --> sto
+    dash --> htgas
     chk --> sto
-    cfg -.-> reading & bot & sched & rep & dash
+    cfg -.-> reading & app & sched & wk & htgas & dash
 ```
 
 ## 5.2 模組職責
 
 | 模組 | 職責 | 重要介面 |
 |---|---|---|
-| `__main__.py` | 命令列：讀一次、`label`（建整數樣本）、`templates`、`bot` | `main()` |
+| `__main__.py` | 命令列：讀一次、`label`（建整數樣本）、`templates`、`weekly`、`htgas`、`submit`、`run` | `main()` |
 | `config.py` | 讀 `config.toml` + `.env`；儀表板改設定時只改指定的鍵、保留註解 | `load_config()`、`load_section()`、`update_config()` |
 | `capture.py` | ffmpeg 從 RTSP 抓多張畫面 → 中位數合成 → 存原始解析度與 1280x720 兩張；串流備援與重試 | `grab_frame(urls, out, timeout, retries, frames)`、`full_path()` |
 | `digits.py` | 整數：切格子、和 `templates/0~9` 比對、自動判斷畫面是否上下顛倒 | `read_digits()`、`Templates`、`Reading` |
@@ -57,10 +59,9 @@ flowchart TB
 | `reading.py` | 一次完整讀數流程（截圖 → 整數 → 小數 → 檢查 → 記錄 → 處理待確認）；全域鎖 | `take_reading()` → `Outcome` |
 | `storage.py` | SQLite：讀數、聊天室、回報紀錄；自動補欄位；匯入舊 CSV | `append_record()`、`last_ok_record()`、`set_status()`… |
 | `scheduler.py` | 每日固定時間讀一次、失敗重試、啟動時補做；設定改了立即重排。還有數字沒學會時每 2 小時多讀一次 | `DailyScheduler.run()`、`reload()`、`LearnScheduler` |
-| `report.py` | 判斷是不是回報日、每期只報一次、決定送給誰 | `Reporter.on_scheduled_reading()`、`report_now()` |
 | `weekly.py` | Discord 週報：整理今天和前 7 天的每日度數、用量、估計氣費；中午失敗也發並提醒；每週只發一次 | `WeeklyReporter.on_scheduled_reading()`、`send_db_report()`、`send_reading()`、`build_message()`、`send_discord()` |
-| `htgas.py` | 查欣泰石油氣帳單歷史（ddddocr 認驗證碼、`MDSAPI/Proxy.ashx` 拿 JSON）；排程讀表後觸發，一天最多一次 | `run_sync()`、`sync_bills()`、`load_settings()`、`Bill` |
-| `line_bot.py` | LINE Webhook、關鍵字、記住群組 / 使用者、回覆與推播、Cloudflare 通道、紀錄檔、啟動所有服務 | `run_bot()`、`GasBot`、`format_outcome()` |
+| `htgas.py` | 欣泰石油氣：查帳單歷史（`run_sync`，一天一次）；自動自報度數（`submit_reading` / `run_submit`，雙月 20 日中午讀表成功後觸發）；ddddocr 認驗證碼、送出前比對 `HTGAS_USER_ADDR_CONTAINS` | `run_sync()`、`run_submit()`、`submit_reading()`、`is_submit_day()`、`load_settings()`、`load_submit_day_settings()` |
+| `app.py` | 啟動入口：`setup_logging` + 排程 + 儀表板 + Discord 週報；排程讀完後觸發 `weekly.on_scheduled_reading`、`htgas.run_sync`、雙月 20 日的 `htgas.run_submit` | `run_app()`、`start_background_services()` |
 | `dashboard.py` + `dashboard.html` + `logs.html` | 儀表板 API 與單頁網頁（純 HTML/SVG/JS，沒有前端框架） | `create_dashboard()`、`build_payload()` |
 
 ## 5.3 第二層：`reading.take_reading()` 內部
@@ -83,8 +84,8 @@ flowchart LR
 
 | 位置 | 內容 | 版控 |
 |---|---|---|
-| `config.toml` | 所有可調參數（攝影機、格子位置、門檻、排程、回報、儀表板） | ✅（NAS 上另有一份 `config/config.toml`） |
-| `.env` | `RTSP_URL`、`LINE_CHANNEL_SECRET`、`LINE_CHANNEL_ACCESS_TOKEN`、`LINE_ALLOWED_IDS` | ❌ 機密 |
+| `config.toml` | 所有可調參數（攝影機、格子位置、門檻、排程、週報、欣泰自動自報、儀表板） | ✅（NAS 上另有一份 `config/config.toml`） |
+| `.env` | `RTSP_URL`、`DISCORD_WEBHOOK_URL`、`HTGAS_USER_NO` / `_NAME` / `_PHONE` / `_ADDR_CONTAINS` | ❌ 機密 |
 | `templates/0~9/*.png` | 整數樣本（`auto_` 開頭是自動學的） | ✅ |
 | `templates/decimal/0~9/*.png` | 小數樣本（增強後的 28x40 灰階圖） | ✅ |
 | `data/gas.db` | 讀數、聊天室、回報紀錄 | ❌ |
