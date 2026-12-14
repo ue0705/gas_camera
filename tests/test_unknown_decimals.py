@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 
 from gas_meter.dashboard import daily_points
-from gas_meter.reading import decimal_storage
+from gas_meter.reading import Outcome, decimal_storage, format_success_line
 from gas_meter.sanity import SanitySettings, find_anomalies, reason_for
 from gas_meter.storage import (
     Record, append_record, clear_fabricated_unknown_decimals, connect, db_path, edit_record, get_record,
@@ -64,6 +64,24 @@ class StorageTests(unittest.TestCase):
             legacy = [r for r in __import__("gas_meter.storage", fromlist=["all_records"]).all_records(data)
                       if r.reading == 1500][0]
             self.assertEqual(legacy.value, 1500.0)
+
+
+class OutcomeNumberTests(unittest.TestCase):
+    def test_unknown_decimals_do_not_crash_and_compare_integers(self):
+        from datetime import datetime
+        last = rec("2026-12-14T12:00:00", 1533, 1533.46, decimals="46")
+        out = Outcome("ok", datetime(2026, 12, 14, 23, 0), 1535, decimals="??", last=last)
+        self.assertEqual(out.display, "1535.??")
+        self.assertEqual(out.number, 1535.0)
+        self.assertEqual(int(out.number), 1535)
+        line = format_success_line(out)
+        self.assertIn("1535.??（小數不明）", line)
+        self.assertIn("比上次 +2", line)
+        partial = Outcome("ok", datetime(2026, 12, 14, 23, 0), 1535, decimals="4?")
+        self.assertEqual(partial.number, 1535.0)
+        known = Outcome("ok", datetime(2026, 12, 14, 23, 0), 1535, decimals="46", last=last)
+        self.assertEqual(known.number, 1535.46)
+        self.assertIn("比上次 +2.00", format_success_line(known))
 
 
 class SanityTests(unittest.TestCase):
