@@ -265,6 +265,35 @@ def has_ok_reading_on(data_dir: Path, day: date, source: str) -> bool:
     return row is not None
 
 
+def _iso_sec(t: datetime) -> str:
+    return t.isoformat(timespec="seconds")
+
+
+def latest_slot_reading(data_dir: Path, start: datetime, end: datetime, source: str) -> Record | None:
+    """[start, end) 裡最新的一筆成功或待確認讀數。沒有就回 None。
+
+    排程用這個判斷「這個時段已經讀過」，不再用「今天已經有一筆」把後面的小時全部略過。
+    """
+    with _lock:
+        con = connect(data_dir)
+        row = con.execute("SELECT * FROM readings WHERE status IN ('ok', 'pending') AND source = ? "
+                          "AND time >= ? AND time < ? ORDER BY time DESC, id DESC LIMIT 1",
+                          (source, _iso_sec(start), _iso_sec(end))).fetchone()
+        con.close()
+    return _to_record(row)
+
+
+def schedule_reading_times(data_dir: Path, since: datetime, until: datetime, source: str) -> list[datetime]:
+    """[since, until) 裡成功或待確認讀數的時間，舊到新。算連續失敗幾個時段用。"""
+    with _lock:
+        con = connect(data_dir)
+        rows = con.execute("SELECT time FROM readings WHERE status IN ('ok', 'pending') AND source = ? "
+                           "AND time >= ? AND time < ? ORDER BY time",
+                           (source, _iso_sec(since), _iso_sec(until))).fetchall()
+        con.close()
+    return [datetime.fromisoformat(r["time"]) for r in rows]
+
+
 def all_records(data_dir: Path) -> list[Record]:
     with _lock:
         con = connect(data_dir)

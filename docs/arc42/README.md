@@ -18,7 +18,8 @@
 | [11. 風險與技術債](11_risks_and_technical_debt.md) | 已知風險與待改進項目 |
 | [12. 術語表](12_glossary.md) | 名詞解釋 |
 
-文件版本對應程式版本 `0.12.0`（`gas_meter/__init__.py`）。改架構時請一起更新相關章節。
+文件版本對應程式版本 `0.13.0`（`gas_meter/__init__.py`）。改架構時請一起更新相關章節。
 
+> **v0.13.0（2026-12-14）**：排程改成每小時一筆（`[schedule] interval_min`）。週報仍每週一次、欣泰帳單仍每天一次、自報度數仍每期在 20 日中午過後送一次。合理性檢查不再把不到一天的間隔放大成一整天。
 > **v0.12.0（2026-12-13）大改**：拆掉 LINE Bot 與 Cloudflare 臨時通道；瓦斯公司回報改走欣泰「自報度數」網頁（雙月 20 日自動送、`htgas.submit_reading`）；啟動命令 `bot` → `run`。
 > 第 3 / 4 / 6 / 7 / 8 / 9 / 11 / 12 章還保留舊版脈絡（提到 LINE / cloudflared），待下一輪小整理；最新規則見第 5 章與根目錄的 [CLAUDE.md](../../CLAUDE.md)、[.claude/skills/gas-meter/SKILL.md](../../.claude/skills/gas-meter/SKILL.md)。

@@ -4,7 +4,7 @@
 抓 CImage.aspx 的驗證碼圖 → 用 ddddocr 辨識 → 送 setData 驗證 →
 向 MDSAPI/Proxy.ashx 查詢帳單歷史（JSON）。
 
-每天中午排程讀完瓦斯表後呼叫一次，頻率很低（一天一次，最多 5 次重試驗證碼）。
+參考時間（預設中午）過後呼叫一次，頻率很低（一天一次，最多 5 次重試驗證碼）。每小時讀表不會每個小時都查。
 用戶號碼 / 用戶姓名是個資：放在 .env 的 HTGAS_USER_NO / HTGAS_USER_NAME，
 不要寫到 config.toml，也不要 log（只 log 遮罩後的版本）。
 """

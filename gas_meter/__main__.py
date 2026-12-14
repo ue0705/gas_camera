@@ -27,7 +27,7 @@
   uv run python -m gas_meter submit 1533 --dry-run   # 試跑：確認驗證碼和地址 OK
   uv run python -m gas_meter submit 1533             # 真的送出（NAS 上雙月 20 日會自動呼叫）
 
-啟動所有背景服務（每日排程 + 儀表板 + Discord + 欣泰）：NAS 的 Docker 跑這個
+啟動所有背景服務（每小時排程 + 儀表板 + Discord + 欣泰）：NAS 的 Docker 跑這個
   uv run python -m gas_meter run
 """
 

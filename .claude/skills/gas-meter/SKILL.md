@@ -67,12 +67,12 @@ description: 瓦斯小幫手專案（Tapo 攝影機讀瓦斯表 + Discord 週報
 
 - 座標系：1280x720（`[meter]`、`[decimal]`）；小數從原始解析度切（stream1 = 倍率 1.5）。
 - 整數門檻 `min_score 0.95 / min_margin 0.04`；小數 `0.85 / 0.05`。
-- 合理性檢查 `[check]`：前 14 天每天上限 5 度；之後 p90 × 2.5，平日 / 週末分開；不足 24 小時以 24 小時計；`max_increase` 50 以上一定是誤讀。
+- 合理性檢查 `[check]`：前 14 天每天上限 5 度；之後 p90 × 2.5，平日 / 週末分開。每天先收成最接近中午的一筆再算每日用量。不滿 24 小時照實際時數，另外至少留 1 度給煮飯洗澡，不把每個小時放大成一整天。`max_increase` 50 以上一定是誤讀。
 - 抄表日 / 自報度數日：`[htgas.submit]`，預設雙月 20 日。計費期間（`billing.period_bounds`）也讀這個設定。
-- Discord：`weekly.py`、`[weekly]`，每週一中午排程後發（失敗也發並提醒）；Webhook 在 `.env` 的 `DISCORD_WEBHOOK_URL`（機密）；`notices` 表防重複。儀表板「立即截圖 + Discord」會截圖再發；「週報 / 月報（純 DB）」只讀資料庫（`/api/discord-report`）。
+- Discord：`weekly.py`、`[weekly]`，每週一參考時間（預設 12:00）之後發一次；Webhook 在 `.env` 的 `DISCORD_WEBHOOK_URL`（機密）；`notices` 表防重複。連續讀數失敗另有一天一則的提醒（`failure_alert_after`）。儀表板「立即截圖 + Discord」會截圖再發；「週報 / 月報（純 DB）」只讀資料庫（`/api/discord-report`）。
 - 瓦斯費：`[billing]`（林口區 = 欣泰石油氣，11.46 元/m³ 自 2026-08-01、基本費 60 元/月、兩個月一期，已對照帳單）；`billing.py` 估算，計費期間 = 雙月 20 日抄表日之間。調價時改設定（儀表板可改），不要寫爬蟲。
 - 欣泰（`htgas.py`、`[htgas]`）：
-  - 帳單歷史：`htgas.run_sync()`，中午排程讀完後呼叫，一天一次、60 秒 rate limit。`ddddocr` 認驗證碼（本地 ONNX 模型）。
-  - 自報度數：`htgas.submit_reading()`，雙月 20 日中午讀表成功後呼叫。流程：驗證碼 → OFFICIAL_SELECT 檢查地址（比對 `HTGAS_USER_ADDR_CONTAINS`）→ OFFICIAL_INSERT 送出。失敗發 Discord 提醒。`htgas_submit` 表防同一期重複送。
+  - 帳單歷史：`htgas.run_sync()`，參考時間過後呼叫，一天一次、60 秒 rate limit。`ddddocr` 認驗證碼（本地 ONNX 模型）。
+  - 自報度數：`htgas.submit_reading()`，雙月 20 日、參考時間過後第一筆成功讀數才呼叫，每期一次。流程：驗證碼 → OFFICIAL_SELECT 檢查地址（比對 `HTGAS_USER_ADDR_CONTAINS`）→ OFFICIAL_INSERT 送出。時段略過（已經有紀錄）不是失敗。連續讀失敗的 Discord 提醒一天一則。`htgas_submit` 表防同一期重複送。
   - 帳號：`.env` 的 `HTGAS_USER_NO`（9 碼）/ `HTGAS_USER_NAME`（戶名）/ `HTGAS_USER_PHONE`（自報度數必填）/ `HTGAS_USER_ADDR_CONTAINS`（地址比對片段）；都是個資，不要印出。
   - 網站結構改了（`__VIEWSTATE` 缺失、`MDSAPI code` 非 00000）再動 `htgas.py`，否則不要碰頻率。

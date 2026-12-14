@@ -5,7 +5,7 @@
 **中文** ｜ [English](#english)
 
 用一台對著瓦斯表的 TP-Link Tapo C100 攝影機，自動讀出瓦斯表度數：
-每天中午自動記錄、雙月 20 日自動把度數送到欣泰自報度數網站、每週一發 Discord 週報，並有網頁儀表板可以隨時看。
+每小時自動記錄、雙月 20 日中午過後把度數送到欣泰自報度數網站（每期一次）、每週一發一次 Discord 週報，並有網頁儀表板可以隨時看。
 辨識完全在本機用 OpenCV 樣本比對，**不使用任何 AI / OCR API**。
 
 ## 為什麼要做這個？
@@ -22,8 +22,8 @@
 這樣的公司不會理你什麼智慧瓦斯表；況且人工抄表一戶成本很低，換一顆智慧表卻貴得多，沒有人急著換。
 既然等不到，就自己做一個。
 
-有了這個專案，回報幾乎全自動：抄表日（雙月 20 日）中午自動讀表，直接把度數送到[欣泰自報度數網站](https://www.htgas.com.tw/officialweb/OFFICIALWEB/MntGrcs_UserInput_Q.aspx)，結果 Discord 通知自己；失敗才要手動補。不用再跑電梯填紙、也不用追著抄表員回報。
-平常也每天記錄用量，在儀表板看每日用量、走勢和瓦斯費估算。
+有了這個專案，回報幾乎全自動：抄表日（雙月 20 日）中午過後的第一筆成功讀數，直接把度數送到[欣泰自報度數網站](https://www.htgas.com.tw/officialweb/OFFICIALWEB/MntGrcs_UserInput_Q.aspx)，結果 Discord 通知自己；失敗才要手動補。不用再跑電梯填紙、也不用追著抄表員回報。
+平常每小時記一筆，儀表板把同一天收成「當天最後一筆減前一天」，看每日用量、走勢和瓦斯費估算。
 
 ## 家庭數位孿生（Digital Twin）
 
@@ -76,17 +76,17 @@
 
 | 功能 | 說明 |
 |---|---|
-| 每日紀錄 | 每天 12:00 讀一次存進 SQLite；失敗每 5 分鐘重試 |
-| 自動自報度數 | 2、4、6、8、10、12 月 **20 日**中午讀表成功後，自動把度數送到[欣泰自報度數網站](https://www.htgas.com.tw/officialweb/OFFICIALWEB/MntGrcs_UserInput_Q.aspx)（驗證碼用 ddddocr 本地辨識、送出前用地址片段比對避免誤報），結果發到 Discord；失敗就在 Discord 提醒自己去網頁填 |
-| 欣泰帳單歷史 | 中午讀表後順便查一次[帳單查詢頁](https://www.htgas.com.tw/officialweb/OFFICIALWEB/UserQueryQ.aspx)，儀表板顯示每期度數、金額、繳費狀態 |
-| Discord 週報 | 每週一中午排程讀完後，把今天和前 7 天的每日度數、用量、估計瓦斯費發到 Discord；中午讀取失敗也會發（有幾天算幾天），並提醒這次截取失敗 |
+| 每小時紀錄 | 預設每小時整點讀一次存進 SQLite（`[schedule] interval_min`）；失敗只在這個小時內重試，不會跨到下一筆 |
+| 自動自報度數 | 2、4、6、8、10、12 月 **20 日**中午過後的第一筆成功讀數，自動把度數送到[欣泰自報度數網站](https://www.htgas.com.tw/officialweb/OFFICIALWEB/MntGrcs_UserInput_Q.aspx)（驗證碼用 ddddocr 本地辨識、送出前用地址片段比對避免誤報），每期只送一次；連續讀失敗才在 Discord 提醒，一天一則 |
+| 欣泰帳單歷史 | 每天參考時間（預設 12:00）過後查一次[帳單查詢頁](https://www.htgas.com.tw/officialweb/OFFICIALWEB/UserQueryQ.aspx)，儀表板顯示每期度數、金額、繳費狀態 |
+| Discord 週報 | 每週一參考時間過後發一次：今天和前 7 天的每日度數、用量、估計瓦斯費。每週只發一次 |
 | 儀表板 | 目前度數、7 天 / 本月用量、每日用量圖、走勢圖、讀數紀錄、最新截圖、欣泰帳單歷史、執行紀錄；預設夜色，右上角可切換日間 |
 | 儀表板按鈕 | 「立即讀取一次」、「立即截圖 + Discord 回報」、「立即上傳到欣泰」（dry-run 先檢查地址，確認後才真送）、「立即更新帳單歷史」、Discord 週報 / 月報（純 DB） |
 | 線上設定 | 儀表板改排程時間、瓦斯單價、基本費，馬上生效 |
 | 小數 | 讀小數點後兩位（看不清楚的位數不猜），在儀表板教新數字 |
 | 合理性檢查 | 不能變少、增加量要符合過去用量（平日 / 週末分開算）；可疑的標成「待確認」，之後自動或手動確認 |
 | 瓦斯費估算 | 林口區由欣泰石油氣供氣：顯示每立方公尺單價、本期（雙月 20 日抄表）到目前的氣費、照目前速度推估的本期氣費 |
-| 自動學新數字 | 整數出現沒看過的數字（例如 1533→1534 的 4）時，用上一次的度數推出來並自動存成樣本；還沒學齊 0～9 前每 2 小時多讀一次 |
+| 自動學新數字 | 整數出現沒看過的數字（例如 1533→1534 的 4）時，用上一次的度數推出來並自動存成樣本。主排程已經每小時讀時，不再另外每 2 小時多讀 |
 | 手動補讀數 | `python -m gas_meter add 2026-10-25 1514` 補一筆帳單上的抄表度數，當作本期瓦斯費的起點 |
 
 ## 運作方式
@@ -144,7 +144,7 @@ gas_meter/
   billing.py       瓦斯費估算（單價、基本費、本期與推估）
   reading.py       一次完整讀數流程
   storage.py       SQLite
-  scheduler.py     每日排程、學習用讀數
+  scheduler.py     每小時排程（或每天固定時刻）、學習用讀數
   weekly.py        Discord 週報
   htgas.py         欣泰石油氣：帳單歷史查詢 + 自動自報度數（驗證碼用 ddddocr）
   app.py           啟動入口：排程 + 儀表板 + Discord + 欣泰
@@ -168,7 +168,7 @@ docs/              arc42 架構文件、維運手冊
 | `[decimal]` | 小數格子位置、讀幾位、比對門檻 |
 | `[learn]` | 自動學新數字：開關、多讀的間隔、門檻 |
 | `[check]` | 合理性檢查：暖機天數、寬鬆上限、倍數、下限、容許誤差 |
-| `[schedule]` | 每日時間、重試、啟動補做 |
+| `[schedule]` | 讀表間隔（預設 60 分鐘）、參考時間、重試、連續失敗提醒、啟動補做 |
 | `[weekly]` | Discord 週報：開關、星期幾、往前幾天、是否附截圖 |
 | `[htgas]` | 欣泰帳單查詢（開關、驗證碼重試次數） |
 | `[htgas.submit]` | 自動自報度數：開關、月份、日期（預設雙月 20 日） |
@@ -183,7 +183,7 @@ docs/              arc42 架構文件、維運手冊
 
 ## 版本
 
-版本號在 `pyproject.toml` 與 `gas_meter/__init__.py`（目前 0.12.0），儀表板標題旁會顯示版本與建置時間。
+版本號在 `pyproject.toml` 與 `gas_meter/__init__.py`（目前 0.13.0），儀表板標題旁會顯示版本與建置時間。變更紀錄見 [docs/CHANGELOG.md](docs/CHANGELOG.md)。
 
 ---
 
@@ -194,9 +194,9 @@ docs/              arc42 架構文件、維運手冊
 [中文](#top) ｜ **English**
 
 A TP-Link Tapo C100 camera pointed at a household gas meter reads the meter automatically.
-It records the reading every day at noon, auto-submits the reading to the gas company's self-report web page on
-the 20th of every even month (the billing cycle), posts a weekly summary to Discord every Monday, and has a web
-dashboard with usage charts and a gas bill estimate.
+It records a reading every hour, auto-submits the reading to the gas company's self-report web page once on
+the 20th of every even month (the first successful reading at or after noon), posts a weekly summary to Discord
+once every Monday, and has a web dashboard with usage charts and a gas bill estimate.
 
 ## Why?
 
@@ -217,7 +217,7 @@ Control Yuan has investigated it ([The News Lens](https://www.thenewslens.com/ar
 [Newtalk](https://newtalk.tw/news/view/2016-12-28/80487)). Nobody there is going to care about smart gas meters.
 Rather than wait, I built one.
 
-This project makes the report almost automatic: on reading day (the 20th of each even month) the noon reading is
+This project makes the report almost automatic: on reading day (the 20th of each even month) the first successful reading at or after noon is
 submitted directly to the gas company's [self-report web page](https://www.htgas.com.tw/officialweb/OFFICIALWEB/MntGrcs_UserInput_Q.aspx),
 with the result pushed to Discord. If the reading fails, Discord asks the user to do it by hand. No more paper,
 no more chasing the meter reader. It also logs usage every day for the dashboard.
@@ -268,17 +268,17 @@ premium look — about NT$100. XD
 
 | Feature | Description |
 |---|---|
-| Daily log | Reads the meter at 12:00 every day into SQLite; retries every 5 minutes on failure |
-| Auto self-report | On the **20th** of Feb/Apr/Jun/Aug/Oct/Dec, the noon reading is submitted directly to the gas company's self-report web page (CAPTCHA solved locally with ddddocr; the returned address is checked against a configured substring before submission to avoid mis-reporting). Result is posted to Discord; on failure Discord asks the user to do it by hand |
-| Bill history | After the noon reading, also pulls the [bill query page](https://www.htgas.com.tw/officialweb/OFFICIALWEB/UserQueryQ.aspx) so the dashboard can show each period's usage, amount and paid status |
-| Weekly Discord summary | Every Monday after the noon reading: each day's reading, usage and estimated cost for today and the previous 7 days, posted to a Discord webhook. If the noon reading failed it still posts what data there is, with a warning |
+| Hourly log | Reads the meter at the top of every hour into SQLite (`[schedule] interval_min`, default 60). Retries stay inside that hour so they don't overlap the next slot |
+| Auto self-report | On the **20th** of Feb/Apr/Jun/Aug/Oct/Dec, the first successful reading at or after noon is submitted once to the gas company's self-report page (CAPTCHA solved locally with ddddocr; the returned address is checked against a configured substring). A Discord warning is sent at most once that day, and only after several failed reads |
+| Bill history | Once a day, after the anchor time (default 12:00), pulls the [bill query page](https://www.htgas.com.tw/officialweb/OFFICIALWEB/UserQueryQ.aspx) |
+| Weekly Discord summary | Once every Monday after the anchor time: each day's reading, usage and estimated cost for today and the previous 7 days |
 | Dashboard | Current reading, 7-day / month usage, daily usage chart, trend chart, reading history, latest snapshot, Hsin-Tai bill history, logs; dark by default, with a day/night toggle |
 | Dashboard buttons | "Read now", "Snapshot + Discord now", "Submit to Hsin-Tai now" (dry-run checks the address first; real submit is a second click), "Refresh bill history", and manual Discord weekly / 30-day summaries |
 | Settings in the browser | Change the schedule, gas price and basic fee; applied immediately |
 | Decimals | Reads two decimal places (the red drums); digits it is not sure about are left out rather than guessed; teach new digits on the dashboard |
 | Plausibility check | A reading may not go down, and the increase must fit past usage (weekdays and weekends tracked separately). Suspicious readings become "pending" and are confirmed later, automatically or by hand |
 | Gas bill estimate | Price per m³, cost so far in the current two-month billing period, and a projection to the end of the period, with links to the gas company's official pricing |
-| Learns new digits | When a digit it has never seen appears (e.g. the 4 in 1533→1534), it infers the value from the last reading and saves the cell as a new sample; until 0–9 are all known it reads every 2 hours |
+| Learns new digits | When a digit it has never seen appears (e.g. the 4 in 1533→1534), it infers the value from the last reading and saves the cell as a new sample. Extra reads every 2 hours stop once the main schedule is already that frequent |
 | Manual reading | `python -m gas_meter add 2026-10-25 1514` adds a reading from a paper bill as the start of the billing period |
 
 ## How it works
@@ -341,7 +341,7 @@ gas_meter/
   billing.py       gas bill estimate
   reading.py       one complete reading
   storage.py       SQLite
-  scheduler.py     daily schedule, learning reads
+  scheduler.py     hourly schedule (or fixed daily times), learning reads
   weekly.py        weekly Discord summary
   htgas.py         Hsin-Tai gas: bill history + auto self-report (ddddocr CAPTCHA)
   app.py           entry point: schedule + dashboard + Discord + Hsin-Tai

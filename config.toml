@@ -11,11 +11,13 @@ retries = 1          # 兩個串流都失敗後，再重來幾輪
 [meter]
 # 4 位整數在 1280x720 畫面上的位置（像素）。攝影機被移動過就要重新量。
 # 用 `uv run python -m gas_meter --debug` 會輸出 data/debug_cells.png，可檢查格子有沒有對準數字。
-digit_centers_x = [501, 532, 564, 595]  # 每一位數字的中心 x（左到右）
-digit_top = 331
-digit_bottom = 367
+# 2026-12-14 攝影機被撞到之後，NAS 上實際用的座標。
+# 舊值（撞到之前）：digit_centers_x = [501, 532, 564, 595]、digit_top = 331、digit_bottom = 367、search_margin = 4
+digit_centers_x = [524, 554, 584, 614]  # 每一位數字的中心 x（左到右）
+digit_top = 320
+digit_bottom = 356
 digit_half_width = 13
-search_margin = 4     # 允許攝影機稍微偏移的像素
+search_margin = 6     # 允許攝影機稍微偏移的像素
 
 # 比對門檻：最像的數字分數要 >= min_score，且比第二像的數字高出 min_margin 以上
 # 實測（2026-12-11，夜視畫面）：正確數字 0.96~0.99，認錯的數字（例如 5 對 3）最高 0.91
@@ -28,9 +30,10 @@ max_increase = 50     # 和上一次讀數相比最多允許增加幾度，超�
 # 小數點後的紅色數字。位置一樣用 1280x720 的座標，實際會從原始解析度（stream1 = 1080p）的畫面切出來
 enabled = true
 read_digits = 2                       # 讀幾位小數（第 3 位常在轉動，不讀）
-centers_x = [628, 659, 691]           # 每一位小數的中心 x（左到右）
-top = 338
-bottom = 363
+# 舊值（2026-12-14 撞到之前）：centers_x = [628, 659, 691]、top = 338、bottom = 363
+centers_x = [647, 679, 711]           # 每一位小數的中心 x（左到右）
+top = 316
+bottom = 341
 half_width = 9
 search_margin = 3
 # 比對門檻（小數對比較低，門檻比整數低）；還沒有樣本的數字會是 ?，請在儀表板「教數字」
@@ -41,7 +44,7 @@ min_margin = 0.05
 # 自動學新數字：整數有 ? 時，用上一次確認的度數推出這次是多少，再把那一格存成樣本（檔名 auto_ 開頭）
 # 儀表板把那筆讀數標成「誤讀」會一起刪掉那次學的樣本
 enabled = true
-interval_hours = 2         # 0～9 還沒全部學會時，每隔幾小時多讀一次（0 = 不多讀）
+interval_hours = 2         # 主排程比這個疏時才另外多讀（每小時排程時會自動停；0 = 不多讀）
 max_gap_hours = 3          # 有好幾個可能的度數時，距離上次確認讀數幾小時內才取最接近的
 min_score = 0.88           # 已有樣本的數字：分數至少這麼多才算是它（白天畫面對夜視樣本約 0.92）
 untaught_max_score = 0.75  # 還沒樣本的數字：那一格和所有已知數字的分數都要低於這個
@@ -56,13 +59,17 @@ floor_per_day = 0.5       # 上限最少每天這麼多度
 slack = 0.3               # 額外容許的誤差（度）
 
 [schedule]
-# 每天自動讀數的時間。只存進資料庫；有設 Discord 的話，自動週報 / 自報度數都會在這個時間發出。
-# 可以設多個時間，例如 ["12:00", "00:00"]
+# 每隔幾分鐘讀一次，從當地午夜對齊。60 = 每小時整點一筆。0 = 改用下面的 daily_times（每天固定時刻）。
+# 重試只留在這個時段裡面（截圖大約 35～60 秒），不會跨到下一筆。
+# daily_times 在間隔模式是「副作用參考時間」：週報、查帳單、自報度數用最接近 12:00 的那個，各做一次，不會每小時重複。
 enabled = true
+interval_min = 60
 daily_times = ["12:00"]
-retry_count = 6          # 失敗時再重試幾次
-retry_interval_min = 5   # 每次重試間隔幾分鐘
-catch_up = true          # 啟動時若已過今天的時間、今天還沒紀錄，就馬上補讀一次
+retry_count = 3            # 一個時段裡失敗後再重試幾次（不含第一次；實際次數不會超過時段長度）
+retry_interval_min = 5     # 每次重試間隔幾分鐘
+capture_budget_sec = 70    # 估算一輪截圖最多幾秒，用來避免重試踏進下一個時段
+catch_up = true            # 啟動時若這個時段還沒有紀錄，就補讀一次（只補現在，不回補已經過去的小時）
+failure_alert_after = 3    # 連續幾個時段失敗才發一則 Discord；同一天最多一則。0 = 不發
 
 [weekly]
 # Discord 週報：每週這一天中午排程讀完後，把今天和前幾天的用量發到 Discord（含估計瓦斯費、附截圖）

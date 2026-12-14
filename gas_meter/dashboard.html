@@ -210,9 +210,14 @@
 
     <form class="settings" id="settings" autocomplete="off">
       <div class="field">
-        <label for="fTime">每天自動記錄的時間</label>
+        <label for="fInterval">自動記錄間隔（分鐘）</label>
+        <input type="number" id="fInterval" min="0" max="1440" step="1" required>
+        <div class="note">60 = 每小時整點一筆。0 = 改回每天只在下面的時間讀一次。</div>
+      </div>
+      <div class="field">
+        <label for="fTime">週報、查帳單、自報度數的參考時間</label>
         <input type="time" id="fTime" required>
-        <div class="note">自報度數日（<span id="fSubmitDesc">雙月 20 日</span>）會在這個時間讀表後自動把度數送到欣泰。</div>
+        <div class="note">自報度數日（<span id="fSubmitDesc">雙月 20 日</span>）用這個時間之後的第一筆成功讀數。讀表間隔不是這個欄位。</div>
       </div>
       <div class="field field-row">
         <div><label for="fPrice">瓦斯每度單價（元/m³）</label><input type="number" id="fPrice" min="1" max="100" step="0.01"></div>
@@ -229,7 +234,7 @@
   <section class="grid2">
     <div class="card">
       <h2>每日用量（m³）</h2>
-      <p class="caveat">相鄰兩天中午讀數的差（讀得到小數時精確到 0.01 m³）。漏記的日子會平均分攤，懸停可看細節。</p>
+      <p class="caveat">當天最後一筆成功讀數，減掉前一天的最後一筆（讀得到小數時精確到 0.01 m³）。一天只有一筆時和以前一樣。漏記的日子會平均分攤，懸停可看細節。</p>
       <div class="chart" id="usageChart"></div>
     </div>
     <div class="card snapshot">
@@ -241,7 +246,7 @@
 
   <section class="card" style="margin-bottom:16px">
     <h2>度數走勢（m³）</h2>
-    <p class="caveat">每天一筆：優先用中午排程的讀數，沒有的話用當天最接近中午的成功讀數。</p>
+    <p class="caveat">最近 14 天畫每一次成功讀數（約每小時一點），更早的日子每天一點（當天最後一筆）。</p>
     <div class="chart" id="readingChart"></div>
   </section>
 
@@ -288,7 +293,7 @@
 
   <section class="card">
     <h2>讀數紀錄</h2>
-    <p class="caveat">最近 200 筆，包含失敗的嘗試。「待確認」是讀到了但增加量不合理（或比上次少）：之後的讀數接得上就會自動確認，也可以自己按「正確」或「誤讀」。</p>
+    <p class="caveat">最近 400 筆，包含失敗的嘗試。「待確認」是讀到了但增加量不合理（或比上次少）：之後的讀數接得上就會自動確認，也可以自己按「正確」或「誤讀」。</p>
     <div class="table-scroll">
       <table>
         <thead><tr><th>時間</th><th>度數</th><th>狀態</th><th>來源</th><th>備註</th><th>截圖</th><th></th></tr></thead>
@@ -304,7 +309,7 @@ const STATUS = {
   ok: ["✓", "成功"], unknown_digit: ["?", "數字不確定"],
   rejected: ["!", "判定誤讀"], capture_failed: ["✕", "截圖失敗"], pending: ["…", "待確認"],
 };
-const SOURCE = { schedule: "每日排程", line: "舊 LINE 查詢", cli: "手動執行", manual: "手動輸入", dashboard: "儀表板", report: "舊定期回報", learn: "學習用讀數" };
+const SOURCE = { schedule: "排程", line: "舊 LINE 查詢", cli: "手動執行", manual: "手動輸入", dashboard: "儀表板", report: "舊定期回報", learn: "學習用讀數" };
 const $ = (id) => document.getElementById(id);
 const fmtTime = (iso) => {
   const d = new Date(iso);
@@ -355,7 +360,7 @@ function drawUsage() {
   box.innerHTML = "";
   const data = DATA.usage.slice(-60);
   if (data.length === 0) {
-    box.innerHTML = '<div class="empty">至少要有兩天的紀錄才算得出每日用量。<br>每天中午會自動記一筆。</div>';
+    box.innerHTML = '<div class="empty">至少要有兩天的紀錄才算得出每日用量。</div>';
     return;
   }
   const W = box.clientWidth, H = 240, m = { t: 20, r: 8, b: 26, l: 36 };
@@ -402,28 +407,33 @@ function drawUsage() {
 function drawReading() {
   const box = $("readingChart");
   box.innerHTML = "";
-  const data = DATA.daily;
+  const data = (DATA.trend && DATA.trend.length) ? DATA.trend : DATA.daily;
   if (data.length === 0) { box.innerHTML = '<div class="empty">還沒有成功的讀數</div>'; return; }
   const W = box.clientWidth, H = 240, m = { t: 20, r: 56, b: 26, l: 48 };
   const iw = W - m.l - m.r, ih = H - m.t - m.b;
   const vals = data.map((d) => d.reading);
   const { ticks, lo, hi } = niceTicks(Math.min(...vals), Math.max(...vals), 4);
-  const t0 = new Date(data[0].day).getTime(), t1 = new Date(data.at(-1).day).getTime();
-  const x = (d) => m.l + (t1 === t0 ? iw / 2 : ((new Date(d.day).getTime() - t0) / (t1 - t0)) * iw);
+  const tx = (d) => new Date(d.time || d.day).getTime();
+  const t0 = tx(data[0]), t1 = tx(data.at(-1));
+  const x = (d) => m.l + (t1 === t0 ? iw / 2 : ((tx(d) - t0) / (t1 - t0)) * iw);
   const y = (v) => m.t + ih - ((v - lo) / (hi - lo)) * ih;
   const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, height: H, role: "img",
-    "aria-label": `度數走勢折線圖，${data.length} 天，目前 ${vals.at(-1)} m³` }, box);
+    "aria-label": `度數走勢折線圖，${data.length} 個點，目前 ${vals.at(-1)} m³` }, box);
 
   for (const t of ticks) {
     el("line", { x1: m.l, x2: W - m.r, y1: y(t), y2: y(t), stroke: "var(--grid)", "stroke-width": 1 }, svg);
     el("text", { x: m.l - 8, y: y(t) + 4, "text-anchor": "end" }, svg).textContent = t.toLocaleString();
   }
-  const labelCount = Math.max(2, Math.floor(iw / 64));
-  const step = Math.max(1, Math.ceil(data.length / labelCount));
+  let lastLabeled = -Infinity;
+  const lastX = x(data.at(-1));
   data.forEach((d, i) => {
-    const lastX = x(data.at(-1));
-    if (i === data.length - 1 || (i % step === 0 && lastX - x(d) >= 44)) {
-      el("text", { x: x(d), y: H - 6, "text-anchor": "middle" }, svg).textContent = fmtDay(d.day);
+    const day = (d.day || d.time || "").slice(0, 10);
+    const prev = i > 0 ? (data[i - 1].day || data[i - 1].time || "").slice(0, 10) : "";
+    const xx = x(d);
+    const isLast = i === data.length - 1;
+    if ((day !== prev || isLast) && xx - lastLabeled >= 36 && (lastX - xx >= 36 || isLast)) {
+      el("text", { x: xx, y: H - 6, "text-anchor": "middle" }, svg).textContent = fmtDay(day);
+      lastLabeled = xx;
     }
   });
   const pts = data.map((d) => `${x(d)},${y(d.reading)}`).join(" ");
@@ -503,7 +513,7 @@ function renderHtgas() {
   $("htgasCard").hidden = false;
   $("htgasSync").disabled = !h.configured;
   if (!h.configured) {
-    $("htgasCaveat").innerHTML = `還沒設定欣泰帳號。到 NAS 的 <code>.env</code> 填 <code>HTGAS_USER_NO</code>（9 碼）和 <code>HTGAS_USER_NAME</code>（戶名），重啟容器之後，中午排程會自動去 <a href="${esc(h.query_url)}" target="_blank" rel="noopener">欣泰網站</a>查帳單歷史。`;
+    $("htgasCaveat").innerHTML = `還沒設定欣泰帳號。到 NAS 的 <code>.env</code> 填 <code>HTGAS_USER_NO</code>（9 碼）和 <code>HTGAS_USER_NAME</code>（戶名），重啟容器之後，每天參考時間過後會自動去 <a href="${esc(h.query_url)}" target="_blank" rel="noopener">欣泰網站</a>查一次帳單歷史。`;
     $("htgasBody").innerHTML = "";
     $("htgasStatus").textContent = "";
     return;
@@ -511,10 +521,10 @@ function renderHtgas() {
   const phoneLine = h.configured_submit
     ? `電話 ${esc(h.user_phone_masked)}（可自動自報度數）`
     : "<span style=\"color:var(--warning)\">尚未設 HTGAS_USER_PHONE，自動自報度數會略過</span>";
-  $("htgasCaveat").innerHTML = `用戶 <code>${esc(h.user_no_masked)}</code>・${esc(h.user_name_masked)}・${phoneLine}<br>資料來源：<a href="${esc(h.query_url)}" target="_blank" rel="noopener">帳單查詢頁</a>、<a href="${esc(h.submit_url)}" target="_blank" rel="noopener">自報度數頁</a>（每天中午排程讀表後自動查一次帳單；雙月 20 日讀表成功後自動上傳度數）`;
+  $("htgasCaveat").innerHTML = `用戶 <code>${esc(h.user_no_masked)}</code>・${esc(h.user_name_masked)}・${phoneLine}<br>資料來源：<a href="${esc(h.query_url)}" target="_blank" rel="noopener">帳單查詢頁</a>、<a href="${esc(h.submit_url)}" target="_blank" rel="noopener">自報度數頁</a>（每天參考時間過後自動查一次帳單；雙月 20 日中午過後第一筆成功讀數自動上傳，每期一次）`;
   $("htgasSubmit").disabled = !h.configured_submit;
   if (!h.bills.length) {
-    $("htgasBody").innerHTML = `<tr><td colspan="5" class="muted">還沒抓到帳單。中午排程成功後會更新。</td></tr>`;
+    $("htgasBody").innerHTML = `<tr><td colspan="5" class="muted">還沒抓到帳單。每天參考時間過後會更新。</td></tr>`;
   } else {
     $("htgasBody").innerHTML = h.bills.map((b) => {
       const y = b.ym.slice(0, 4), m = +b.ym.slice(4, 6);
@@ -649,7 +659,8 @@ $("decForm").addEventListener("submit", async (e) => {
 async function load() {
   DATA = await (await fetch("/api/data", { cache: "no-store" })).json();
   render();
-  $("snap").src = "/latest.jpg?t=" + Date.now();
+  const snap = $("snap");  // 還沒有截圖時，img 的 onerror 會把這一格換成文字，這裡就不能再設 src
+  if (snap) snap.src = "/latest.jpg?t=" + Date.now();
 }
 
 $("readNow").addEventListener("click", async () => {
@@ -678,11 +689,19 @@ const fmtWhen = (iso) => {
 
 function renderSettings() {
   const s = SETTINGS;
-  $("sDaily").textContent = s.schedule_enabled ? `每天 ${s.daily_times.join("、")} 自動記錄一次` : "每日自動記錄已關閉";
-  $("sDailySub").textContent = s.schedule_enabled ? `只存進資料庫、拉欣泰帳單歷史・下一次：${fmtWhen(s.next_record)}` : "";
+  if (!s.schedule_enabled) {
+    $("sDaily").textContent = "自動記錄已關閉";
+    $("sDailySub").textContent = "";
+  } else if (s.interval_min > 0) {
+    $("sDaily").textContent = `每 ${s.interval_min} 分鐘自動記錄一次`;
+    $("sDailySub").textContent = `對齊整點・失敗只在這個時段內重試・下一次：${fmtWhen(s.next_record)}`;
+  } else {
+    $("sDaily").textContent = `每天 ${s.daily_times.join("、")} 自動記錄一次`;
+    $("sDailySub").textContent = `下一次：${fmtWhen(s.next_record)}`;
+  }
   if (s.submit_enabled && s.next_submit) {
-    $("sSubmit").textContent = `${s.submit_describe}，${s.daily_time} 讀表成功後自動上傳到欣泰自報度數`;
-    $("sSubmitSub").textContent = `下一次：${fmtWhen(s.next_submit)}・讀取失敗會在 Discord 提醒`;
+    $("sSubmit").textContent = `${s.submit_describe}，${s.daily_time} 之後第一筆成功讀數自動上傳到欣泰（每期一次）`;
+    $("sSubmitSub").textContent = `下一次：${fmtWhen(s.next_submit)}・連續讀失敗才會在 Discord 提醒，一天一次`;
   } else {
     $("sSubmit").textContent = "自動自報度數已關閉";
     $("sSubmitSub").textContent = "";
@@ -691,8 +710,8 @@ function renderSettings() {
     $("sWeekly").textContent = "Discord 沒有設定";
     $("sWeeklySub").textContent = "在 .env 填 DISCORD_WEBHOOK_URL 後重啟";
   } else if (s.weekly_enabled) {
-    $("sWeekly").textContent = `每${s.weekly_weekday} ${s.daily_time} 記錄後發 Discord 週報`;
-    $("sWeeklySub").textContent = `那次失敗也會發並提醒・下一次：${fmtWhen(s.next_weekly)}`;
+    $("sWeekly").textContent = `每${s.weekly_weekday} ${s.daily_time} 之後發一次 Discord 週報`;
+    $("sWeeklySub").textContent = `每週只發一次・下一次：${fmtWhen(s.next_weekly)}`;
   } else {
     $("sWeekly").textContent = "Discord 自動週報已關閉";
     $("sWeeklySub").textContent = "下面的按鈕還是可以手動發";
@@ -706,6 +725,8 @@ function renderSettings() {
 
 function fillForm() {
   const s = SETTINGS;
+  if (!s) return;
+  $("fInterval").value = s.interval_min ?? 60;
   $("fTime").value = s.daily_time;
   $("fPrice").value = s.price_per_m3 ?? "";
   $("fFee").value = s.basic_fee_per_month ?? "";
@@ -730,6 +751,7 @@ $("settings").addEventListener("submit", async (e) => {
   e.preventDefault();
   const body = {
     daily_time: $("fTime").value,
+    interval_min: $("fInterval").value,
     price_per_m3: $("fPrice").value,
     basic_fee_per_month: $("fFee").value,
   };
