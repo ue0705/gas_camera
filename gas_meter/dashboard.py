@@ -117,6 +117,7 @@ def summary(records: list[Record], points: list[DailyPoint], price: float | None
         "latest": None if not latest_ok else {"reading": latest_ok.number, "display": latest_ok.display,
                                               "time": latest_ok.time},
         "pending": sum(1 for r in records if r.status == "pending"),
+        "suspect": sum(1 for r in records if r.status == "suspect"),
         "last_attempt": None if not last_any else {"status": last_any.status, "time": last_any.time,
                                                    "source": last_any.source, "note": last_any.note},
         "week": used_since(today - timedelta(days=7)),
@@ -191,7 +192,9 @@ def build_payload(cfg: Config) -> dict:
         "htgas": htgas_payload(cfg),
         "records": [{"id": r.id, "time": r.time, "reading": r.reading, "display": r.display, "status": r.status,
                      "source": r.source, "cells": r.cells,
-                     "note": r.note, "image": Path(r.image).name if r.image else ""}
+                     "note": r.note, "image": Path(r.image).name if r.image else "",
+                     "has_image": bool(record_image(cfg, r)),
+                     "edited_at": r.edited_at, "orig_display": orig_display(r)}
                     for r in reversed(records[-RECORD_LIMIT:])],
     }
 
@@ -243,6 +246,72 @@ def settings_payload(sv: Services) -> dict:
     }
 
 
+def orig_display(rec) -> str:
+    """第一次手動修正前的度數，給徽章的提示用。"""
+    if not rec.edited_at:
+        return ""
+    if rec.orig_value is None:
+        return "" if rec.orig_reading is None else str(rec.orig_reading)
+    value = float(rec.orig_value)
+    if abs(value - round(value)) < 1e-6:
+        return str(int(round(value)))
+    return f"{value:.2f}".rstrip("0").rstrip(".")
+
+
+def record_image(cfg: Config, rec) -> Path | None:
+    """這筆讀數留下的整張截圖。路徑不見時，到失敗／可疑資料夾用檔名再找一次。"""
+    if not rec.image:
+        return None
+    path = Path(rec.image)
+    if path.is_file():
+        return path
+    for folder in ("suspect", "pending", "rejected", "unknown", "learned"):
+        cand = cfg.data_dir / folder / path.name
+        if cand.is_file():
+            return cand
+    return None
+
+
+def parse_edit(body: dict) -> tuple[dict | None, str | None]:
+    if not body.get("confirm"):
+        return None, "請在確認後再送出（JSON 要有 confirm: true）"
+    try:
+        reading = int(body["reading"])
+    except (KeyError, TypeError, ValueError):
+        return None, "整數度數要是數字"
+    if not 0 <= reading <= 99999:
+        return None, "整數度數要在 0～99999"
+    decimals = str(body.get("decimals") or "").strip()
+    if decimals and (not decimals.isdigit() or len(decimals) > 2):
+        return None, "小數最多兩位數字，沒有就留空"
+    status = body.get("status")
+    if status not in ("ok", "rejected"):
+        return None, "狀態只能是 ok 或 rejected"
+    return {"reading": reading, "decimals": decimals, "status": status, "learn": bool(body.get("learn"))}, None
+
+
+def teach_corrected(cfg: Config, rec, reading: int) -> tuple[list[str], str]:
+    """用留下的截圖，依修正後的整數學模板。沒圖或位數不合就略過並說明。"""
+    from .digits import Templates, meter_gray, save_digit_templates
+    image = record_image(cfg, rec)
+    if image is None:
+        return [], "沒有留下整張截圖，沒有學習模板"
+    digits = str(reading)
+    n = len(cfg.layout.centers_x)
+    if len(digits) != n:
+        return [], f"整數要是 {n} 位才學得了模板，這次沒有學"
+    try:
+        templates = Templates(cfg.templates_dir)
+        gray = meter_gray(image, templates, cfg.layout)
+        stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        paths = save_digit_templates(
+            templates, gray, cfg.layout, digits,
+            lambda i, stamp=stamp, rec_id=rec.id: f"edit_{rec_id}_{stamp}_p{i + 1}")
+    except Exception as e:  # noqa: BLE001 — 學模板失敗不影響這筆修正已經存好
+        return [], f"學習模板失敗：{e}"
+    return [p.name for p in paths], ""
+
+
 def validate_settings(body: dict) -> tuple[dict, str | None]:
     try:
         t = str(body["daily_time"]).strip()
@@ -281,7 +350,7 @@ def validate_settings(body: dict) -> tuple[dict, str | None]:
 def create_dashboard(cfg: Config, services: Services | None = None) -> Flask:
     app = Flask(__name__)
     sv = services or Services(cfg=cfg)
-    image_dirs = [cfg.data_dir / d for d in ("unknown", "rejected", "pending", "learned")]
+    image_dirs = [cfg.data_dir / d for d in ("unknown", "rejected", "pending", "learned", "suspect")]
     cells_dir = cfg.data_dir / "decimal_cells"
 
     @app.get("/")
@@ -307,13 +376,66 @@ def create_dashboard(cfg: Config, services: Services | None = None) -> Flask:
             return jsonify({"error": "找不到這筆讀數"}), 404
         if status not in ("ok", "rejected"):
             return jsonify({"error": "狀態只能是 ok 或 rejected"}), 400
-        set_status(cfg.data_dir, rec_id, status, "儀表板手動確認正確" if status == "ok" else "儀表板手動標記誤讀")
-        log.info("儀表板把讀數 %s（%s）改成 %s", rec.display, rec.time, status)
+        written = set_status(cfg.data_dir, rec_id, status, "儀表板手動確認正確" if status == "ok" else "儀表板手動標記誤讀")
+        log.info("儀表板把讀數 %s（%s）改成 %s", rec.display, rec.time, written)
+        status = written
         if status == "rejected":  # 那次自動學的整數樣本也一起刪掉
             stamp = datetime.fromisoformat(rec.time).strftime("%Y%m%d_%H%M%S")
             for f in forget(cfg.templates_dir, stamp):
                 log.info("刪掉自動學的樣本 %s", f.relative_to(cfg.templates_dir.parent))
+        return jsonify({"ok": True, "status": status})
+
+    @app.patch("/api/records/<int:rec_id>")
+    def edit_record_route(rec_id: int):
+        """修正一筆舊讀數。JSON 必須帶 confirm: true。可選 learn：用留下的截圖學整數模板。"""
+        from .storage import edit_record
+        body = request.get_json(silent=True) or {}
+        parsed, err = parse_edit(body)
+        if err:
+            return jsonify({"error": err}), 400
+        rec = get_record(cfg.data_dir, rec_id)
+        if rec is None:
+            return jsonify({"error": "找不到這筆讀數"}), 404
+        learned, learn_note = ([], "")
+        if parsed["learn"]:
+            learned, learn_note = teach_corrected(cfg, rec, parsed["reading"])
+        updated = edit_record(cfg.data_dir, rec_id, reading=parsed["reading"],
+                              decimals=parsed["decimals"], status=parsed["status"])
+        log.info("儀表板修正讀數 %s → %s.%s（%s）", rec_id, parsed["reading"], parsed["decimals"], parsed["status"])
+        return jsonify({"ok": True, "display": updated.display if updated else "",
+                        "learned": learned, "learn_note": learn_note})
+
+    @app.delete("/api/records/<int:rec_id>")
+    def delete_record_route(rec_id: int):
+        from .storage import delete_record
+        body = request.get_json(silent=True) or {}
+        if not body.get("confirm"):
+            return jsonify({"error": "請在確認後再送出（JSON 要有 confirm: true）"}), 400
+        rec = delete_record(cfg.data_dir, rec_id)
+        if rec is None:
+            return jsonify({"error": "找不到這筆讀數"}), 404
+        stamp = datetime.fromisoformat(rec.time).strftime("%Y%m%d_%H%M%S")
+        for f in forget(cfg.templates_dir, stamp):
+            log.info("刪掉自動學的樣本 %s", f.relative_to(cfg.templates_dir.parent))
+        log.info("儀表板刪掉讀數 %s（%s）", rec.display, rec.time)
         return jsonify({"ok": True})
+
+    @app.post("/api/sanity/scan")
+    def sanity_scan():
+        """列出（或標成可疑）成功讀數裡倒退、增加過快的。JSON 要有 confirm: true；apply 才會改資料。"""
+        from .sanity import find_anomalies, load_sanity
+        from .storage import all_records, set_status
+        body = request.get_json(silent=True) or {}
+        if not body.get("confirm"):
+            return jsonify({"error": "請在確認後再送出（JSON 要有 confirm: true）"}), 400
+        found = find_anomalies(all_records(cfg.data_dir), load_sanity())
+        if body.get("apply"):
+            for rec, reason in found:
+                if rec.id is not None:
+                    set_status(cfg.data_dir, rec.id, "suspect", reason)
+            log.info("儀表板把 %d 筆倒退或增加過快的讀數標成可疑", len(found))
+        rows = [{"id": rec.id, "time": rec.time, "display": rec.display, "reason": reason} for rec, reason in found]
+        return jsonify({"ok": True, "apply": bool(body.get("apply")), "count": len(rows), "rows": rows})
 
     @app.get("/cells/<name>")
     def cells(name: str):

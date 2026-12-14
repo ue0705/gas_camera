@@ -11,7 +11,7 @@ from pathlib import Path
 
 import cv2
 
-from . import check, learn
+from . import check, learn, sanity
 from .capture import CaptureError, full_path, grab_frame, with_stream
 from .config import Config
 from .decimals import DecimalReading, decimal_templates, read_decimals, save_cells
@@ -132,7 +132,9 @@ def _take_reading(cfg: Config, image: Path | None, save: bool, retries: int | No
     if value is None:
         saved = keep(image, "unknown")
         hint = f"（{inferred.reason}）" if inferred and inferred.candidates else ""
-        record(Record(ts, None, "unknown_digit", f"讀到 {text}{hint}", str(saved)))
+        unknown = Record(ts, None, "unknown_digit", f"讀到 {text}{hint}", str(saved))
+        unknown.digits_detail = digits_detail_json(reading)
+        record(unknown)
         return Outcome("unknown_digit", now, text=text, last=last, image=saved, reading=reading,
                        problem=f"有數字不確定：{text}{hint}")
 
@@ -150,44 +152,64 @@ def _take_reading(cfg: Config, image: Path | None, save: bool, retries: int | No
     if verdict.drop_decimals:
         new.decimals, new.value = "", float(value)
     new.status = verdict.status
+    # 本來會存成 ok，但比上一筆倒退或增加太快 → 可疑。不自動學模板。
+    suspect_reason = sanity.guard(new, last)
     score = f"min score {min(m.score for m in reading.matches):.2f}"
     dec_note = f"小數 {dec.text}" if dec else ""
     learn_note = ""
     if inferred is not None:
         learn_note = f"畫面 {text}，{inferred.reason}"
-        if verdict.status == "ok" and save and inferred.teach:
-            # 通過合理性檢查才存成樣本；截圖留在 data/learned/ 方便事後檢查
+        if new.status == "ok" and save and inferred.teach:
+            # 通過合理性檢查、也沒有被標成可疑，才存成樣本；截圖留在 data/learned/ 方便事後檢查
             learn.teach(templates, oriented(gray, reading), cfg.layout, inferred, f"{now:%Y%m%d_%H%M%S}")
             new.image = str(keep(image, "learned"))
             taught = "、".join(f"第 {i + 1} 位={d}" for i, d in inferred.teach)
             learn_note += f"；自動學會 {taught}"
             log.info("🧠 自動學會新樣本：%s（%s → %s，%s）", taught, text, value, inferred.reason)
     note = "；".join(x for x in (verdict.reason, learn_note, score, dec_note) if x)
+    if note:
+        new.note = f"{new.note}；{note}" if new.note else note
+    new.digits_detail = digits_detail_json(reading)
 
-    if verdict.status in ("rejected", "pending"):
-        new.image = str(keep(image, "rejected" if verdict.status == "rejected" else "pending"))
-    new.note = note
+    if new.status in ("rejected", "pending", "suspect") and not new.image:
+        folder = {"rejected": "rejected", "pending": "pending", "suspect": "suspect"}[new.status]
+        new.image = str(keep(image, folder))
+    if suspect_reason:
+        log.warning("讀數標成可疑：%s（%s）", new.display, suspect_reason)
     rec_id = record(new)
+    if save and suspect_reason:
+        sanity.alert_suspect(cfg.data_dir, now, new.display, suspect_reason)
 
     # 5. 之前待確認的讀數：看能不能被這次證實或推翻
-    if save and verdict.status in ("ok", "pending"):
+    if save and new.status in ("ok", "pending"):
         pendings = [p for p in records_after(cfg.data_dir, last.time if last else None, ("pending",))
                     if p.id != rec_id]
         res = check.resolve(last, pendings, new, caps, cfg.check)
         for p in res.confirm:
-            if p.id is not None:
-                set_status(cfg.data_dir, p.id, "ok", res.reason_confirm)
+            if p.id is None:
+                continue
+            written = set_status(cfg.data_dir, p.id, "ok", res.reason_confirm)
+            if p is new:
+                new.status = written
+                if written == "ok":
+                    verdict = check.Verdict("ok", res.reason_confirm)
+            if written == "ok":
                 log.info("✅ 待確認的讀數 %s（%s）%s", p.display, p.time, res.reason_confirm)
-        for p in res.reject:
-            if p.id is not None:
-                set_status(cfg.data_dir, p.id, "rejected", res.reason_reject)
-                log.warning("✘ 讀數 %s（%s）%s", p.display, p.time, res.reason_reject)
-        if new.status == "pending" and any(p is new for p in res.confirm):
-            new.status = "ok"
-            verdict = check.Verdict("ok", res.reason_confirm)
+            else:
+                log.warning("待確認的讀數 %s（%s）改成可疑，沒有升成成功", p.display, p.time)
 
     ok = new.status == "ok"
+    problem = "" if ok else (suspect_reason or verdict.reason)
     out = Outcome(new.status, now, value, text, last, Path(new.image) if new.image else image,
-                  "" if ok else verdict.reason, reading, new.decimals, dec,
-                  verdict.reason if ok else "", rec_id)
+                  problem, reading, new.decimals, dec,
+                  verdict.reason if ok else problem, rec_id)
     return out
+
+
+def digits_detail_json(reading: Reading) -> str:
+    """每一位的辨識結果，存進 readings.digits_detail。"""
+    import json
+    return json.dumps([
+        {"pos": i + 1, "digit": m.digit, "score": round(float(m.score), 4)}
+        for i, m in enumerate(reading.matches)
+    ], ensure_ascii=False)

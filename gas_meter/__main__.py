@@ -36,8 +36,8 @@ import sys
 from pathlib import Path
 
 from .config import Config, load_config
-from .digits import (Templates, cut_cells, debug_sheet, load_gray, oriented, read_digits,
-                     sample_tag)
+from .digits import (Templates, debug_sheet, load_gray, meter_gray, oriented, read_digits,
+                     sample_tag, save_digit_templates)
 from .reading import take_reading
 
 
@@ -84,17 +84,14 @@ def cmd_label(cfg: Config, value: str, image: Path, rotate180: bool | None) -> i
     gray = load_gray(image)
 
     if rotate180 is None:
-        if templates.known_digits:
-            rotate180 = read_digits(gray, cfg.layout, templates).rotated
-        else:
-            rotate180 = False
-    if rotate180:
-        import cv2
-        gray = cv2.rotate(gray, cv2.ROTATE_180)
-        print("（以轉 180° 後的畫面建立樣本）")
-
-    for i, (ch, cell) in enumerate(zip(value, cut_cells(gray, cfg.layout))):
-        out = templates.add(int(ch), cell, sample_tag(image, i))
+        gray = meter_gray(image, templates, cfg.layout)
+    else:
+        if rotate180:
+            import cv2
+            gray = cv2.rotate(gray, cv2.ROTATE_180)
+            print("（以轉 180° 後的畫面建立樣本）")
+    saved = save_digit_templates(templates, gray, cfg.layout, value, lambda i: sample_tag(image, i))
+    for i, (ch, out) in enumerate(zip(value, saved)):
         print(f"第 {i + 1} 位 = {ch} → {out.relative_to(cfg.templates_dir.parent)}")
     print(f"目前樣本數：{templates.count()}")
     return 0
@@ -122,8 +119,35 @@ def cmd_add(cfg: Config, day: str, value: str, at: str, note: str) -> int:
     decimals = value.split(".", 1)[1] if "." in value else ""
     rec = Record(t.isoformat(timespec="seconds"), int(number), "ok", note or "手動輸入",
                  source="manual", value=number, decimals=decimals)
+    from .sanity import guard, load_sanity
+    from .storage import prior_ok_before
+    reason = guard(rec, prior_ok_before(cfg.data_dir, rec.time), load_sanity())
     rec_id = append_record(cfg.data_dir, rec)
+    if reason:
+        from .sanity import alert_suspect
+        alert_suspect(cfg.data_dir, t, rec.display, reason)
+        print(f"⚠️ 已加入第 {rec_id} 筆，但標成可疑：{reason}")
+        return 1
     print(f"已加入第 {rec_id} 筆：{rec.time} {value} m³（手動輸入）")
+    return 0
+
+
+def cmd_scan(cfg: Config, apply: bool) -> int:
+    from .sanity import find_anomalies, load_sanity
+    from .storage import all_records, set_status
+    found = find_anomalies(all_records(cfg.data_dir), load_sanity())
+    if not found:
+        print("沒有發現倒退或增加過快的成功讀數。")
+        return 0
+    for rec, reason in found:
+        print(f"{rec.time}  {rec.display or rec.number} m³  {reason}  id={rec.id}")
+    if not apply:
+        print(f"共 {len(found)} 筆。加 --apply 會標成可疑，不會刪掉。")
+        return 0
+    for rec, reason in found:
+        if rec.id is not None:
+            set_status(cfg.data_dir, rec.id, "suspect", reason)
+    print(f"已把 {len(found)} 筆標成可疑。")
     return 0
 
 
@@ -221,6 +245,8 @@ def main() -> int:
                     help="只做到地址檢查就停，不真的送出（確認設定用）")
 
     sub.add_parser("run", help="啟動排程 + 儀表板 + Discord + 欣泰（NAS 跑這個）")
+    sc = sub.add_parser("scan-anomalies", help="找出成功讀數裡倒退或增加過快的，預設只列出")
+    sc.add_argument("--apply", action="store_true", help="把找到的讀數標成可疑")
 
     args = ap.parse_args()
 
@@ -240,6 +266,8 @@ def main() -> int:
         return cmd_htgas(load_config(need_camera=False))
     if args.cmd == "submit":
         return cmd_submit(load_config(need_camera=False), args.value, args.dry_run)
+    if args.cmd == "scan-anomalies":
+        return cmd_scan(load_config(need_camera=False), args.apply)
     cfg = load_config(need_camera=args.image is None)
     return cmd_read(cfg, args.image, args.debug, not args.no_save)
 

@@ -1,5 +1,12 @@
 # 變更紀錄
 
+## 0.14.0 — 2026-12-14
+
+- 存成成功之前多一道檢查：整數變少，或比上一筆成功讀數少超過 0.05，或增加快過 `[sanity] max_rate_per_hour`（再短也至少留 `min_allowance`），就改存成 `suspect`（可疑）。留下截圖，不自動學模板，不算用量、不拿去自報。Discord 同一天最多提醒一則。
+- 新欄位 `digits_detail`（每一位的數字與分數）、`orig_value` / `orig_reading` / `edited_at`（第一次手動修正前的度數）。沒有 `[sanity]` 時用預設，NAS 的設定檔不會被 deploy 覆蓋。
+- 儀表板每一列有「編輯」：改正整數與小數、改成成功或誤讀、或刪除。修正過的會顯示「已手動修正」。可選用留下的截圖學習整數模板。另有「掃描倒退／暴增」與「只顯示可疑」。
+- 命令 `python -m gas_meter scan-anomalies` 列出過去的成功讀數裡倒退或增加過快的；加 `--apply` 才標成可疑。
+
 ## 0.13.0 — 2026-12-14
 
 - 排程改成每小時一筆（`[schedule] interval_min`，預設 60，從午夜對齊）。`interval_min = 0` 才用 `daily_times` 的每天固定時刻。
