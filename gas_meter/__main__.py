@@ -82,9 +82,7 @@ def cmd_read(cfg: Config, image_arg: Path | None, debug: bool, save: bool) -> in
         print(f"⚠️  讀到 {out.display}，但{out.problem}，標成待確認")
         return 1
 
-    last = out.last.number if out.last else None
-    diff = "" if last is None or out.number is None else f"（比上次 +{out.number - last:.2f}）"
-    print(f"✅ 度數：{out.display} m³ {diff}" + (f"（{out.note}）" if out.note else ""))
+    print(format_success_line(out))
     return 0
 
 
@@ -129,7 +127,7 @@ def cmd_test_align(cfg: Config, image: Path | None) -> int:
     """對一張圖做對齊並列出結果。不寫入讀數資料庫。"""
     import cv2
     from .align import draw_debug
-    from .reading import take_reading
+    from .reading import format_success_line, take_reading
 
     if image is None:
         image = cfg.data_dir / "latest.jpg"

@@ -44,16 +44,37 @@ class Outcome:
 
     @property
     def display(self) -> str:
-        """1533.46 / 1533.4 / 1533"""
+        """1533.46 / 1533.4 / 1533 / 1533.??"""
         if self.value is None:
             return ""
         return f"{self.value}.{self.decimals}" if self.decimals else str(self.value)
 
+    def decimals_unknown(self) -> bool:
+        """小數沒讀全（?? 或 4?）。這種讀數只拿整數來比、來自報。"""
+        return "?" in (self.decimals or "")
+
     @property
     def number(self) -> float | None:
+        """含小數的度數。小數不明時只回整數，不對 '??' 做 int()。"""
         if self.value is None:
             return None
-        return self.value + (int(self.decimals) / 10 ** len(self.decimals) if self.decimals else 0.0)
+        if not self.decimals or self.decimals_unknown():
+            return float(self.value)
+        return self.value + int(self.decimals) / 10 ** len(self.decimals)
+
+
+def format_success_line(out: Outcome) -> str:
+    """命令列成功時印的那一行。小數不明只比整數，不對 '??' 做 int()。"""
+    last = out.last.number if out.last else None
+    note = f"（{out.note}）" if out.note else ""
+    if out.decimals_unknown():
+        base = None if last is None else int(last)
+        diff = "" if base is None or out.value is None else f"（比上次 +{out.value - base}）"
+        label = f"{out.display}（小數不明）"
+    else:
+        diff = "" if last is None or out.number is None else f"（比上次 +{out.number - last:.2f}）"
+        label = out.display
+    return f"✅ 度數：{label} m³ {diff}{note}"
 
 
 _capture_lock = threading.Lock()  # 儀表板按鈕和每日排程不要同時開兩條串流
