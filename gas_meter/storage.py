@@ -12,7 +12,7 @@ CREATE TABLE IF NOT EXISTS readings (
     id      INTEGER PRIMARY KEY AUTOINCREMENT,
     time    TEXT    NOT NULL,             -- 本地時間 ISO 格式，例如 2026-12-11T12:00:05
     reading INTEGER,                      -- 整數度數（m³），失敗時為 NULL
-    status  TEXT    NOT NULL,             -- ok / pending（待確認）/ suspect（可疑）/ unknown_digit / rejected / capture_failed
+    status  TEXT    NOT NULL,             -- ok / pending / suspect / misaligned / unknown_digit / rejected / capture_failed
     source  TEXT    NOT NULL DEFAULT '',  -- schedule（每日排程）/ line（LINE 查詢）/ cli（手動執行）
     note    TEXT    NOT NULL DEFAULT '',
     image   TEXT    NOT NULL DEFAULT ''   -- 失敗時保留的截圖路徑
@@ -91,6 +91,9 @@ EXTRA_COLUMNS = {
     "orig_value": "REAL",                     # 第一次手動修正前的度數
     "orig_reading": "INTEGER",                # 第一次手動修正前的整數
     "edited_at": "TEXT",                      # 最後一次手動修正的時間
+    "align_dx": "INTEGER",                    # 對齊位移（像素）；沒有參考圖時是 NULL
+    "align_dy": "INTEGER",
+    "align_score": "REAL",                    # 參考圖比對分數
 }
 
 _lock = threading.Lock()  # Bot、排程、儀表板在不同執行緒同時讀寫
@@ -113,6 +116,9 @@ class Record:
     orig_value: float | None = None
     orig_reading: int | None = None
     edited_at: str = ""
+    align_dx: int | None = None
+    align_dy: int | None = None
+    align_score: float | None = None
 
     @property
     def number(self) -> float | None:
@@ -204,11 +210,12 @@ def append_record(data_dir: Path, rec: Record) -> int:
         con = connect(data_dir)
         with con:
             cur = con.execute("INSERT INTO readings (time, reading, status, source, note, image, value, decimals, cells, "
-                              "digits_detail, orig_value, orig_reading, edited_at) "
-                              "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                              "digits_detail, orig_value, orig_reading, edited_at, align_dx, align_dy, align_score) "
+                              "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                               (rec.time, rec.reading, rec.status, rec.source, rec.note, rec.image,
                                rec.value, rec.decimals, rec.cells, rec.digits_detail or None,
-                               rec.orig_value, rec.orig_reading, rec.edited_at or None))
+                               rec.orig_value, rec.orig_reading, rec.edited_at or None,
+                               rec.align_dx, rec.align_dy, rec.align_score))
         con.close()
     rec.id = cur.lastrowid
     return rec.id  # type: ignore[return-value]
@@ -223,7 +230,10 @@ def _to_record(row: sqlite3.Row | None) -> Record | None:
                   (row["digits_detail"] or "") if "digits_detail" in keys else "",
                   row["orig_value"] if "orig_value" in keys else None,
                   row["orig_reading"] if "orig_reading" in keys else None,
-                  (row["edited_at"] or "") if "edited_at" in keys else "")
+                  (row["edited_at"] or "") if "edited_at" in keys else "",
+                  row["align_dx"] if "align_dx" in keys else None,
+                  row["align_dy"] if "align_dy" in keys else None,
+                  row["align_score"] if "align_score" in keys else None)
 
 
 def get_record(data_dir: Path, rec_id: int) -> Record | None:

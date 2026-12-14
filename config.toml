@@ -26,6 +26,15 @@ min_margin = 0.04
 
 max_increase = 50     # 和上一次讀數相比最多允許增加幾度，超過一定是誤讀（不會自動確認）
 
+[align]
+# 每次讀整數之前，用 templates/align_ref.png 在附近找度數窗，把整數和小數格子一起平移。
+# 沒有參考圖就跳過，行為和以前一樣。沒有這個區段時程式用同樣的預設（deploy 不會覆蓋 NAS 的設定）。
+# 參考圖用 `python -m gas_meter set-align-ref` 產生，要在格子還對得上數字的時候存。
+enabled = true
+max_shift_px = 40     # 左右上下最多找幾像素；峰值貼著這個邊界就不採用
+min_score = 0.5       # 比對分數低於這個就不平移
+margin = 40           # 參考圖比整數加小數的外框再往外幾像素
+
 [decimal]
 # 小數點後的紅色數字。位置一樣用 1280x720 的座標，實際會從原始解析度（stream1 = 1080p）的畫面切出來
 enabled = true

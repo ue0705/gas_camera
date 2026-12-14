@@ -27,6 +27,10 @@
   uv run python -m gas_meter submit 1533 --dry-run   # 試跑：確認驗證碼和地址 OK
   uv run python -m gas_meter submit 1533             # 真的送出（NAS 上雙月 20 日會自動呼叫）
 
+存對齊參考（攝影機小幅移動時，讀數前會把格子跟著移；templates/ 部署時不會被覆蓋）：
+  uv run python -m gas_meter set-align-ref                  # 現在截一張
+  uv run python -m gas_meter set-align-ref --image a.jpg    # 用舊的成功截圖（必須是當時格子還對得上的那張）
+
 啟動所有背景服務（每小時排程 + 儀表板 + Discord + 欣泰）：NAS 的 Docker 跑這個
   uv run python -m gas_meter run
 """
@@ -35,6 +39,7 @@ import argparse
 import sys
 from pathlib import Path
 
+from .capture import grab_frame, with_stream
 from .config import Config, load_config
 from .digits import (Templates, debug_sheet, load_gray, meter_gray, oriented, read_digits,
                      sample_tag, save_digit_templates)
@@ -57,6 +62,11 @@ def cmd_read(cfg: Config, image_arg: Path | None, debug: bool, save: bool) -> in
     if out.decimal_reading is not None:
         print(f"小數比對：{out.decimal_reading.detail()}")
 
+    if out.status == "misaligned":
+        print(f"⚠️  {out.problem}")
+        if out.image:
+            print(f"   截圖：{out.image}")
+        return 1
     if out.status == "unknown_digit":
         missing = sorted(set(range(10)) - set(Templates(cfg.templates_dir).known_digits))
         print(f"❓ {out.problem}")
@@ -94,6 +104,22 @@ def cmd_label(cfg: Config, value: str, image: Path, rotate180: bool | None) -> i
     for i, (ch, out) in enumerate(zip(value, saved)):
         print(f"第 {i + 1} 位 = {ch} → {out.relative_to(cfg.templates_dir.parent)}")
     print(f"目前樣本數：{templates.count()}")
+    return 0
+
+
+def cmd_set_align_ref(cfg: Config, image: Path | None) -> int:
+    """用目前的格子座標，把度數窗（含外擴）存成對齊參考。"""
+    from .align import load_align, save_reference
+
+    if image is None:
+        streams = [s for s in (cfg.stream, cfg.fallback_stream) if s]
+        image = grab_frame([with_stream(cfg.rtsp_url, s) for s in streams], cfg.data_dir / "latest.jpg",
+                           cfg.timeout_sec, cfg.retries, cfg.frames)
+    gray = load_gray(image)
+    png, (x0, y0, x1, y1) = save_reference(gray, cfg.templates_dir, cfg.layout, cfg.decimal, load_align())
+    print(f"已存對齊參考：{png.resolve()}")
+    print(f"範圍（1280×720）：x {x0}–{x1}，y {y0}–{y1}")
+    print("請打開這張圖，確認整數和小數的數字都在裡面。")
     return 0
 
 
@@ -262,6 +288,8 @@ def main() -> int:
                     help="只做到地址檢查就停，不真的送出（確認設定用）")
 
     sub.add_parser("run", help="啟動排程 + 儀表板 + Discord + 欣泰（NAS 跑這個）")
+    ar = sub.add_parser("set-align-ref", help="用目前的格子座標存對齊參考圖（templates/align_ref.png）")
+    ar.add_argument("--image", type=Path, dest="align_image", help="用這張圖，不連攝影機")
     sc = sub.add_parser("scan-anomalies", help="找出成功讀數裡倒退或增加過快的，預設只列出")
     sc.add_argument("--apply", action="store_true", help="把找到的讀數標成可疑")
     fx = sub.add_parser("fix-unknown-decimals", help="小數讀成 ?? 卻被存成整數.0 的，預設只列出")
@@ -289,6 +317,9 @@ def main() -> int:
         return cmd_scan(load_config(need_camera=False), args.apply)
     if args.cmd == "fix-unknown-decimals":
         return cmd_fix_unknown_decimals(load_config(need_camera=False), args.apply)
+    if args.cmd == "set-align-ref":
+        cfg = load_config(need_camera=args.align_image is None)
+        return cmd_set_align_ref(cfg, args.align_image)
     cfg = load_config(need_camera=args.image is None)
     return cmd_read(cfg, args.image, args.debug, not args.no_save)
 

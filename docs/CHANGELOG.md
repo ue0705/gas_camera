@@ -1,5 +1,14 @@
 # 變更紀錄
 
+## 0.16.0 — 2026-12-14
+
+- 每次讀整數之前先對齊度數窗。參考圖是 `templates/align_ref.png`（外加 `templates/align_ref.json` 的外框），用目前的格子座標切出來，整數加小數再往外 40px。`deploy.sh` 不會覆蓋 NAS 的 `templates/`。
+- 新命令 `python -m gas_meter set-align-ref`（可加 `--image` 用現有的 1280×720 截圖）。會印出存檔路徑，打開確認整數和小數都在圖裡。
+- 對齊用灰階 `matchTemplate`（TM_CCOEFF_NORMED），搜尋範圍是參考位置 ±`[align] max_shift_px`（預設 40），比對前做 CLAHE。算出的位移套到整數和小數格子，後面的辨識不變。
+- 沒有參考圖就完全不對齊。分數低於 `min_score`（預設 0.5）或峰值貼著搜尋邊界時不平移，仍用原本的格子；整數也讀不出來才標成 `misaligned`，截圖留在 `data/misaligned/`，Discord 當天只提醒一次。
+- 每筆讀數記錄 `align_dx`、`align_dy`、`align_score`（舊資料庫自動補欄位，沒有對齊時是空的）。儀表板讀數紀錄會顯示，執行紀錄也會寫。
+- 沒有 `[align]` 區段時用同樣的預設，NAS 上的 `config.toml` 不用先合併也能跑。
+
 ## 0.15.0 — 2026-12-14
 
 - 走勢圖加上帳單抄表：欣泰帳單的指針度數，和手動 `add` 補進的抄表度數，用橘色虛線空心方點畫在同一張圖。圖例是「攝影機讀數」和「帳單抄表」。游標顯示收據年月、指針度數、計費度數、金額。
