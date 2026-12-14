@@ -111,6 +111,10 @@
     color: var(--text-secondary); white-space: nowrap; }
   .toolbar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 8px 0 4px; }
   .toolbar label { display: flex; gap: 6px; align-items: center; font-size: 14px; }
+  .seg { display: flex; gap: 4px; margin: 8px 0 4px; }
+  .seg button { flex: 1 1 0; min-width: 0; font: inherit; font-size: 14px; padding: 8px 4px; border-radius: 8px;
+    border: 1px solid var(--border); background: var(--surface-1); color: var(--text-primary); cursor: pointer; }
+  .seg button[aria-pressed="true"] { background: var(--button); color: var(--button-text); border-color: transparent; }
   @media (max-width: 700px) {
     .table-scroll td:last-child { position: sticky; right: 0; background: var(--surface-1); }
     tr.suspect td:last-child { background: color-mix(in srgb, var(--serious) 18%, var(--surface-1)); }
@@ -265,7 +269,13 @@
 
   <section class="card" style="margin-bottom:16px">
     <h2>度數走勢（m³）</h2>
-    <p class="caveat">最近 14 天畫每一次成功讀數（約每小時一點），更早的日子每天一點（當天最後一筆）。</p>
+    <div class="seg" id="trendRange" role="group" aria-label="走勢範圍">
+      <button type="button" data-range="14d" aria-pressed="true">兩週</button>
+      <button type="button" data-range="30d">一個月</button>
+      <button type="button" data-range="182d">半年</button>
+      <button type="button" data-range="365d">一年</button>
+    </div>
+    <p class="caveat" id="trendCaption">最近兩週的每一次成功讀數（約每小時一點）。</p>
     <div class="chart" id="readingChart"></div>
   </section>
 
@@ -553,8 +563,38 @@ function render() {
   renderBilling();
   renderHtgas();
   drawUsage();
+  if (DATA.trend_caption) $("trendCaption").textContent = DATA.trend_caption;
+  renderTrendButtons();
   drawReading();
 }
+
+const TREND_KEY = "gas-trend-range";
+function trendRange() {
+  const saved = localStorage.getItem(TREND_KEY);
+  return ["14d", "30d", "182d", "365d"].includes(saved) ? saved : "14d";
+}
+function renderTrendButtons() {
+  const current = (DATA && DATA.trend_range) || trendRange();
+  document.querySelectorAll("#trendRange button").forEach((b) => {
+    b.setAttribute("aria-pressed", String(b.dataset.range === current));
+  });
+}
+async function loadTrend(range) {
+  localStorage.setItem(TREND_KEY, range);
+  const j = await (await fetch(`/api/trend?range=${encodeURIComponent(range)}`, { cache: "no-store" })).json();
+  if (!j.trend) return;
+  DATA.trend = j.trend;
+  DATA.trend_range = j.range;
+  DATA.trend_caption = j.caption;
+  $("trendCaption").textContent = j.caption;
+  renderTrendButtons();
+  drawReading();
+}
+$("trendRange").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-range]");
+  if (!b || !DATA) return;
+  loadTrend(b.dataset.range);
+});
 
 function renderHtgas() {
   const h = DATA.htgas;
@@ -805,6 +845,15 @@ $("decForm").addEventListener("submit", async (e) => {
 
 async function load() {
   DATA = await (await fetch("/api/data", { cache: "no-store" })).json();
+  const range = trendRange();
+  if (range !== "14d") {
+    const j = await (await fetch(`/api/trend?range=${encodeURIComponent(range)}`, { cache: "no-store" })).json();
+    if (j.trend) {
+      DATA.trend = j.trend;
+      DATA.trend_range = j.range;
+      DATA.trend_caption = j.caption;
+    }
+  }
   render();
   const snap = $("snap");  // 還沒有截圖時，img 的 onerror 會把這一格換成文字，這裡就不能再設 src
   if (snap) snap.src = "/latest.jpg?t=" + Date.now();

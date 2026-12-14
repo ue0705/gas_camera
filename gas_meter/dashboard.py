@@ -65,26 +65,70 @@ def usage_series(points: list[DailyPoint]) -> list[dict]:
     return out
 
 
-RECENT_TREND_DAYS = 14
 RECORD_LIMIT = 400  # 每小時一筆時，大約兩週又多一點
 
+# 走勢圖範圍：天數含今天。一個月讀數超過這個數就改成每 3 小時一點。
+TREND_RANGES = {"14d": 14, "30d": 30, "182d": 182, "365d": 365}
+TREND_HOURLY_CAP = 800
 
-def trend_series(records: list[Record], points: list[DailyPoint], today: date | None = None) -> list[dict]:
-    """走勢圖：最近 14 天的每一次成功讀數，更早的日子每天一點（當天最後一筆）。"""
+
+def _trend_point(r: Record) -> dict:
+    t = datetime.fromisoformat(r.time)
+    return {"day": t.date().isoformat(), "time": r.time, "reading": r.number, "display": r.display,
+            "source": r.source}
+
+
+def trend_for_range(records: list[Record], range_key: str = "14d", today: date | None = None) -> tuple[list[dict], str]:
+    """走勢圖的點和說明。只含成功讀數；value 空白時用整數。
+
+    兩週：每一筆。一個月：每一筆，超過約 800 筆就每 3 小時留最後一筆。
+    半年、一年：每天最後一筆。
+    """
+    days = TREND_RANGES.get(range_key, 14)
     today = today or date.today()
-    cutoff = today - timedelta(days=RECENT_TREND_DAYS - 1)
-    out = [{"day": p.day.isoformat(), "time": p.time, "reading": p.reading, "display": p.display,
-            "source": p.source} for p in points if p.day < cutoff]
+    start = today - timedelta(days=days - 1)
+    ok = []
     for r in records:
         if r.status != "ok" or r.number is None:
             continue
         t = datetime.fromisoformat(r.time)
-        if t.date() < cutoff:
-            continue
-        out.append({"day": t.date().isoformat(), "time": r.time, "reading": r.number,
-                    "display": r.display, "source": r.source})
-    out.sort(key=lambda d: (d["time"], d["reading"]))
-    return out
+        if start <= t.date() <= today:
+            ok.append(r)
+    ok.sort(key=lambda r: (r.time, r.id or 0))
+    if days >= 182:
+        mode = "daily"
+    elif days > 14 and len(ok) > TREND_HOURLY_CAP:
+        mode = "3h"
+    else:
+        mode = "all"
+    if mode == "daily":
+        by_day: dict[date, Record] = {}
+        for r in ok:
+            by_day[datetime.fromisoformat(r.time).date()] = r
+        chosen = [by_day[d] for d in sorted(by_day)]
+    elif mode == "3h":
+        buckets: dict[tuple, Record] = {}
+        for r in ok:
+            t = datetime.fromisoformat(r.time)
+            buckets[(t.date(), t.hour // 3)] = r
+        chosen = [buckets[k] for k in sorted(buckets)]
+    else:
+        chosen = ok
+    captions = {
+        ("14d", "all"): "最近兩週的每一次成功讀數（約每小時一點）。",
+        ("30d", "all"): "最近一個月的每一次成功讀數。",
+        ("30d", "3h"): "最近一個月。讀數較多，每 3 小時留最後一筆。",
+        ("182d", "daily"): "最近半年，每天一點（當天最後一筆成功讀數）。",
+        ("365d", "daily"): "最近一年，每天一點（當天最後一筆成功讀數）。",
+    }
+    return [_trend_point(r) for r in chosen], captions.get((range_key, mode), "成功讀數的走勢。")
+
+
+def trend_series(records: list[Record], points: list[DailyPoint], today: date | None = None) -> list[dict]:
+    """走勢圖預設範圍（兩週、每一筆成功讀數）。points 保留給舊呼叫，範圍改由 trend_for_range 決定。"""
+    del points
+    series, _caption = trend_for_range(records, "14d", today)
+    return series
 
 
 def _value_on_or_before(points: list[DailyPoint], day: date) -> DailyPoint | None:
@@ -176,6 +220,7 @@ def build_payload(cfg: Config) -> dict:
         for u in usage:
             u["cost"] = round(u["total"] * price)
     latest_ok = next((r for r in reversed(records) if r.status == "ok" and r.number is not None), None)
+    trend, trend_caption = trend_for_range(records, "14d")
     return {
         "generated": datetime.now().isoformat(timespec="seconds"),
         "version": __version__,
@@ -186,7 +231,9 @@ def build_payload(cfg: Config) -> dict:
         "decimal": decimal_payload(cfg),
         "check": caps.describe(),
         "usage": usage,
-        "trend": trend_series(records, points),
+        "trend": trend,
+        "trend_range": "14d",
+        "trend_caption": trend_caption,
         "billing": billing_payload(points, latest_ok.number if latest_ok else None,
                                    latest_ok.time if latest_ok else None, date.today()),
         "htgas": htgas_payload(cfg),
@@ -360,6 +407,15 @@ def create_dashboard(cfg: Config, services: Services | None = None) -> Flask:
     @app.get("/api/data")
     def data():
         return jsonify(build_payload(cfg))
+
+    @app.get("/api/trend")
+    def trend_api():
+        """走勢圖的一個範圍。range=14d|30d|182d|365d。不含可疑、誤讀；小數不明時用整數。"""
+        key = request.args.get("range", "14d")
+        if key not in TREND_RANGES:
+            return jsonify({"error": "range 要是 14d、30d、182d 或 365d"}), 400
+        series, caption = trend_for_range(all_records(cfg.data_dir), key)
+        return jsonify({"range": key, "caption": caption, "trend": series})
 
     @app.post("/api/read-now")
     def read_now():
