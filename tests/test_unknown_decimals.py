@@ -142,5 +142,43 @@ class CleanupTests(unittest.TestCase):
             self.assertEqual([p.reading for p in points], [1533.0])
 
 
+class CmdReadTests(unittest.TestCase):
+    """真正跑 cmd_read。截圖和辨識用假的 Outcome 代替，缺了 import 會在這裡爆。"""
+
+    def _run(self, decimals: str, last: Record | None):
+        from contextlib import redirect_stdout
+        from datetime import datetime
+        from io import StringIO
+        from unittest.mock import patch
+
+        from gas_meter.config import load_config
+        from gas_meter.digits import DigitMatch, Reading
+        from gas_meter.__main__ import cmd_read
+
+        reading = Reading([DigitMatch(5, 0.99, 0.02), DigitMatch(9, 0.98, 0.03),
+                           DigitMatch(4, 0.97, 0.04)], False)
+        out = Outcome("ok", datetime(2026, 12, 14, 23, 0), 1535, reading=reading,
+                      image=Path("/tmp/meter.jpg"), decimals=decimals, last=last)
+        buf = StringIO()
+        with patch("gas_meter.__main__.take_reading", return_value=out) as take, redirect_stdout(buf):
+            code = cmd_read(load_config(need_camera=False), None, False, True)
+        take.assert_called_once()
+        self.assertEqual(code, 0)
+        return buf.getvalue()
+
+    def test_known_decimals(self):
+        last = rec("2026-12-14T12:00:00", 1533, 1533.00, decimals="")
+        text = self._run("94", last)
+        self.assertIn("1535.94", text)
+        self.assertIn("比上次 +2.94", text)
+        self.assertNotIn("小數不明", text)
+
+    def test_unknown_decimals(self):
+        last = rec("2026-12-14T12:00:00", 1533, 1533.46, decimals="46")
+        text = self._run("??", last)
+        self.assertIn("1535.??（小數不明）", text)
+        self.assertIn("比上次 +2", text)
+
+
 if __name__ == "__main__":
     unittest.main()

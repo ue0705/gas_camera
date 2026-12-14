@@ -45,7 +45,7 @@ from .capture import grab_frame, with_stream
 from .config import Config, load_config
 from .digits import (Templates, debug_sheet, load_gray, meter_gray, oriented, read_digits,
                      sample_tag, save_digit_templates)
-from .reading import take_reading
+from .reading import format_success_line, take_reading
 
 
 def cmd_read(cfg: Config, image_arg: Path | None, debug: bool, save: bool) -> int:
@@ -127,7 +127,6 @@ def cmd_test_align(cfg: Config, image: Path | None) -> int:
     """對一張圖做對齊並列出結果。不寫入讀數資料庫。"""
     import cv2
     from .align import draw_debug
-    from .reading import format_success_line, take_reading
 
     if image is None:
         image = cfg.data_dir / "latest.jpg"
