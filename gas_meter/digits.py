@@ -156,3 +156,20 @@ def debug_sheet(gray: np.ndarray, layout: DigitLayout, out_path: Path, scale: in
 
 def sample_tag(source: Path, position: int) -> str:
     return f"{datetime.now():%Y%m%d_%H%M%S}_{source.stem}_p{position + 1}"
+
+
+def save_digit_templates(templates: Templates, gray: np.ndarray, layout: DigitLayout,
+                         digits: str, tag_for) -> list[Path]:
+    """把每一位格子存成 digits 對應的樣本。tag_for(i) 產生檔名（不含資料夾）。"""
+    cells = cut_cells(gray, layout)
+    return [templates.add(int(ch), cells[i], tag_for(i)) for i, ch in enumerate(digits)]
+
+
+def meter_gray(path: Path, templates: Templates, layout: DigitLayout) -> np.ndarray:
+    """讀整數用的灰階圖：不是 1280x720 就縮小，畫面上下顛倒就轉正。"""
+    gray = load_gray(path)
+    if gray.shape[1] != 1280 or gray.shape[0] != 720:
+        gray = cv2.resize(gray, (1280, 720), interpolation=cv2.INTER_AREA)
+    if templates.known_digits and read_digits(gray, layout, templates).rotated:
+        gray = cv2.rotate(gray, cv2.ROTATE_180)
+    return gray

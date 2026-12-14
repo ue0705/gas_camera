@@ -104,8 +104,27 @@
   .chip { font-size: 12px; min-width: 34px; text-align: center; padding: 3px 6px; border-radius: 6px; border: 1px solid var(--border);
     font-variant-numeric: tabular-nums; }
   .chip.has { background: var(--button); color: var(--button-text); border-color: transparent; }
-  .s-rejected i { background: var(--serious); }
+  .s-rejected i, .s-suspect i { background: var(--serious); }
   .s-capture_failed i { background: var(--critical); }
+  tr.suspect td { background: color-mix(in srgb, var(--serious) 14%, transparent); }
+  .badge { font-size: 11px; border: 1px solid var(--border); border-radius: 999px; padding: 1px 6px;
+    color: var(--text-secondary); white-space: nowrap; }
+  .toolbar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 8px 0 4px; }
+  .toolbar label { display: flex; gap: 6px; align-items: center; font-size: 14px; }
+  @media (max-width: 700px) {
+    .table-scroll td:last-child { position: sticky; right: 0; background: var(--surface-1); }
+    tr.suspect td:last-child { background: color-mix(in srgb, var(--serious) 18%, var(--surface-1)); }
+    tr.pending td:last-child { background: color-mix(in srgb, var(--warning) 14%, var(--surface-1)); }
+  }
+  dialog.edit { border: 1px solid var(--border); background: var(--surface-1); color: var(--text-primary);
+    border-radius: 12px; padding: 16px; width: min(420px, calc(100vw - 24px)); }
+  dialog.edit::backdrop { background: rgba(0, 0, 0, .45); }
+  dialog.edit h3 { margin: 0 0 12px; font-size: 16px; }
+  dialog.edit label { display: block; font-size: 13px; color: var(--text-secondary); margin: 8px 0 4px; }
+  dialog.edit input, dialog.edit select { font: inherit; font-size: 16px; color: var(--text-primary);
+    background: var(--page); border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; width: 100%; }
+  dialog.edit .check { display: flex; gap: 8px; align-items: center; margin-top: 12px; font-size: 14px; color: var(--text-primary); }
+  dialog.edit .check input { width: auto; }
   a { color: inherit; }
   .toast { margin-left: 8px; font-size: 13px; color: var(--text-secondary); }
   .sched { display: grid; grid-template-columns: 1fr auto; gap: 16px; align-items: start; margin-bottom: 16px; }
@@ -293,7 +312,11 @@
 
   <section class="card">
     <h2>讀數紀錄</h2>
-    <p class="caveat">最近 400 筆，包含失敗的嘗試。「待確認」是讀到了但增加量不合理（或比上次少）：之後的讀數接得上就會自動確認，也可以自己按「正確」或「誤讀」。</p>
+    <p class="caveat">最近 400 筆。「可疑」是比上一筆成功讀數倒退，或增加比每小時上限還快：不算進用量，也不會拿去自報。按「編輯」可改正度數、改狀態或刪掉。</p>
+    <div class="toolbar">
+      <button class="btn" type="button" id="scanBtn">掃描倒退／暴增</button>
+      <label class="check"><input type="checkbox" id="onlySuspect"> 只顯示可疑</label>
+    </div>
     <div class="table-scroll">
       <table>
         <thead><tr><th>時間</th><th>度數</th><th>狀態</th><th>來源</th><th>備註</th><th>截圖</th><th></th></tr></thead>
@@ -302,12 +325,34 @@
     </div>
   </section>
 </div>
+<dialog class="edit" id="editDlg">
+  <form id="editForm">
+    <h3 id="editTitle">修正讀數</h3>
+    <label for="editReading">整數度數</label>
+    <input id="editReading" inputmode="numeric" autocomplete="off" required>
+    <label for="editDecimals">小數（最多兩位，沒有就留空）</label>
+    <input id="editDecimals" inputmode="numeric" autocomplete="off" maxlength="2" placeholder="94">
+    <label for="editStatus">狀態</label>
+    <select id="editStatus">
+      <option value="ok">成功（拿來算用量）</option>
+      <option value="rejected">誤讀（不算）</option>
+    </select>
+    <label class="check"><input type="checkbox" id="editLearn"> 用這筆修正來學習模板（要有留下的截圖）</label>
+    <div class="form-actions" style="margin-top:14px">
+      <button class="btn primary" type="submit" id="editSave">儲存</button>
+      <button class="btn" type="button" id="editDelete">刪除這筆</button>
+      <button class="btn" type="button" id="editCancel">取消</button>
+      <span class="err" id="editErr" role="alert"></span>
+    </div>
+  </form>
+</dialog>
 </div>
 
 <script>
 const STATUS = {
   ok: ["✓", "成功"], unknown_digit: ["?", "數字不確定"],
   rejected: ["!", "判定誤讀"], capture_failed: ["✕", "截圖失敗"], pending: ["…", "待確認"],
+  suspect: ["!", "可疑"],
 };
 const SOURCE = { schedule: "排程", line: "舊 LINE 查詢", cli: "手動執行", manual: "手動輸入", dashboard: "儀表板", report: "舊定期回報", learn: "學習用讀數" };
 const $ = (id) => document.getElementById(id);
@@ -474,7 +519,9 @@ function render() {
   $("build").textContent = `v${DATA.version}・` + (DATA.build_time ? `build ${DATA.build_time}` : "本機執行");
   if (s.latest) {
     $("tLatest").innerHTML = `${esc(s.latest.display)}<small>m³</small>`;
-    $("tLatestSub").textContent = "讀取於 " + fmtTime(s.latest.time) + (s.pending ? `・有 ${s.pending} 筆待確認` : "");
+    $("tLatestSub").textContent = "讀取於 " + fmtTime(s.latest.time)
+      + (s.pending ? `・有 ${s.pending} 筆待確認` : "")
+      + (s.suspect ? `・有 ${s.suspect} 筆可疑` : "");
   }
   const usageTile = (id, u, emptyText) => {
     if (u) {
@@ -491,9 +538,11 @@ function render() {
     $("tLast").innerHTML = statusHtml(s.last_attempt.status);
     $("tLastSub").textContent = `${fmtTime(s.last_attempt.time)}・${SOURCE[s.last_attempt.source] || s.last_attempt.source || "—"}`;
   }
-  $("rows").innerHTML = DATA.records.map((r) => `<tr class="${r.status === "pending" ? "pending" : ""}">
+  const onlySuspect = $("onlySuspect") && $("onlySuspect").checked;
+  const shown = onlySuspect ? DATA.records.filter((r) => r.status === "suspect") : DATA.records;
+  $("rows").innerHTML = shown.map((r) => `<tr class="${r.status === "pending" ? "pending" : ""} ${r.status === "suspect" ? "suspect" : ""}">
       <td>${fmtTime(r.time)}</td>
-      <td class="num">${esc(r.display) || "–"}</td>
+      <td class="num">${esc(r.display) || "–"}${r.edited_at ? ` <span class="badge" title="原 ${esc(r.orig_display)}">已手動修正</span>` : ""}</td>
       <td>${statusHtml(r.status)}</td>
       <td>${esc(SOURCE[r.source] || r.source)}</td>
       <td class="muted">${esc(r.note)}</td>
@@ -590,26 +639,123 @@ function renderBilling() {
 }
 
 function rowActions(r) {
+  const edit = `<button class="mini" data-act="edit" data-id="${r.id}">編輯</button>`;
   if (r.status === "pending") {
-    return `<div class="row-actions"><button class="mini" data-id="${r.id}" data-to="ok">✓ 正確</button>`
-      + `<button class="mini" data-id="${r.id}" data-to="rejected">✕ 誤讀</button></div>`;
+    return `<div class="row-actions"><button class="mini" data-act="status" data-id="${r.id}" data-to="ok">✓ 正確</button>`
+      + `<button class="mini" data-act="status" data-id="${r.id}" data-to="rejected">✕ 誤讀</button>${edit}</div>`;
   }
-  if (r.status === "ok" && r.display) return `<button class="mini" data-id="${r.id}" data-to="rejected" title="這筆讀錯了">標成誤讀</button>`;
-  if (r.status === "rejected" && r.display) return `<button class="mini" data-id="${r.id}" data-to="ok" title="這筆其實是對的">其實正確</button>`;
-  return "";
+  if (r.status === "ok" && r.display) {
+    return `<div class="row-actions"><button class="mini" data-act="status" data-id="${r.id}" data-to="rejected" title="這筆讀錯了">標成誤讀</button>${edit}</div>`;
+  }
+  if ((r.status === "rejected" || r.status === "suspect") && r.display) {
+    return `<div class="row-actions"><button class="mini" data-act="status" data-id="${r.id}" data-to="ok" title="這筆其實是對的">其實正確</button>${edit}</div>`;
+  }
+  return `<div class="row-actions">${edit}</div>`;
+}
+
+let editing = null;
+function openEdit(row) {
+  editing = row;
+  $("editTitle").textContent = `修正 ${fmtTime(row.time)} 的讀數`;
+  $("editReading").value = row.reading ?? "";
+  const dec = row.display && String(row.display).includes(".") ? String(row.display).split(".")[1] : "";
+  $("editDecimals").value = dec;
+  $("editStatus").value = row.status === "rejected" ? "rejected" : "ok";
+  $("editLearn").checked = false;
+  $("editLearn").disabled = !row.has_image;
+  $("editErr").textContent = "";
+  $("editDlg").showModal();
 }
 
 $("rows").addEventListener("click", async (e) => {
-  const b = e.target.closest("button[data-id]");
+  const b = e.target.closest("button[data-act]");
   if (!b) return;
   const row = DATA.records.find((r) => String(r.id) === b.dataset.id);
+  if (!row) return;
+  if (b.dataset.act === "edit") { openEdit(row); return; }
   const to = b.dataset.to;
   if (!confirm(`把 ${fmtTime(row.time)} 的讀數 ${row.display} 標成「${to === "ok" ? "正確" : "誤讀"}」？`)) return;
   b.disabled = true;
   const r = await fetch(`/api/records/${b.dataset.id}/status`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: to }) });
   const j = await r.json();
-  $("toast").textContent = r.ok ? "✓ 已更新" : (j.error || "更新失敗");
+  $("toast").textContent = !r.ok ? (j.error || "更新失敗")
+    : (j.status === "suspect" ? "這筆比上一筆倒退或增加太快，已改標成可疑" : "✓ 已更新");
   await load();
+});
+
+$("onlySuspect").addEventListener("change", () => DATA && render());
+$("editCancel").addEventListener("click", () => $("editDlg").close());
+$("editForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (!editing) return;
+  $("editErr").textContent = "";
+  $("editSave").disabled = true;
+  try {
+    const r = await fetch(`/api/records/${editing.id}`, {
+      method: "PATCH", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        confirm: true,
+        reading: $("editReading").value,
+        decimals: $("editDecimals").value.trim(),
+        status: $("editStatus").value,
+        learn: $("editLearn").checked,
+      }),
+    });
+    const j = await r.json();
+    if (!r.ok) { $("editErr").textContent = j.error || "儲存失敗"; return; }
+    $("editDlg").close();
+    $("toast").textContent = j.learn_note ? `✓ 已修正。${j.learn_note}` : `✓ 已修正為 ${j.display}`;
+    await load();
+  } catch (err) {
+    $("editErr").textContent = "儲存失敗：" + err;
+  } finally {
+    $("editSave").disabled = false;
+  }
+});
+$("editDelete").addEventListener("click", async () => {
+  if (!editing) return;
+  if (!confirm(`確定刪掉 ${fmtTime(editing.time)} 的讀數 ${editing.display || ""}？刪了不能還原。`)) return;
+  $("editDelete").disabled = true;
+  try {
+    const r = await fetch(`/api/records/${editing.id}`, {
+      method: "DELETE", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ confirm: true }),
+    });
+    const j = await r.json();
+    if (!r.ok) { $("editErr").textContent = j.error || "刪除失敗"; return; }
+    $("editDlg").close();
+    $("toast").textContent = "✓ 已刪除";
+    await load();
+  } catch (err) {
+    $("editErr").textContent = "刪除失敗：" + err;
+  } finally {
+    $("editDelete").disabled = false;
+  }
+});
+$("scanBtn").addEventListener("click", async () => {
+  const b = $("scanBtn");
+  b.disabled = true;
+  try {
+    const r = await fetch("/api/sanity/scan", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ confirm: true, apply: false }) });
+    const j = await r.json();
+    if (!r.ok) { $("toast").textContent = j.error || "掃描失敗"; return; }
+    if (!j.count) { $("toast").textContent = "沒有發現倒退或增加過快的成功讀數"; return; }
+    const lines = j.rows.slice(0, 8).map((x) => `${fmtTime(x.time)} ${x.display} m³　${x.reason}`).join("\n");
+    const more = j.count > 8 ? `\n…還有 ${j.count - 8} 筆` : "";
+    if (!confirm(`找到 ${j.count} 筆：\n${lines}${more}\n\n要標成可疑，之後再在下面編輯嗎？`)) return;
+    const r2 = await fetch("/api/sanity/scan", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ confirm: true, apply: true }) });
+    const j2 = await r2.json();
+    if (!r2.ok) { $("toast").textContent = j2.error || "沒有改成可疑"; return; }
+    $("toast").textContent = `✓ 已把 ${j2.count} 筆標成可疑`;
+    $("onlySuspect").checked = true;
+    await load();
+  } catch (err) {
+    $("toast").textContent = "掃描失敗：" + err;
+  } finally {
+    b.disabled = false;
+  }
 });
 
 function renderDecimal() {

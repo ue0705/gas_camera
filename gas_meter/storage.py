@@ -12,7 +12,7 @@ CREATE TABLE IF NOT EXISTS readings (
     id      INTEGER PRIMARY KEY AUTOINCREMENT,
     time    TEXT    NOT NULL,             -- 本地時間 ISO 格式，例如 2026-12-11T12:00:05
     reading INTEGER,                      -- 整數度數（m³），失敗時為 NULL
-    status  TEXT    NOT NULL,             -- ok / pending（待確認）/ unknown_digit / rejected / capture_failed
+    status  TEXT    NOT NULL,             -- ok / pending（待確認）/ suspect（可疑）/ unknown_digit / rejected / capture_failed
     source  TEXT    NOT NULL DEFAULT '',  -- schedule（每日排程）/ line（LINE 查詢）/ cli（手動執行）
     note    TEXT    NOT NULL DEFAULT '',
     image   TEXT    NOT NULL DEFAULT ''   -- 失敗時保留的截圖路徑
@@ -87,6 +87,10 @@ EXTRA_COLUMNS = {
     "value": "REAL",                       # 含小數的度數，例如 1533.46（小數讀不出來時就是整數）
     "decimals": "TEXT NOT NULL DEFAULT ''",  # 讀到的小數位數字，例如 '46'、'4'、''
     "cells": "TEXT NOT NULL DEFAULT ''",     # 小數格增強圖的檔名前綴（data/decimal_cells/），教數字用
+    "digits_detail": "TEXT",                  # 每一位的數字與分數，JSON；舊資料是 NULL
+    "orig_value": "REAL",                     # 第一次手動修正前的度數
+    "orig_reading": "INTEGER",                # 第一次手動修正前的整數
+    "edited_at": "TEXT",                      # 最後一次手動修正的時間
 }
 
 _lock = threading.Lock()  # Bot、排程、儀表板在不同執行緒同時讀寫
@@ -105,6 +109,10 @@ class Record:
     decimals: str = ""
     cells: str = ""
     id: int | None = None
+    digits_detail: str = ""
+    orig_value: float | None = None
+    orig_reading: int | None = None
+    edited_at: str = ""
 
     @property
     def number(self) -> float | None:
@@ -176,10 +184,12 @@ def append_record(data_dir: Path, rec: Record) -> int:
     with _lock:
         con = connect(data_dir)
         with con:
-            cur = con.execute("INSERT INTO readings (time, reading, status, source, note, image, value, decimals, cells) "
-                              "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            cur = con.execute("INSERT INTO readings (time, reading, status, source, note, image, value, decimals, cells, "
+                              "digits_detail, orig_value, orig_reading, edited_at) "
+                              "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                               (rec.time, rec.reading, rec.status, rec.source, rec.note, rec.image,
-                               rec.value, rec.decimals, rec.cells))
+                               rec.value, rec.decimals, rec.cells, rec.digits_detail or None,
+                               rec.orig_value, rec.orig_reading, rec.edited_at or None))
         con.close()
     rec.id = cur.lastrowid
     return rec.id  # type: ignore[return-value]
@@ -188,8 +198,13 @@ def append_record(data_dir: Path, rec: Record) -> int:
 def _to_record(row: sqlite3.Row | None) -> Record | None:
     if row is None:
         return None
+    keys = row.keys()
     return Record(row["time"], row["reading"], row["status"], row["note"], row["image"], row["source"],
-                  row["value"], row["decimals"] or "", row["cells"] or "", row["id"])
+                  row["value"], row["decimals"] or "", row["cells"] or "", row["id"],
+                  (row["digits_detail"] or "") if "digits_detail" in keys else "",
+                  row["orig_value"] if "orig_value" in keys else None,
+                  row["orig_reading"] if "orig_reading" in keys else None,
+                  (row["edited_at"] or "") if "edited_at" in keys else "")
 
 
 def get_record(data_dir: Path, rec_id: int) -> Record | None:
@@ -200,10 +215,24 @@ def get_record(data_dir: Path, rec_id: int) -> Record | None:
     return _to_record(row)
 
 
-def set_status(data_dir: Path, rec_id: int, status: str, note: str | None = None) -> None:
-    """改一筆紀錄的狀態（待確認 → 確認 / 誤讀）。note 會接在原本的備註後面。"""
+def set_status(data_dir: Path, rec_id: int, status: str, note: str | None = None) -> str:
+    """改一筆紀錄的狀態（待確認 → 確認 / 誤讀）。note 會接在原本的備註後面。
+
+    要改成 ok 時先做倒退／超速檢查；過不了就改存 suspect，並回傳實際寫入的狀態。
+    """
+    downgraded = None
     with _lock:
         con = connect(data_dir)
+        row = con.execute("SELECT * FROM readings WHERE id = ?", (rec_id,)).fetchone()
+        rec = _to_record(row)
+        if rec is not None and status == "ok":
+            from .sanity import alert_suspect, load_sanity, reason_for
+            prior = _prior_ok_row(con, rec.time, rec_id)
+            reason = reason_for(rec, prior, load_sanity())
+            if reason:
+                status = "suspect"
+                note = reason if not note else f"{note}；{reason}"
+                downgraded = (rec, reason)
         with con:
             if note:
                 con.execute("UPDATE readings SET status = ?, note = trim(note || '；' || ?, '；') WHERE id = ?",
@@ -211,6 +240,72 @@ def set_status(data_dir: Path, rec_id: int, status: str, note: str | None = None
             else:
                 con.execute("UPDATE readings SET status = ? WHERE id = ?", (status, rec_id))
         con.close()
+    if downgraded is not None:
+        rec, reason = downgraded
+        when = datetime.fromisoformat(rec.time)
+        alert_suspect(data_dir, when, rec.display or str(rec.number or ""), reason)
+    return status
+
+
+def _prior_ok_row(con: sqlite3.Connection, before_time: str, exclude_id: int | None) -> Record | None:
+    if exclude_id is None:
+        row = con.execute("SELECT * FROM readings WHERE status = 'ok' AND time < ? "
+                          "ORDER BY time DESC, id DESC LIMIT 1", (before_time,)).fetchone()
+    else:
+        row = con.execute("SELECT * FROM readings WHERE status = 'ok' AND time < ? AND id != ? "
+                          "ORDER BY time DESC, id DESC LIMIT 1", (before_time, exclude_id)).fetchone()
+    return _to_record(row)
+
+
+def prior_ok_before(data_dir: Path, before_time: str, exclude_id: int | None = None) -> Record | None:
+    """某個時間之前最後一筆成功讀數。"""
+    with _lock:
+        con = connect(data_dir)
+        rec = _prior_ok_row(con, before_time, exclude_id)
+        con.close()
+    return rec
+
+
+def edit_record(data_dir: Path, rec_id: int, *, reading: int, decimals: str, status: str) -> Record | None:
+    """手動修正度數與狀態。第一次修正把當時的度數記到 orig_value / orig_reading。"""
+    value = float(reading) + (int(decimals) / 10 ** len(decimals) if decimals else 0.0)
+    now = now_iso()
+    with _lock:
+        con = connect(data_dir)
+        row = con.execute("SELECT * FROM readings WHERE id = ?", (rec_id,)).fetchone()
+        rec = _to_record(row)
+        if rec is None:
+            con.close()
+            return None
+        first = not rec.edited_at
+        if first:
+            orig_value, orig_reading = rec.number, rec.reading
+            shown = rec.display or ("" if rec.number is None else str(rec.number))
+            extra = f"已手動修正（原 {shown}）" if shown else "已手動修正"
+            note = f"{rec.note}；{extra}" if rec.note else extra
+        else:
+            orig_value, orig_reading, note = rec.orig_value, rec.orig_reading, rec.note
+        with con:
+            con.execute("UPDATE readings SET reading=?, value=?, decimals=?, status=?, note=?, "
+                        "orig_value=?, orig_reading=?, edited_at=? WHERE id=?",
+                        (reading, value, decimals, status, note, orig_value, orig_reading, now, rec_id))
+        con.close()
+    return get_record(data_dir, rec_id)
+
+
+def delete_record(data_dir: Path, rec_id: int) -> Record | None:
+    """刪掉一筆讀數。回傳刪掉之前的內容；找不到就 None。"""
+    with _lock:
+        con = connect(data_dir)
+        row = con.execute("SELECT * FROM readings WHERE id = ?", (rec_id,)).fetchone()
+        rec = _to_record(row)
+        if rec is None:
+            con.close()
+            return None
+        with con:
+            con.execute("DELETE FROM readings WHERE id = ?", (rec_id,))
+        con.close()
+    return rec
 
 
 def set_decimals(data_dir: Path, rec_id: int, decimals: str) -> None:
@@ -270,13 +365,13 @@ def _iso_sec(t: datetime) -> str:
 
 
 def latest_slot_reading(data_dir: Path, start: datetime, end: datetime, source: str) -> Record | None:
-    """[start, end) 裡最新的一筆成功或待確認讀數。沒有就回 None。
+    """[start, end) 裡最新的一筆成功、待確認或可疑讀數。沒有就回 None。
 
-    排程用這個判斷「這個時段已經讀過」，不再用「今天已經有一筆」把後面的小時全部略過。
+    排程用這個判斷「這個時段已經讀過」。可疑讀數也算讀過（不再重試），但不是成功。
     """
     with _lock:
         con = connect(data_dir)
-        row = con.execute("SELECT * FROM readings WHERE status IN ('ok', 'pending') AND source = ? "
+        row = con.execute("SELECT * FROM readings WHERE status IN ('ok', 'pending', 'suspect') AND source = ? "
                           "AND time >= ? AND time < ? ORDER BY time DESC, id DESC LIMIT 1",
                           (source, _iso_sec(start), _iso_sec(end))).fetchone()
         con.close()
@@ -287,7 +382,7 @@ def schedule_reading_times(data_dir: Path, since: datetime, until: datetime, sou
     """[since, until) 裡成功或待確認讀數的時間，舊到新。算連續失敗幾個時段用。"""
     with _lock:
         con = connect(data_dir)
-        rows = con.execute("SELECT time FROM readings WHERE status IN ('ok', 'pending') AND source = ? "
+        rows = con.execute("SELECT time FROM readings WHERE status IN ('ok', 'pending', 'suspect') AND source = ? "
                            "AND time >= ? AND time < ? ORDER BY time",
                            (source, _iso_sec(since), _iso_sec(until))).fetchall()
         con.close()

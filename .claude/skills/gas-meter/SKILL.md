@@ -32,7 +32,7 @@ description: 瓦斯小幫手專案（Tapo 攝影機讀瓦斯表 + Discord 週報
 
 ## 改程式的流程
 
-1. 改 `gas_meter/`。所有讀數都走 `reading.take_reading()`；狀態只有 `ok / pending / rejected / unknown_digit / capture_failed`。
+1. 改 `gas_meter/`。所有讀數都走 `reading.take_reading()`；狀態有 `ok / pending / suspect / rejected / unknown_digit / capture_failed`。`suspect` 是倒退或增加過快，不算用量、不拿去自報。
 2. 驗證：
    - 語法：`uv run python -m py_compile gas_meter/*.py`
    - 辨識：`uv run python -m gas_meter --image <截圖> --no-save`

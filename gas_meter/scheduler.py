@@ -175,6 +175,9 @@ def execute_slot(*, attempts: int, retry_interval_sec: int, slot_end: datetime,
         if out is not None and out.status == "pending":
             log.warning("排程：⚠️ 讀到 %s m³，但%s，標成待確認", out.display, out.problem)
             return out
+        if out is not None and out.status == "suspect":
+            log.warning("排程：⚠️ 讀到 %s m³，但%s，標成可疑（不重試）", out.display, out.problem)
+            return out
         if attempt >= attempts or retry_would_overlap(now(), slot_end, retry_interval_sec, capture_sec):
             break
         wait_min = max(1, retry_interval_sec // 60)
@@ -280,7 +283,7 @@ class DailyScheduler(threading.Thread):
         out = execute_slot(attempts=attempts, retry_interval_sec=self.retry_interval_sec, slot_end=end,
                            take=take, sleep=self._sleep, now=datetime.now, capture_sec=self.capture_budget,
                            stop=lambda: self._stop_retries)
-        streak = 0 if (out is not None and (out.ok or out.status == "pending")) else self._streak(start, end)
+        streak = 0 if (out is not None and (out.ok or out.status in ("pending", "suspect"))) else self._streak(start, end)
         return ScheduledRun(out, start, end, skipped=False, failure_streak=streak)
 
     def _finish(self, run: ScheduledRun) -> None:

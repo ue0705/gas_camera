@@ -86,6 +86,7 @@ def failure_text(out: Outcome | None, records: list[Record], today: date) -> str
         "capture_failed": "截圖失敗（攝影機連不上或逾時）",
         "unknown_digit": f"有數字認不出來（畫面 {out.text}）" if out.text else "有數字認不出來",
         "rejected": "讀到的度數不合理",
+        "suspect": "讀到的度數倒退或增加過快，標成可疑（沒算進用量，也不會拿去自報）",
     }.get(out.status, out.status)
     detail = f"：{reason}" if reason and out.status != "capture_failed" else ""
     return f"這次排程沒讀成功，{what}{detail}"

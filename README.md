@@ -84,7 +84,8 @@
 | 儀表板按鈕 | 「立即讀取一次」、「立即截圖 + Discord 回報」、「立即上傳到欣泰」（dry-run 先檢查地址，確認後才真送）、「立即更新帳單歷史」、Discord 週報 / 月報（純 DB） |
 | 線上設定 | 儀表板改排程時間、瓦斯單價、基本費，馬上生效 |
 | 小數 | 讀小數點後兩位（看不清楚的位數不猜），在儀表板教新數字 |
-| 合理性檢查 | 不能變少、增加量要符合過去用量（平日 / 週末分開算）；可疑的標成「待確認」，之後自動或手動確認 |
+| 合理性檢查 | 不能變少、增加量要符合過去用量（平日 / 週末分開算）；可疑的標成「待確認」。另外，比上一筆成功讀數倒退或增加快過每小時上限的，存成「可疑」，不算用量 |
+| 修正舊讀數 | 儀表板每一列可編輯度數、改成成功或誤讀、或刪除；也能掃描過去倒退的成功讀數並標成可疑 |
 | 瓦斯費估算 | 林口區由欣泰石油氣供氣：顯示每立方公尺單價、本期（雙月 20 日抄表）到目前的氣費、照目前速度推估的本期氣費 |
 | 自動學新數字 | 整數出現沒看過的數字（例如 1533→1534 的 4）時，用上一次的度數推出來並自動存成樣本。主排程已經每小時讀時，不再另外每 2 小時多讀 |
 | 手動補讀數 | `python -m gas_meter add 2026-10-25 1514` 補一筆帳單上的抄表度數，當作本期瓦斯費的起點 |
@@ -168,6 +169,7 @@ docs/              arc42 架構文件、維運手冊
 | `[decimal]` | 小數格子位置、讀幾位、比對門檻 |
 | `[learn]` | 自動學新數字：開關、多讀的間隔、門檻 |
 | `[check]` | 合理性檢查：暖機天數、寬鬆上限、倍數、下限、容許誤差 |
+| `[sanity]` | 倒退與每小時增加上限（沒有這個區段時用預設：每小時最多 2 度、至少留 0.5 度、倒退容許 0.05） |
 | `[schedule]` | 讀表間隔（預設 60 分鐘）、參考時間、重試、連續失敗提醒、啟動補做 |
 | `[weekly]` | Discord 週報：開關、星期幾、往前幾天、是否附截圖 |
 | `[htgas]` | 欣泰帳單查詢（開關、驗證碼重試次數） |
@@ -183,7 +185,7 @@ docs/              arc42 架構文件、維運手冊
 
 ## 版本
 
-版本號在 `pyproject.toml` 與 `gas_meter/__init__.py`（目前 0.13.0），儀表板標題旁會顯示版本與建置時間。變更紀錄見 [docs/CHANGELOG.md](docs/CHANGELOG.md)。
+版本號在 `pyproject.toml` 與 `gas_meter/__init__.py`（目前 0.14.0），儀表板標題旁會顯示版本與建置時間。變更紀錄見 [docs/CHANGELOG.md](docs/CHANGELOG.md)。
 
 ---
 
@@ -276,7 +278,7 @@ premium look — about NT$100. XD
 | Dashboard buttons | "Read now", "Snapshot + Discord now", "Submit to Hsin-Tai now" (dry-run checks the address first; real submit is a second click), "Refresh bill history", and manual Discord weekly / 30-day summaries |
 | Settings in the browser | Change the schedule, gas price and basic fee; applied immediately |
 | Decimals | Reads two decimal places (the red drums); digits it is not sure about are left out rather than guessed; teach new digits on the dashboard |
-| Plausibility check | A reading may not go down, and the increase must fit past usage (weekdays and weekends tracked separately). Suspicious readings become "pending" and are confirmed later, automatically or by hand |
+| Plausibility check | A reading may not go down, and the increase must fit past usage. A value that goes backwards or rises faster than the hourly cap is saved as "suspect" and left out of usage and self-reporting. Past rows can be edited or deleted on the dashboard |
 | Gas bill estimate | Price per m³, cost so far in the current two-month billing period, and a projection to the end of the period, with links to the gas company's official pricing |
 | Learns new digits | When a digit it has never seen appears (e.g. the 4 in 1533→1534), it infers the value from the last reading and saves the cell as a new sample. Extra reads every 2 hours stop once the main schedule is already that frequent |
 | Manual reading | `python -m gas_meter add 2026-10-25 1514` adds a reading from a paper bill as the start of the billing period |
