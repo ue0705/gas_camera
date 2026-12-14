@@ -135,15 +135,16 @@ def plan_side_effects(*, slot_start_at: datetime, anchor: tuple[int, int],
                       bill_checked_today: bool, is_submit_day: bool, already_submitted: bool,
                       reading_int: int | None, skipped: bool, pending: bool,
                       failure_streak: int, alert_after: int,
-                      failure_alert_sent: bool, submit_warning_sent: bool) -> SideEffectPlan:
+                      failure_alert_sent: bool, submit_warning_sent: bool,
+                      submit_closed_today: bool = False) -> SideEffectPlan:
     reached = slot_reaches_anchor(slot_start_at, anchor[0], anchor[1])
     weekly = bool(reached and weekday_is_report_day and not weekly_already_sent)
     bill_sync = bool(reached and not bill_checked_today)
-    submit = (reading_int if reached and is_submit_day and not already_submitted
-              and reading_int is not None else None)
+    can_submit = is_submit_day and not already_submitted and not submit_closed_today
+    submit = reading_int if reached and can_submit and reading_int is not None else None
     hard_fail = (not skipped) and (not pending) and reading_int is None
     submit_warning = bool(
-        reached and is_submit_day and not already_submitted and submit is None
+        reached and can_submit and submit is None
         and hard_fail and not submit_warning_sent
         and alert_after > 0 and failure_streak >= alert_after)
     # 週報本身會帶失敗說明；自報度數的那則提醒也已經講了讀表失敗。不要再各發一則。

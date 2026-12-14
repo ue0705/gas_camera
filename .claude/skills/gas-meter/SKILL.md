@@ -25,7 +25,7 @@ description: 瓦斯小幫手專案（Tapo 攝影機讀瓦斯表 + Discord 週報
 2. **不要印出或 commit `.env`**；紀錄裡的 RTSP 帳密要用 `capture.mask_credentials()` 遮掉。
 3. **repo 是 public**：真實地址只放在 NAS 的 `config/config.toml`，專案的 `config.toml` 保持空白；圖片要遮地址、打掉表號，不要 commit `.env`、`data/`、帳單或郵件內容。
 4. **NAS 的 `config/config.toml` 不會被 deploy 覆蓋**。新增 `config.toml` 區段時，要把 NAS 設定拿下來合併、用 `tomllib` 驗證、備份成 `config.toml.bak` 再傳回去（步驟見 runbook「新增設定區段」）。
-5. **自報度數要小心**：真正的 INSERT 走 `htgas.submit_reading(settings, reading, dry_run=False)`；儀表板按鈕一律先 dry_run 給使用者看地址，確認後才真送。`.env` 設 `HTGAS_USER_ADDR_CONTAINS` 當第二道防線（送出前比對欣泰回的地址必須包含它）。只有排程雙月 20 日那次、已經確認讀到合理度數才會自動送；一天只送一次（`htgas_submit` 表的 period 檢查）。
+5. **自報度數要小心**：真正的 INSERT 走 `htgas.submit_reading(settings, reading, dry_run=False)`；儀表板按鈕一律先 dry_run 給使用者看地址，確認後才真送。`.env` 設 `HTGAS_USER_ADDR_CONTAINS` 當第二道防線（送出前比對欣泰回的地址必須包含它）。自動試送是抄表日（預設雙月 20 日）前 3 天到後 2 天，每天中午過後試一次；`not_open` 當天略過。每期只送成功一次。
 6. **教樣本前先親眼確認數字**（看 `/cells/<名>.png` 或截圖），教錯會讓辨識變差。
 7. 測試寫入資料庫時，用 `dataclasses.replace(cfg, data_dir=<暫存>, templates_dir=<暫存>)` 指到副本，不要動正式的 `data/`、`templates/`、`config.toml`。
 8. 使用者看的文字（紀錄、Discord 訊息、網頁）用繁體中文。

@@ -245,7 +245,7 @@
       <div class="field">
         <label for="fTime">週報、查帳單、自報度數的參考時間</label>
         <input type="time" id="fTime" required>
-        <div class="note">自報度數日（<span id="fSubmitDesc">雙月 20 日</span>）用這個時間之後的第一筆成功讀數。讀表間隔不是這個欄位。</div>
+        <div class="note">自報試送（<span id="fSubmitDesc">雙月抄表日前 3 天到後 2 天</span>）用這個時間之後的第一筆成功讀數。讀表間隔不是這個欄位。網站說尚未開放就當天略過，明天再試。</div>
       </div>
       <div class="field field-row">
         <div><label for="fPrice">瓦斯每度單價（元/m³）</label><input type="number" id="fPrice" min="1" max="100" step="0.01"></div>
@@ -659,7 +659,7 @@ function renderHtgas() {
   const phoneLine = h.configured_submit
     ? `電話 ${esc(h.user_phone_masked)}（可自動自報度數）`
     : "<span style=\"color:var(--warning)\">尚未設 HTGAS_USER_PHONE，自動自報度數會略過</span>";
-  $("htgasCaveat").innerHTML = `用戶 <code>${esc(h.user_no_masked)}</code>・${esc(h.user_name_masked)}・${phoneLine}<br>資料來源：<a href="${esc(h.query_url)}" target="_blank" rel="noopener">帳單查詢頁</a>、<a href="${esc(h.submit_url)}" target="_blank" rel="noopener">自報度數頁</a>（每天參考時間過後自動查一次帳單；雙月 20 日中午過後第一筆成功讀數自動上傳，每期一次）`;
+  $("htgasCaveat").innerHTML = `用戶 <code>${esc(h.user_no_masked)}</code>・${esc(h.user_name_masked)}・${phoneLine}<br>資料來源：<a href="${esc(h.query_url)}" target="_blank" rel="noopener">帳單查詢頁</a>、<a href="${esc(h.submit_url)}" target="_blank" rel="noopener">自報度數頁</a>（每天參考時間過後自動查一次帳單；抄表日前 3 天到後 2 天，中午過後第一筆成功讀數每天試一次，網站尚未開放就略過，成功才停）`;
   $("htgasSubmit").disabled = !h.configured_submit;
   if (!h.bills.length) {
     $("htgasBody").innerHTML = `<tr><td colspan="5" class="muted">還沒抓到帳單。每天參考時間過後會更新。</td></tr>`;
@@ -1084,7 +1084,8 @@ $("htgasSubmit").addEventListener("click", async () => {
     });
     let j = await r.json();
     if (!j.ok) {
-      $("toast").textContent = `試跑失敗：${j.message}`;
+      const tries = j.captcha_tries ? `（驗證碼第 ${j.captcha_tries} 次）` : "";
+      $("toast").textContent = `試跑失敗：${j.message}${tries}`;
       await load();
       return;
     }
