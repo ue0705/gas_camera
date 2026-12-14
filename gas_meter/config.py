@@ -38,6 +38,8 @@ class DecimalLayout:
     search_margin: int
     min_score: float
     min_margin: float
+    relaxed_min_score: float = 0.85
+    relaxed_min_margin: float = 0.20
 
 
 @dataclass(frozen=True)
@@ -73,6 +75,8 @@ class Config:
     learn: LearnSettings
     min_score: float
     min_margin: float
+    relaxed_min_score: float
+    relaxed_min_margin: float
     max_increase: int
     data_dir: Path
     templates_dir: Path
@@ -97,6 +101,8 @@ def _decimal_layout(d: dict) -> DecimalLayout | None:
         centers_x=centers, top=int(d["top"]), bottom=int(d["bottom"]),
         half_width=int(d["half_width"]), search_margin=int(d.get("search_margin", 3)),
         min_score=float(d.get("min_score", 0.85)), min_margin=float(d.get("min_margin", 0.05)),
+        relaxed_min_score=float(d.get("relaxed_min_score", 0.85)),
+        relaxed_min_margin=float(d.get("relaxed_min_margin", 0.20)),
     )
 
 
@@ -131,6 +137,8 @@ def load_config(path: Path = CONFIG_PATH, need_camera: bool = True) -> Config:
         ),
         min_score=float(m["min_score"]),
         min_margin=float(m["min_margin"]),
+        relaxed_min_score=float(m.get("relaxed_min_score", 0.85)),
+        relaxed_min_margin=float(m.get("relaxed_min_margin", 0.20)),
         max_increase=int(m["max_increase"]),
         data_dir=_project_path(raw["storage"]["data_dir"]),
         templates_dir=_project_path(raw["storage"]["templates_dir"]),

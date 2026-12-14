@@ -16,7 +16,7 @@ from . import check, learn, sanity
 from .capture import CaptureError, full_path, grab_frame, with_stream
 from .config import Config
 from .decimals import DecimalReading, decimal_templates, read_decimals, save_cells
-from .digits import Reading, Templates, load_gray, oriented, read_digits
+from .digits import Reading, Templates, load_gray, oriented, read_digits, resolve_consecutive
 from .storage import Record, all_records, append_record, last_ok_record, records_after, set_status
 
 log = logging.getLogger("gas_bot")
@@ -188,8 +188,10 @@ def _take_reading(cfg: Config, image: Path | None, save: bool, retries: int | No
 
     templates = Templates(cfg.templates_dir)
     reading = read_digits(work, layout, templates, digit_scale)
-    text = reading.text(cfg.min_score, cfg.min_margin)
-    value = reading.value(cfg.min_score, cfg.min_margin)
+    reading = resolve_consecutive(reading, None if last is None else last.reading, cfg.max_increase,
+                                  cfg.min_score, cfg.min_margin, cfg.relaxed_min_score, cfg.relaxed_min_margin)
+    text = reading.text(cfg.min_score, cfg.min_margin, cfg.relaxed_min_score, cfg.relaxed_min_margin)
+    value = reading.value(cfg.min_score, cfg.min_margin, cfg.relaxed_min_score, cfg.relaxed_min_margin)
     history = all_records(cfg.data_dir)
     caps = check.caps_from(history, cfg.check)
     inferred: learn.Inference | None = None

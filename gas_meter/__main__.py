@@ -107,8 +107,8 @@ def cmd_label(cfg: Config, value: str, image: Path, rotate180: bool | None) -> i
     return 0
 
 
-def cmd_set_align_ref(cfg: Config, image: Path | None) -> int:
-    """用目前的格子座標，把度數窗（含外擴）存成對齊參考。"""
+def cmd_set_align_ref(cfg: Config, image: Path | None, label: str = "") -> int:
+    """用目前的格子座標，把度數窗（含外擴）存成對齊參考。label 是 day 或 night。"""
     from .align import load_align, save_reference
 
     if image is None:
@@ -116,8 +116,10 @@ def cmd_set_align_ref(cfg: Config, image: Path | None) -> int:
         image = grab_frame([with_stream(cfg.rtsp_url, s) for s in streams], cfg.data_dir / "latest.jpg",
                            cfg.timeout_sec, cfg.retries, cfg.frames)
     gray = load_gray(image)
-    png, (x0, y0, x1, y1) = save_reference(gray, cfg.templates_dir, cfg.layout, cfg.decimal, load_align())
-    print(f"已存對齊參考：{png.resolve()}")
+    png, (x0, y0, x1, y1) = save_reference(
+        gray, cfg.templates_dir, cfg.layout, cfg.decimal, load_align(), label)
+    name = {"day": "白天", "night": "夜視"}.get(label, "預設")
+    print(f"已存{name}對齊參考：{png.resolve()}")
     print(f"範圍（1280×720）：x {x0}–{x1}，y {y0}–{y1}")
     print("請打開這張圖，確認整數和小數的數字都在裡面。外框、m³ 和 1000/100/10/1 的字最好也在圖裡。")
     return 0
@@ -333,6 +335,8 @@ def main() -> int:
     sub.add_parser("run", help="啟動排程 + 儀表板 + Discord + 欣泰（NAS 跑這個）")
     ar = sub.add_parser("set-align-ref", help="用目前的格子座標存對齊參考圖（templates/align_ref.png）")
     ar.add_argument("--image", type=Path, dest="align_image", help="用這張圖，不連攝影機")
+    ar.add_argument("--when", choices=("day", "night"), default="",
+                    help="存成白天或夜視參考。兩張都有時，每次對齊選分數較高的那張")
     ta = sub.add_parser("test-align", help="試對齊並存檢查圖，不寫入讀數資料庫")
     ta.add_argument("--image", type=Path, dest="test_align_image", help="預設 data/latest.jpg")
     sc = sub.add_parser("scan-anomalies", help="找出成功讀數裡倒退或增加過快的，預設只列出")
@@ -364,7 +368,7 @@ def main() -> int:
         return cmd_fix_unknown_decimals(load_config(need_camera=False), args.apply)
     if args.cmd == "set-align-ref":
         cfg = load_config(need_camera=args.align_image is None)
-        return cmd_set_align_ref(cfg, args.align_image)
+        return cmd_set_align_ref(cfg, args.align_image, args.when or "")
     if args.cmd == "test-align":
         need = args.test_align_image is None and not (load_config(need_camera=False).data_dir / "latest.jpg").exists()
         cfg = load_config(need_camera=need)

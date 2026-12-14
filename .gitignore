@@ -4,6 +4,10 @@ __pycache__/
 data/
 templates/align_ref.png
 templates/align_ref.json
+templates/align_ref_day.png
+templates/align_ref_day.json
+templates/align_ref_night.png
+templates/align_ref_night.json
 snapshot*.jpg
 
 config/

@@ -1,9 +1,9 @@
 """逐位數樣本比對：把每一位數字的格子和 templates/0~9 的樣本圖比對，找出最像的數字。
 
-樣本圖是從實際截圖切下來的（用 label 指令建立），所以光線、字型、模糊程度都和實際畫面一致，
-比通用 OCR 穩定得多。缺點是每個數字都要先有樣本：沒看過的數字會被判定為「不確定」，不會亂猜。
+樣本圖是從實際截圖切下來的（用 label 指令建立）。某一位整數還沒有樣本時，改用同一數字的小數樣本（縮小後）當後備。
 """
 
+import logging
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -13,7 +13,35 @@ import numpy as np
 
 from .config import DigitLayout
 
+log = logging.getLogger("gas_bot")
+
 TEMPLATE_INSET = 3  # 樣本圖比對時往內縮的像素，讓它能在搜尋範圍內左右上下移動
+
+
+def score_ok(score: float, margin: float, min_score: float, min_margin: float,
+             relaxed_score: float = 0.85, relaxed_margin: float = 0.20) -> bool:
+    """分數夠高，或分數稍低但和第二名差很多，都算認得。"""
+    if score >= min_score and margin >= min_margin:
+        return True
+    return score >= relaxed_score and margin >= relaxed_margin
+
+
+def _contrast(img: np.ndarray) -> np.ndarray:
+    """小圖做 CLAHE，再把亮度拉到 0～255。"""
+    if img is None or img.size == 0 or img.ndim != 2:
+        return img
+    out = img
+    h, w = out.shape
+    if h >= 8 and w >= 8:
+        out = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(2, 2)).apply(out)
+    return cv2.normalize(out, None, 0, 255, cv2.NORM_MINMAX)
+
+
+def normalize_for_match(img: np.ndarray) -> np.ndarray:
+    """灰階、CLAHE、亮度拉到 0～255、再輕微模糊。紅外和白天彩色用同一套再比。"""
+    if img.ndim == 3:
+        img = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    return _prep(_contrast(img))
 
 
 def load_gray(path: Path) -> np.ndarray:
@@ -57,11 +85,29 @@ class Templates:
     def __init__(self, root: Path):
         self.root = root
         self.samples: dict[int, list[np.ndarray]] = {}
+        self.fallback: dict[int, list[np.ndarray]] = {}
         for d in range(10):
             files = sorted((root / str(d)).glob("*.png"))
             imgs = [img for f in files if (img := cv2.imread(str(f), cv2.IMREAD_GRAYSCALE)) is not None]
             if imgs:
                 self.samples[d] = imgs
+        self._load_fallback()
+
+    def _load_fallback(self) -> None:
+        """整數缺樣本時用小數樣本；小數缺樣本時用整數樣本。已有自己的樣本就不載。"""
+        if self.root.name == "decimal":
+            other = self.root.parent
+        else:
+            other = self.root / "decimal"
+        if not other.is_dir():
+            return
+        for d in range(10):
+            if d in self.samples:
+                continue
+            files = sorted((other / str(d)).glob("*.png"))
+            imgs = [img for f in files if (img := cv2.imread(str(f), cv2.IMREAD_GRAYSCALE)) is not None]
+            if imgs:
+                self.fallback[d] = imgs
 
     @property
     def known_digits(self) -> list[int]:
@@ -83,6 +129,9 @@ class DigitMatch:
     digit: int | None  # 最像的數字（沒有任何樣本時為 None）
     score: float       # 最像的分數，1.0 = 完全相同
     second: float      # 第二像的數字的分數
+    second_digit: int | None = None
+    fallback: bool = False   # 這一位是用另一組（小數/整數）樣本認的
+    resolved: bool = False   # 相鄰數字分不出來時，用上一筆讀數選定
 
     @property
     def margin(self) -> float:
@@ -94,44 +143,184 @@ class Reading:
     matches: list[DigitMatch]
     rotated: bool  # 畫面上下顛倒，轉 180° 後才讀到
 
-    def confident(self, i: int, min_score: float, min_margin: float) -> bool:
+    def confident(self, i: int, min_score: float, min_margin: float,
+                  relaxed_score: float = 0.85, relaxed_margin: float = 0.20) -> bool:
         m = self.matches[i]
-        return m.digit is not None and m.score >= min_score and m.margin >= min_margin
+        if m.digit is None:
+            return False
+        if m.resolved and m.score >= relaxed_score:
+            return True
+        return score_ok(m.score, m.margin, min_score, min_margin, relaxed_score, relaxed_margin)
 
-    def value(self, min_score: float, min_margin: float) -> int | None:
-        if all(self.confident(i, min_score, min_margin) for i in range(len(self.matches))):
+    def value(self, min_score: float, min_margin: float,
+              relaxed_score: float = 0.85, relaxed_margin: float = 0.20) -> int | None:
+        if all(self.confident(i, min_score, min_margin, relaxed_score, relaxed_margin)
+               for i in range(len(self.matches))):
             return int("".join(str(m.digit) for m in self.matches))
         return None
 
-    def text(self, min_score: float, min_margin: float) -> str:
+    def text(self, min_score: float, min_margin: float,
+             relaxed_score: float = 0.85, relaxed_margin: float = 0.20) -> str:
         """例如 '153?'，? 表示那一位不確定。"""
-        return "".join(str(m.digit) if self.confident(i, min_score, min_margin) else "?"
+        return "".join(str(m.digit) if self.confident(i, min_score, min_margin, relaxed_score, relaxed_margin) else "?"
                        for i, m in enumerate(self.matches))
 
     def detail(self) -> str:
-        return "  ".join(f"[{i + 1}] {m.digit if m.digit is not None else '-'} "
-                         f"({m.score:.2f}, 差{m.margin:+.2f})" for i, m in enumerate(self.matches))
+        parts = []
+        for i, m in enumerate(self.matches):
+            tag = "後備" if m.fallback else ""
+            if m.resolved:
+                tag += "承接"
+            parts.append(f"[{i + 1}] {m.digit if m.digit is not None else '-'} "
+                         f"({m.score:.2f}, 差{m.margin:+.2f}){tag}")
+        return "  ".join(parts)
 
     @property
     def mean_score(self) -> float:
         return sum(m.score for m in self.matches) / len(self.matches)
 
 
+def _fit_fallback(tmpl: np.ndarray, search_shape: tuple[int, int]) -> np.ndarray:
+    """小數樣本縮進整數格子（或反過來），維持長寬比。"""
+    sh, sw = search_shape
+    max_h = max(8, sh - 2)
+    max_w = max(8, sw - 2)
+    th, tw = tmpl.shape[:2]
+    if th < 2 or tw < 2:
+        return tmpl
+    scale = min(max_h / th, max_w / tw)
+    nw = min(max_w, max(8, int(round(tw * scale))))
+    nh = min(max_h, max(8, int(round(th * scale))))
+    interp = cv2.INTER_AREA if scale < 1 else cv2.INTER_CUBIC
+    return cv2.resize(tmpl, (nw, nh), interpolation=interp)
+
+
+def _ncc(search: np.ndarray, tmpl: np.ndarray) -> float:
+    if tmpl.size == 0 or search.size == 0:
+        return -1.0
+    if tmpl.shape[0] > search.shape[0] or tmpl.shape[1] > search.shape[1]:
+        return -1.0
+    if min(tmpl.shape) < 4:
+        return -1.0
+    return float(cv2.matchTemplate(search, tmpl, cv2.TM_CCOEFF_NORMED).max())
+
+
+def _core(img: np.ndarray) -> np.ndarray:
+    if img.shape[0] > 2 * TEMPLATE_INSET + 4 and img.shape[1] > 2 * TEMPLATE_INSET + 4:
+        return img[TEMPLATE_INSET:-TEMPLATE_INSET, TEMPLATE_INSET:-TEMPLATE_INSET]
+    return img
+
+
+def _center_band(img: np.ndarray, frac: float = 0.2) -> np.ndarray:
+    h = img.shape[0]
+    a, b = int(h * frac), int(h * (1 - frac))
+    if b - a >= 6:
+        return img[a:b]
+    return img
+
+
+def _score_glyph(search: np.ndarray, tmpl: np.ndarray, resize: bool) -> float:
+    """全圖、中段、以及上下各移幾個像素，取最高分。滾輪殘影多半在格子的上緣或下緣。"""
+    sample = _fit_fallback(tmpl, search.shape) if resize else tmpl
+    s = normalize_for_match(search)
+    t = normalize_for_match(sample)
+    inv = cv2.bitwise_not(s)
+    core = _core(t)
+    scores = [_ncc(s, core), _ncc(inv, core),
+              _ncc(_center_band(s), _center_band(core)),
+              _ncc(_center_band(inv), _center_band(core))]
+    h = s.shape[0]
+    for dy in (-3, -2, -1, 1, 2, 3):
+        if dy > 0:
+            view = s[dy:]
+        else:
+            view = s[:h + dy]
+        if view.shape[0] < 6:
+            continue
+        band = _center_band(view)
+        scores.append(_ncc(band, _center_band(core)))
+    return max(scores)
+
+
 def _match_cell(search: np.ndarray, templates: Templates) -> DigitMatch:
-    s = _prep(search)
-    best_per_digit: dict[int, float] = {}
-    for d, samples in templates.samples.items():
-        for t in samples:
-            core = _prep(t)[TEMPLATE_INSET:-TEMPLATE_INSET, TEMPLATE_INSET:-TEMPLATE_INSET]
-            if core.shape[0] > s.shape[0] or core.shape[1] > s.shape[1]:
+    best: dict[int, tuple[float, bool]] = {}
+
+    def consider(digit: int, samples: list[np.ndarray], fallback: bool) -> None:
+        for sample in samples:
+            score = _score_glyph(search, sample, resize=fallback)
+            if score < 0:
                 continue
-            score = float(cv2.matchTemplate(s, core, cv2.TM_CCOEFF_NORMED).max())
-            best_per_digit[d] = max(score, best_per_digit.get(d, -1.0))
-    if not best_per_digit:
+            prev = best.get(digit)
+            if prev is None or score > prev[0]:
+                best[digit] = (score, fallback)
+
+    for digit, samples in templates.samples.items():
+        consider(digit, samples, False)
+    for digit, samples in templates.fallback.items():
+        consider(digit, samples, True)
+    if not best:
         return DigitMatch(None, 0.0, 0.0)
-    ranked = sorted(best_per_digit.items(), key=lambda kv: kv[1], reverse=True)
-    second = ranked[1][1] if len(ranked) > 1 else 0.0
-    return DigitMatch(ranked[0][0], ranked[0][1], second)
+    ranked = sorted(best.items(), key=lambda kv: kv[1][0], reverse=True)
+    top_d, (top_s, top_fb) = ranked[0]
+    if len(ranked) > 1:
+        sec_d, (sec_s, _) = ranked[1]
+    else:
+        sec_d, sec_s = None, 0.0
+    return DigitMatch(top_d, top_s, sec_s, sec_d, top_fb, False)
+
+
+def _consecutive(a: int, b: int) -> bool:
+    return (a - b) % 10 in (1, 9)
+
+
+def resolve_consecutive(reading: Reading, last: int | None, max_increase: int,
+                        min_score: float, min_margin: float,
+                        relaxed_score: float = 0.85, relaxed_margin: float = 0.20) -> Reading:
+    """相鄰兩個數字分不出來時，用上一筆讀數：不能變少，增加也不能超過 max_increase。
+
+    不是相鄰數字的模糊結果維持原樣（仍然是 ?）。
+    """
+    if last is None:
+        return reading
+    matches = list(reading.matches)
+    changed = False
+    for i, m in enumerate(matches):
+        if m.digit is None or m.second_digit is None:
+            continue
+        if score_ok(m.score, m.margin, min_score, min_margin, relaxed_score, relaxed_margin):
+            continue
+        if not _consecutive(m.digit, m.second_digit):
+            continue
+        options = []
+        for choice, sc in ((m.digit, m.score), (m.second_digit, m.second)):
+            chars = []
+            for j, other in enumerate(matches):
+                digit = choice if j == i else other.digit
+                if digit is None:
+                    chars = []
+                    break
+                chars.append(str(digit))
+            if not chars:
+                continue
+            value = int("".join(chars))
+            inc = value - last
+            if 0 <= inc <= max_increase and sc >= relaxed_score:
+                options.append((inc, -sc, choice, sc))
+        if not options:
+            continue
+        options.sort()
+        _inc, _neg, choice, sc = options[0]
+        other = m.second_digit if choice == m.digit else m.digit
+        other_sc = m.second if choice == m.digit else m.score
+        matches[i] = DigitMatch(choice, max(sc, other_sc), min(sc, other_sc), other, m.fallback, True)
+        # 選定後把分數放在較高的那個，讓 margin 仍是兩者的差，resolved 才算認得
+        if choice != m.digit:
+            matches[i] = DigitMatch(choice, sc, other_sc, other, m.fallback, True)
+        changed = True
+        log.info("第 %d 位 %s/%s 分不出來，依上一筆 %s 選 %s", i + 1, m.digit, m.second_digit, last, choice)
+    if not changed:
+        return reading
+    return Reading(matches, reading.rotated)
 
 
 def _read(gray: np.ndarray, layout: DigitLayout, templates: Templates, rotated: bool,
@@ -139,6 +328,9 @@ def _read(gray: np.ndarray, layout: DigitLayout, templates: Templates, rotated: 
     pad = layout.search_margin + TEMPLATE_INSET
     matches = [_match_cell(_resize_to_template(_crop(gray, layout.cell_box(i, pad)), scale), templates)
                for i in range(len(layout.centers_x))]
+    for i, m in enumerate(matches):
+        if m.fallback and m.digit is not None:
+            log.info("第 %d 位沒有自己的樣本，用另一組樣本後備認成 %s（%.2f）", i + 1, m.digit, m.score)
     return Reading(matches, rotated)
 
 
