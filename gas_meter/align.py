@@ -73,7 +73,9 @@ def load_align() -> AlignSettings:
     )
 
 
-def ref_paths(templates_dir: Path) -> tuple[Path, Path]:
+def ref_paths(templates_dir: Path, label: str = "") -> tuple[Path, Path]:
+    if label:
+        return templates_dir / f"align_ref_{label}.png", templates_dir / f"align_ref_{label}.json"
     return templates_dir / REF_PNG, templates_dir / REF_JSON
 
 
@@ -96,7 +98,8 @@ def digit_window(layout: DigitLayout, decimal: DecimalLayout | None, margin: int
 
 
 def save_reference(gray: np.ndarray, templates_dir: Path, layout: DigitLayout,
-                   decimal: DecimalLayout | None, settings: AlignSettings | None = None) -> tuple[Path, tuple[int, int, int, int]]:
+                   decimal: DecimalLayout | None, settings: AlignSettings | None = None,
+                   label: str = "") -> tuple[Path, tuple[int, int, int, int]]:
     """從 1280×720 灰階圖切出參考塊並存檔。回傳 (png 路徑, 外框)。"""
     settings = settings or load_align()
     if gray.ndim == 3:
@@ -108,13 +111,14 @@ def save_reference(gray: np.ndarray, templates_dir: Path, layout: DigitLayout,
     crop = gray[y0:y1, x0:x1]
     if crop.size == 0:
         raise ValueError("參考範圍是空的，請檢查 [meter] 座標")
-    png, meta = ref_paths(templates_dir)
+    png, meta = ref_paths(templates_dir, label)
     png.parent.mkdir(parents=True, exist_ok=True)
     cv2.imwrite(str(png), crop)
     payload = {
         "x0": x0, "y0": y0, "x1": x1, "y1": y1,
         "frame_w": FRAME_W, "frame_h": FRAME_H,
         "margin": settings.margin,
+        "label": label,
         "meter": {
             "digit_centers_x": list(layout.centers_x),
             "digit_top": layout.top, "digit_bottom": layout.bottom,
@@ -130,21 +134,39 @@ def save_reference(gray: np.ndarray, templates_dir: Path, layout: DigitLayout,
 
 
 def load_reference(templates_dir: Path) -> tuple[np.ndarray, tuple[int, int, int, int], dict] | None:
-    png, meta = ref_paths(templates_dir)
-    if not png.is_file() or not meta.is_file():
+    refs = load_references(templates_dir)
+    if not refs:
         return None
-    image = cv2.imread(str(png), cv2.IMREAD_GRAYSCALE)
-    if image is None:
-        return None
-    data = json.loads(meta.read_text(encoding="utf-8"))
-    box = (int(data["x0"]), int(data["y0"]), int(data["x1"]), int(data["y1"]))
+    image, box, data, _label = refs[0]
     return image, box, data
 
 
+def load_references(templates_dir: Path) -> list[tuple[np.ndarray, tuple[int, int, int, int], dict, str]]:
+    """預設參考，以及白天、夜視各一張（有檔才算）。對齊時每張都試，取得分最高的。"""
+    found = []
+    for label in ("", "day", "night"):
+        png, meta_path = ref_paths(templates_dir, label)
+        if not png.is_file() or not meta_path.is_file():
+            continue
+        image = cv2.imread(str(png), cv2.IMREAD_GRAYSCALE)
+        if image is None:
+            continue
+        data = json.loads(meta_path.read_text(encoding="utf-8"))
+        box = (int(data["x0"]), int(data["y0"]), int(data["x1"]), int(data["y1"]))
+        found.append((image, box, data, label or str(data.get("label") or "")))
+    return found
+
+
 def _clahe(gray: np.ndarray) -> np.ndarray:
-    if gray.size == 0:
+    if gray.size == 0 or gray.ndim != 2:
         return gray
     return cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8)).apply(gray)
+
+
+def _for_features(gray: np.ndarray) -> np.ndarray:
+    """單應和數字比對共用：灰階、CLAHE、亮度拉滿、再輕微模糊。紅外和白天彩色才比較得起來。"""
+    from .digits import normalize_for_match
+    return normalize_for_match(gray)
 
 
 def _gradient(gray: np.ndarray) -> np.ndarray:
@@ -281,8 +303,10 @@ def _match_homography(gray: np.ndarray, template: np.ndarray, origin: tuple[int,
     x0, y0, x1, y1 = origin
     th, tw = template.shape[:2]
     det, norm = _detector()
-    kp_t, des_t = det.detectAndCompute(_clahe(template), None)
-    kp_f, des_f = det.detectAndCompute(_clahe(gray), None)
+    feat_t = _for_features(template)
+    feat_f = _for_features(gray)
+    kp_t, des_t = det.detectAndCompute(feat_t, None)
+    kp_f, des_f = det.detectAndCompute(feat_f, None)
     if des_t is None or des_f is None or len(kp_t) < 8 or len(kp_f) < 8:
         return None
     pairs = cv2.BFMatcher(norm).knnMatch(des_t, des_f, k=2)
@@ -431,20 +455,50 @@ def align_frame(gray: np.ndarray, templates_dir: Path, settings: AlignSettings |
         gray = cv2.resize(gray, (FRAME_W, FRAME_H), interpolation=cv2.INTER_AREA)
     if not settings.enabled:
         return AlignResult(False, None, None, None, None, "disabled", "none")
-    loaded = load_reference(templates_dir)
-    if loaded is None:
+    refs = load_references(templates_dir)
+    if not refs:
         return AlignResult(False, None, None, None, None, "no_ref", "none")
-    template, box, meta = loaded
-    found = _match_homography(gray, template, box, meta, settings)
-    if found is not None and found.applied:
+
+    def consider(found: AlignResult | None, label: str) -> AlignResult | None:
+        if found is None:
+            return None
+        if found.applied:
+            name = {"day": "白天", "night": "夜視"}.get(label, "預設")
+            log.info("對齊採用%s參考（%s，分數 %.2f）", name, found.method, found.score or 0)
         return found
-    backup = locate_multiscale(gray, template, (box[0], box[1]), settings)
-    if backup.applied:
-        return backup
-    # 兩個都不採用：留下分數比較高的那個，方便儀表板和 test-align 看原因
-    if found is not None and (found.score or 0) >= (backup.score or 0):
-        return found
-    return backup
+
+    best_applied: AlignResult | None = None
+    best_fail: AlignResult | None = None
+    stages = (
+        lambda g, t: (g, t),
+        lambda g, t: (cv2.equalizeHist(g), cv2.equalizeHist(t)),
+        lambda g, t: (cv2.bitwise_not(g), cv2.bitwise_not(t)),
+    )
+    for stage in stages:
+        for template, box, meta, label in refs:
+            vg, vt = stage(gray, template)
+            found = _match_homography(vg, vt, box, meta, settings)
+            if found is not None and found.applied:
+                if best_applied is None or (found.score or 0) > (best_applied.score or 0):
+                    best_applied = found
+                    best_applied_label = label
+            elif found is not None and (best_fail is None or (found.score or 0) > (best_fail.score or 0)):
+                best_fail = found
+        if best_applied is not None:
+            return consider(best_applied, best_applied_label)
+    best_template: AlignResult | None = None
+    best_template_label = ""
+    for template, box, _meta, label in refs:
+        backup = locate_multiscale(gray, template, (box[0], box[1]), settings)
+        if best_template is None or (backup.score or 0) > (best_template.score or 0):
+            best_template = backup
+            best_template_label = label
+    if best_template is not None and best_template.applied:
+        return consider(best_template, best_template_label)
+    found = best_fail
+    if best_template is not None and (found is None or (best_template.score or 0) >= (found.score or 0)):
+        return best_template
+    return found if found is not None else best_template
 
 
 def transform_layout(layout: DigitLayout, origin: tuple[int, int], dx: int, dy: int, scale: float) -> DigitLayout:

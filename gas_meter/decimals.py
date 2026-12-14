@@ -8,6 +8,7 @@
 從左到右讀，只保留有把握的位數：第 2 位剛好在轉、看不清楚的話，就只記到小數第 1 位。
 """
 
+import logging
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -16,7 +17,9 @@ import numpy as np
 
 from .capture import FRAME_W
 from .config import DecimalLayout
-from .digits import TEMPLATE_INSET, DigitMatch, Templates, _match_cell
+from .digits import TEMPLATE_INSET, DigitMatch, Templates, _match_cell, score_ok
+
+log = logging.getLogger("gas_bot")
 
 CELL_W, CELL_H = 28, 40  # 每一格放大後的固定大小（樣本圖就是這個大小）
 
@@ -30,7 +33,12 @@ class DecimalReading:
 
     def confident(self, i: int) -> bool:
         m = self.matches[i]
-        return m.digit is not None and m.score >= self.layout.min_score and m.margin >= self.layout.min_margin
+        if m.digit is None:
+            return False
+        if m.resolved and m.score >= self.layout.relaxed_min_score:
+            return True
+        return score_ok(m.score, m.margin, self.layout.min_score, self.layout.min_margin,
+                        self.layout.relaxed_min_score, self.layout.relaxed_min_margin)
 
     @property
     def text(self) -> str:
@@ -83,6 +91,9 @@ def read_decimals(full_bgr: np.ndarray, layout: DecimalLayout, templates: Templa
     search = [_search_cell(gray, layout, i) for i in range(n)]
     cells = [sc[pad:-pad, pad:-pad].copy() for sc in search]
     matches = [_match_cell(sc, templates) for sc in search]
+    for i, m in enumerate(matches):
+        if m.fallback and m.digit is not None:
+            log.info("小數第 %d 位沒有小數樣本，用整數樣本後備認成 %s（%.2f）", i + 1, m.digit, m.score)
     return DecimalReading(matches, cells, search, layout)
 
 
