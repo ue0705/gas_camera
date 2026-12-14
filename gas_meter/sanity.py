@@ -63,19 +63,54 @@ def _hours(t0: str, t1: str) -> float:
     return (datetime.fromisoformat(t1) - datetime.fromisoformat(t0)).total_seconds() / 3600
 
 
+def _decimals_unknown(rec) -> bool:
+    if rec is None:
+        return False
+    fn = getattr(rec, "decimals_unknown", None)
+    if callable(fn):
+        return bool(fn())
+    dec = getattr(rec, "decimals", "") or ""
+    note = getattr(rec, "note", "") or ""
+    return "?" in dec or "小數 ?" in note or "小數??" in note
+
+
+def _shown(rec, value: float | None) -> str:
+    display = getattr(rec, "display", "") or ""
+    if display:
+        return display
+    if value is None:
+        return ""
+    return str(int(value)) if value == int(value) else f"{value:g}"
+
+
 def reason_for(new, prior, settings: SanitySettings | None = None) -> str | None:
-    """new 比上一筆成功讀數不合理時，回傳繁體中文原因；否則 None。"""
+    """new 比上一筆成功讀數不合理時，回傳繁體中文原因；否則 None。
+
+    任一邊小數沒讀全時只比整數：整數沒變少就不算倒退；增加量用整數差，
+    並多給 1 度，涵蓋沒讀到的小數。兩邊都有小數時仍比實際度數。
+    """
     settings = settings or load_sanity()
-    new_v, prior_v = _value(new), _value(prior)
-    if prior is None or new_v is None or prior_v is None:
+    if prior is None:
         return None
-    shown = prior.display or (str(int(prior_v)) if prior_v == int(prior_v) else f"{prior_v:g}")
+    new_v, prior_v = _value(new), _value(prior)
     new_i, prior_i = _integer(new, new_v), _integer(prior, prior_v)
-    if (new_i is not None and prior_i is not None and new_i < prior_i) or new_v < prior_v - settings.drop_tolerance:
-        return f"倒退：上一筆 {shown}"
-    delta = new_v - prior_v
+    if new_i is None or prior_i is None:
+        return None
+    shown = _shown(prior, prior_v)
     elapsed = max(0.0, _hours(prior.time, new.time))
     allowance = max(settings.min_allowance, settings.max_rate_per_hour * elapsed)
+    if _decimals_unknown(new) or _decimals_unknown(prior):
+        if new_i < prior_i:
+            return f"倒退：上一筆 {shown}"
+        delta = float(new_i - prior_i)
+        if delta > allowance + 1.0 + 1e-9:
+            return f"增加過快：{elapsed:.1f} 小時整數增加 {delta:.0f} 度，上限 {allowance + 1:.2f}（含小數不明的 1 度）"
+        return None
+    if new_v is None or prior_v is None:
+        return None
+    if new_i < prior_i or new_v < prior_v - settings.drop_tolerance:
+        return f"倒退：上一筆 {shown}"
+    delta = new_v - prior_v
     if delta > allowance + 1e-9:
         return f"增加過快：{elapsed:.1f} 小時增加 {delta:.2f} 度，上限 {allowance:.2f}"
     return None

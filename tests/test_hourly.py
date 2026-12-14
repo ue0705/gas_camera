@@ -266,7 +266,7 @@ class UsageTests(unittest.TestCase):
         points = daily_points(records)
         trend = trend_series(records, points, today=datetime(2026, 12, 14).date())
         times = [p["time"] for p in trend]
-        self.assertIn("2026-11-01T12:00:00", times)
+        self.assertNotIn("2026-11-01T12:00:00", times)
         self.assertIn("2026-12-14T12:00:00", times)
         self.assertIn("2026-12-14T13:00:00", times)
 
