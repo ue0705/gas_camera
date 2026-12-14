@@ -101,5 +101,43 @@ class TrendEndpointTests(unittest.TestCase):
             self.assertEqual(bad.status_code, 400)
 
 
+class BillSeriesTests(unittest.TestCase):
+    def test_receipt_month_maps_to_the_previous_read_day(self):
+        from gas_meter.dashboard import bill_read_date, bill_series
+        self.assertEqual(bill_read_date("202611"), date(2026, 10, 20))
+        self.assertEqual(bill_read_date("202501"), date(2024, 12, 20))
+        bills = [{"ym": "202611", "pointer": 1514, "usage": 16, "amount": 383, "status": "已繳"},
+                 {"ym": "202001", "pointer": 900, "usage": 10, "amount": 100, "status": "已繳"}]
+        manual_same = Record("2026-10-25T12:00:00", 1514, "ok", source="manual", value=1514.0, note="10 月帳單")
+        manual_other = Record("2026-08-20T12:00:00", 1400, "ok", source="manual", value=1400.0)
+        points = bill_series(bills, [manual_same, manual_other], "365d", TODAY)
+        days = [p["day"] for p in points]
+        self.assertIn("2026-10-20", days)
+        self.assertNotIn("2020-12-20", days)  # 202001 → 2019-12-20，超出一年
+        sources = [p["source"] for p in points]
+        self.assertEqual(sources.count("bill"), 1)
+        self.assertEqual(sources.count("manual"), 1)
+        bill = next(p for p in points if p["source"] == "bill")
+        self.assertEqual(bill["day"], "2026-10-20")
+        self.assertEqual(bill["usage"], 16)
+        self.assertEqual(bill["amount"], 383)
+        camera, _ = trend_for_range([manual_same, reading("2026-12-14T12:00:00", 1533.0)], "365d", TODAY)
+        self.assertEqual([p["source"] for p in camera], ["schedule"])
+
+    def test_endpoint_returns_bill_series(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            data = Path(tmp)
+            cfg = replace(load_config(need_camera=False), data_dir=data, templates_dir=data / "templates")
+            from gas_meter.storage import upsert_htgas_bills
+            bill = type("B", (), {"ym": "202611", "pointer": 1514, "usage": 16, "amount": 383, "status": "已繳"})()
+            upsert_htgas_bills(data, [bill])
+            client = create_dashboard(cfg).test_client()
+            body = client.get("/api/trend?range=365d").get_json()
+            self.assertEqual(len(body["bills"]), 1)
+            self.assertEqual(body["bills"][0]["day"], "2026-10-20")
+            self.assertEqual(body["bills"][0]["reading"], 1514)
+            self.assertIn("帳單抄表", body["caption"])
+
+
 if __name__ == "__main__":
     unittest.main()

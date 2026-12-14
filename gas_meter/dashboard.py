@@ -89,7 +89,7 @@ def trend_for_range(records: list[Record], range_key: str = "14d", today: date |
     start = today - timedelta(days=days - 1)
     ok = []
     for r in records:
-        if r.status != "ok" or r.number is None:
+        if r.status != "ok" or r.number is None or r.source == "manual":
             continue
         t = datetime.fromisoformat(r.time)
         if start <= t.date() <= today:
@@ -122,6 +122,77 @@ def trend_for_range(records: list[Record], range_key: str = "14d", today: date |
         ("365d", "daily"): "最近一年，每天一點（當天最後一筆成功讀數）。",
     }
     return [_trend_point(r) for r in chosen], captions.get((range_key, mode), "成功讀數的走勢。")
+
+
+def range_bounds(range_key: str, today: date) -> tuple[date, date]:
+    days = TREND_RANGES.get(range_key, 14)
+    return today - timedelta(days=days - 1), today
+
+
+def bill_read_date(ym: str, submit_day: int = 20, submit_months: tuple[int, ...] = (2, 4, 6, 8, 10, 12)) -> date:
+    """欣泰帳單沒有實際抄表日，只有收據年月（例如 202611）。
+
+    指針度數是抄表當下的度數，帳單稍後才開。點放在收據月份 1 日之前、
+    最近的一個抄表日（[htgas.submit]，預設雙月 20 日）。202611 → 2026-10-20。
+    """
+    import calendar
+    year, month = int(ym[:4]), int(ym[4:6])
+    first = date(year, month, 1)
+    months = set(submit_months)
+    for i in range(1, 80):
+        d = first - timedelta(days=i)
+        last = calendar.monthrange(d.year, d.month)[1]
+        if d.month in months and d.day == min(int(submit_day), last):
+            return d
+    return first
+
+
+def _bill_point(day: date, reading: float, *, ym: str, usage, amount, status: str, source: str) -> dict:
+    shown = str(int(reading)) if reading == int(reading) else f"{reading:g}"
+    return {
+        "day": day.isoformat(),
+        "time": datetime(day.year, day.month, day.day, 12, 0).isoformat(timespec="seconds"),
+        "reading": float(reading), "display": shown, "ym": ym,
+        "usage": usage, "amount": amount, "status": status, "source": source,
+    }
+
+
+def bill_series(bills: list, manuals: list[Record], range_key: str = "14d", today: date | None = None,
+                submit_day: int = 20, submit_months: tuple[int, ...] = (2, 4, 6, 8, 10, 12)) -> list[dict]:
+    """選定範圍內的帳單指針，加上沒有對上帳單的手動補讀。同一抄表不要畫兩次。"""
+    today = today or date.today()
+    start, end = range_bounds(range_key, today)
+    points = []
+    for b in bills:
+        ym = str(b["ym"] if isinstance(b, dict) else b.ym)
+        if len(ym) != 6 or not ym.isdigit():
+            continue
+        pointer = float(b["pointer"] if isinstance(b, dict) else b.pointer)
+        usage = float(b["usage"] if isinstance(b, dict) else b.usage)
+        amount = float(b["amount"] if isinstance(b, dict) else b.amount)
+        status = str(b["status"] if isinstance(b, dict) else b.status)
+        day = bill_read_date(ym, submit_day, submit_months)
+        if start <= day <= end:
+            points.append(_bill_point(day, pointer, ym=ym, usage=usage, amount=amount, status=status, source="bill"))
+    for r in manuals:
+        if r.status != "ok" or r.source != "manual" or r.number is None:
+            continue
+        day = datetime.fromisoformat(r.time).date()
+        if not (start <= day <= end):
+            continue
+        same = any(abs((day - date.fromisoformat(p["day"])).days) <= 10 and int(r.number) == int(p["reading"])
+                   for p in points)
+        if same:
+            continue
+        points.append(_bill_point(day, r.number, ym="", usage=None, amount=None, status="", source="manual"))
+    points.sort(key=lambda p: (p["time"], p["source"]))
+    return points
+
+
+def trend_caption(base: str, bills: list[dict]) -> str:
+    if not bills:
+        return base
+    return base + "橘色虛線方點是帳單抄表（欣泰沒有實際抄表日，放在收據月份之前最近的雙月抄表日）。"
 
 
 def trend_series(records: list[Record], points: list[DailyPoint], today: date | None = None) -> list[dict]:
@@ -220,7 +291,11 @@ def build_payload(cfg: Config) -> dict:
         for u in usage:
             u["cost"] = round(u["total"] * price)
     latest_ok = next((r for r in reversed(records) if r.status == "ok" and r.number is not None), None)
-    trend, trend_caption = trend_for_range(records, "14d")
+    trend, trend_base = trend_for_range(records, "14d")
+    from .htgas import load_submit_day_settings
+    submit = load_submit_day_settings()
+    bills = bill_series(all_htgas_bills(cfg.data_dir), records, "14d", date.today(), submit.day, submit.months)
+    trend_caption_text = trend_caption(trend_base, bills)
     return {
         "generated": datetime.now().isoformat(timespec="seconds"),
         "version": __version__,
@@ -232,8 +307,9 @@ def build_payload(cfg: Config) -> dict:
         "check": caps.describe(),
         "usage": usage,
         "trend": trend,
+        "bills": bills,
         "trend_range": "14d",
-        "trend_caption": trend_caption,
+        "trend_caption": trend_caption_text,
         "billing": billing_payload(points, latest_ok.number if latest_ok else None,
                                    latest_ok.time if latest_ok else None, date.today()),
         "htgas": htgas_payload(cfg),
@@ -414,8 +490,12 @@ def create_dashboard(cfg: Config, services: Services | None = None) -> Flask:
         key = request.args.get("range", "14d")
         if key not in TREND_RANGES:
             return jsonify({"error": "range 要是 14d、30d、182d 或 365d"}), 400
-        series, caption = trend_for_range(all_records(cfg.data_dir), key)
-        return jsonify({"range": key, "caption": caption, "trend": series})
+        records = all_records(cfg.data_dir)
+        series, base = trend_for_range(records, key)
+        from .htgas import load_submit_day_settings
+        submit = load_submit_day_settings()
+        bills = bill_series(all_htgas_bills(cfg.data_dir), records, key, date.today(), submit.day, submit.months)
+        return jsonify({"range": key, "caption": trend_caption(base, bills), "trend": series, "bills": bills})
 
     @app.post("/api/read-now")
     def read_now():
