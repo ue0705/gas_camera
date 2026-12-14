@@ -5,7 +5,7 @@
 **中文** ｜ [English](#english)
 
 用一台對著瓦斯表的 TP-Link Tapo C100 攝影機，自動讀出瓦斯表度數：
-每小時自動記錄、雙月 20 日中午過後把度數送到欣泰自報度數網站（每期一次）、每週一發一次 Discord 週報，並有網頁儀表板可以隨時看。
+每小時自動記錄、抄表日前 3 天到後 2 天（預設雙月 17–22 日）中午過後把度數送到欣泰自報度數網站（網站尚未開放就當天略過，每期成功一次）、每週一發一次 Discord 週報，並有網頁儀表板可以隨時看。
 辨識完全在本機用 OpenCV 樣本比對，**不使用任何 AI / OCR API**。
 
 ## 為什麼要做這個？
@@ -190,7 +190,7 @@ docs/              arc42 架構文件、維運手冊
 
 ## 版本
 
-版本號在 `pyproject.toml` 與 `gas_meter/__init__.py`（目前 0.16.3），儀表板標題旁會顯示版本與建置時間。變更紀錄見 [docs/CHANGELOG.md](docs/CHANGELOG.md)。
+版本號在 `pyproject.toml` 與 `gas_meter/__init__.py`（目前 0.16.4），儀表板標題旁會顯示版本與建置時間。變更紀錄見 [docs/CHANGELOG.md](docs/CHANGELOG.md)。
 
 ---
 

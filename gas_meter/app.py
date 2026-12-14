@@ -79,6 +79,11 @@ def _run_htgas_submit(cfg: Config, reading_int: int, today) -> None:
             head = f"📤 **自動自報度數** {today:%m/%d}"
             if result.error == "already_submitted":
                 return
+            if result.error == "not_open":
+                from .storage import add_notice
+                add_notice(cfg.data_dir, f"submit-not-open-{today.isoformat()}", "sent", result.message)
+                log.info("自報度數尚未開放，今天略過、不發失敗提醒（驗證碼第 %d 次）", result.captcha_tries)
+                return
             if result.ok:
                 content = (f"{head}\n✅ 已送出 **{result.reading} m³** 到欣泰"
                            f"（地址 {result.address_shown}；驗證碼第 {result.captcha_tries} 次過關）")
@@ -129,7 +134,7 @@ def handle_scheduled_run(cfg: Config, weekly, run) -> None:
     submit_s = htgas.load_submit_day_settings()
     last_try = (htgas_sync_status(cfg.data_dir).get("last_try_at") or "")[:10]
     bill_checked = last_try == today.isoformat() or notice_sent(cfg.data_dir, f"htgas-sync-{today.isoformat()}")
-    period = today.strftime("%Y-%m")
+    period = htgas.submit_period_key(today, submit_s)
     reading_int = _reading_int_for_submit(cfg, run)
     pending = run.outcome is not None and run.outcome.status == "pending"
     plan = plan_side_effects(
@@ -137,12 +142,13 @@ def handle_scheduled_run(cfg: Config, weekly, run) -> None:
         weekday_is_report_day=bool(weekly.ws.enabled and today.isoweekday() == weekly.ws.weekday),
         weekly_already_sent=notice_sent(cfg.data_dir, f"weekly-{today.isoformat()}"),
         bill_checked_today=bill_checked,
-        is_submit_day=bool(submit_s.enabled and htgas.is_submit_day(today, submit_s)),
+        is_submit_day=bool(submit_s.enabled and htgas.in_submit_window(today, submit_s)),
         already_submitted=htgas_submit_done(cfg.data_dir, period),
         reading_int=reading_int, skipped=run.skipped, pending=pending,
         failure_streak=run.failure_streak, alert_after=alert_after,
         failure_alert_sent=notice_sent(cfg.data_dir, f"read-fail-{today.isoformat()}"),
         submit_warning_sent=notice_sent(cfg.data_dir, f"submit-warn-{today.isoformat()}"),
+        submit_closed_today=notice_sent(cfg.data_dir, f"submit-not-open-{today.isoformat()}"),
     )
     if plan.weekly:
         weekly.on_scheduled_reading(run.outcome)
@@ -155,7 +161,7 @@ def handle_scheduled_run(cfg: Config, weekly, run) -> None:
     if plan.submit_warning:
         from . import htgas as htgas_mod
         _notify_once(cfg, webhook, f"submit-warn-{today.isoformat()}",
-                     (f"⚠️ **今天（{today:%m/%d}）是自報度數日**，{anchor[0]:02d}:{anchor[1]:02d} 之後連續 "
+                     (f"⚠️ **今天在自報度數的試送期間**（{today:%m/%d}），{anchor[0]:02d}:{anchor[1]:02d} 之後連續 "
                       f"{run.failure_streak} 次沒讀到度數。請自己去 <{htgas_mod.SUBMIT_URL}> 填寫。"
                       f"若後來的整點讀成功，還是會自動補送；這則提醒今天不會再發。"))
     if plan.failure_alert:

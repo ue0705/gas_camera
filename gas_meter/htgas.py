@@ -30,6 +30,10 @@ RECV_URL = f"{BASE}/officialweb/DataReceiver.ashx"
 CIMG_URL = f"{BASE}/officialweb/CImage.aspx"
 PROXY_URL = f"{BASE}/officialweb/MDSAPI/Proxy.ashx"
 
+# 頁面「確定送出」在 Exists 為真、dataList 是空的時候跳出這句。
+# 實測這時 API 的 code 是 00001（msg 寫帳密驗證失敗），不是另一次登入失敗。
+NOT_OPEN_MESSAGE = "抱歉，目前非抄表期間，請於抄表日前三天再上網填報度數，謝謝！"
+
 UA = "Mozilla/5.0 (gas-camera; +https://github.com/ue0705/gas_camera)"
 TIMEOUT = 20   # 單次 HTTP 請求逾時（秒）
 MIN_INTERVAL = 60   # 兩次整個 sync 之間至少間隔幾秒（怕被狂點）
@@ -161,10 +165,49 @@ def load_submit_day_settings() -> SubmitDaySettings:
 
 
 def is_submit_day(day: date, s: SubmitDaySettings) -> bool:
-    """今天是不是自動送度數的日子。設 31 遇到小月用月底。"""
+    """今天是不是抄表日本身（計費用）。設 31 遇到小月用月底。"""
     import calendar
     last_day = calendar.monthrange(day.year, day.month)[1]
     return day.month in s.months and day.day == min(s.day, last_day)
+
+
+def _shift_month(year: int, month: int, delta: int) -> tuple[int, int]:
+    month += delta
+    while month < 1:
+        month += 12
+        year -= 1
+    while month > 12:
+        month -= 12
+        year += 1
+    return year, month
+
+
+def nominal_submit_date(day: date, s: SubmitDaySettings) -> date | None:
+    """這個日期若落在某個抄表日的前 3 天到後 2 天，回傳那個抄表日。頁面沒有給各戶的抄表日。"""
+    if not s.enabled:
+        return None
+    import calendar
+    for delta in (-1, 0, 1):
+        year, month = _shift_month(day.year, day.month, delta)
+        if month not in s.months:
+            continue
+        last_day = calendar.monthrange(year, month)[1]
+        nominal = date(year, month, min(s.day, last_day))
+        if nominal - timedelta(days=3) <= day <= nominal + timedelta(days=2):
+            return nominal
+    return None
+
+
+def in_submit_window(day: date, s: SubmitDaySettings) -> bool:
+    """抄表日前 3 天到後 2 天。預設抄表日 20 日時，就是 17–22 日。"""
+    return nominal_submit_date(day, s) is not None
+
+
+def submit_period_key(day: date, s: SubmitDaySettings) -> str:
+    """這一期的鍵。用抄表日所在的年月，避免 17 日和 20 日被算成兩期。"""
+    nominal = nominal_submit_date(day, s)
+    anchor = nominal or day
+    return f"{anchor.year:04d}-{anchor.month:02d}"
 
 
 def next_submit_day(today: date, hour: int, minute: int,
@@ -175,7 +218,7 @@ def next_submit_day(today: date, hour: int, minute: int,
     now = datetime.now()
     for i in range(400):
         d = today + timedelta(days=i)
-        if is_submit_day(d, s):
+        if is_submit_day(d, s) or in_submit_window(d, s):
             t = datetime(d.year, d.month, d.day, hour, minute)
             if t > now:
                 return t
@@ -183,7 +226,9 @@ def next_submit_day(today: date, hour: int, minute: int,
 
 
 def describe_submit_days(s: SubmitDaySettings) -> str:
-    return f"{'、'.join(str(m) for m in s.months)} 月的 {s.day} 日"
+    months = "、".join(str(m) for m in s.months)
+    return (f"{months} 月 {s.day} 日為抄表日；前 3 天到後 2 天每天試一次"
+            f"（尚未開放就略過，成功才停）")
 
 
 def _parse_hidden(html: str) -> dict[str, str]:
@@ -478,37 +523,67 @@ def submit_reading(settings: HtgasSettings, reading_int: int,
                             reading=gas_num, dry_run=dry_run)
 
 
+def _classify_check(payload: dict) -> tuple[str, str]:
+    """看 OFFICIAL_SELECT 的結果。回傳 (ok / not_open / not_found / bad, 地址)。
+
+    頁面「確定送出」成功回呼裡，Exists 為真且 dataList 是空的，就 alert
+    「抱歉，目前非抄表期間…」。瀏覽器實測這時 API 的 code 是 00001。
+    請求欄位不改：仍然只有 UCE_APPL_NOX。
+    """
+    code = str(payload.get("code") or "")
+    msg = str(payload.get("msg") or "")
+    data = payload.get("data") or []
+    row = data[0] if isinstance(data, list) and data and isinstance(data[0], dict) else {}
+    items = row.get("dataList") if isinstance(row, dict) else None
+    empty_list = isinstance(row, dict) and row.get("Exists") and not items
+    if code == "00001" or empty_list or "非抄表期間" in msg:
+        return "not_open", ""
+    if isinstance(row, dict) and "Exists" in row and not row.get("Exists"):
+        return "not_found", ""
+    if code != "00000":
+        return "bad", ""
+    try:
+        return "ok", str(row["dataList"][0].get("UCE_ADDR", "")).strip()
+    except (KeyError, IndexError, TypeError, AttributeError):
+        return "bad", ""
+
+
 def _check_and_insert(sess, settings: HtgasSettings, gas_num: str,
                       captcha_tries: int, dry_run: bool) -> SubmitResult:
-    """驗證碼過關後：OFFICIAL_SELECT 檢查地址 → （dry_run 時停，否則）OFFICIAL_INSERT 送出。"""
-    import json as _json
+    """驗證碼過關後：OFFICIAL_SELECT 檢查地址 → （dry_run 或尚未開放時停，否則）OFFICIAL_INSERT 送出。"""
     user_no = settings.user_no
-    # ① 檢查用戶：回傳地址給使用者確認（網頁上是 confirm dialog）
     check_body = {
         "appname": "officialweb", "ws_node": "OFFICIALWEB", "ws_id": "OFFICIAL_SELECT",
         "serviceCode": "officialweb", "nowPage": 0, "pageSize": 5,
         "action": "MntGrcsUserInputACheck_new", "UCE_APPL_NOX": user_no,
     }
-    resp = sess.post(PROXY_URL, data={"data": _json.dumps(check_body)},
+    resp = sess.post(PROXY_URL, data={"data": json.dumps(check_body)},
                      headers={"Content-Type": "application/x-www-form-urlencoded"},
                      timeout=TIMEOUT)
     try:
         payload = resp.json()
     except ValueError:
+        log.info("自報度數：地址檢查不是 JSON（驗證碼第 %d 次）", captcha_tries)
         return SubmitResult(ok=False, error="check_not_json",
                             message=f"地址檢查回應不是 JSON：{resp.text[:120]}",
                             captcha_tries=captcha_tries, reading=gas_num, dry_run=dry_run)
-    if payload.get("code") != "00000":
+    kind, address = _classify_check(payload)
+    log.info("自報度數：地址檢查 %s code=%s（驗證碼第 %d 次）",
+             kind, payload.get("code"), captcha_tries)
+    if kind == "not_open":
+        log.info("自報度數：尚未開放，不送出（驗證碼第 %d 次過關）", captcha_tries)
+        return SubmitResult(ok=False, error="not_open", message=NOT_OPEN_MESSAGE,
+                            captcha_tries=captcha_tries, reading=gas_num, dry_run=dry_run)
+    if kind == "not_found":
+        return SubmitResult(ok=False, error="not_found",
+                            message="欣泰找不到這個用戶號碼",
+                            captcha_tries=captcha_tries, reading=gas_num, dry_run=dry_run)
+    if kind != "ok":
         return SubmitResult(ok=False, error="check_code",
                             message=f"地址檢查失敗 code={payload.get('code')} msg={payload.get('msg', '')[:80]}",
                             captcha_tries=captcha_tries, reading=gas_num, dry_run=dry_run)
-    try:
-        address = str(payload["data"][0]["dataList"][0].get("UCE_ADDR", "")).strip()
-    except (KeyError, IndexError, TypeError):
-        address = ""
     addr_masked = _mask_address(address)
 
-    # 地址比對（可選，但強烈建議設）
     if settings.addr_contains and settings.addr_contains not in address:
         return SubmitResult(ok=False, error="addr_mismatch",
                             message=f"欣泰回的地址 '{addr_masked}' 不含 HTGAS_USER_ADDR_CONTAINS 片段，為安全起見不送出",
@@ -516,19 +591,19 @@ def _check_and_insert(sess, settings: HtgasSettings, gas_num: str,
                             address_shown=addr_masked, dry_run=dry_run)
 
     if dry_run:
-        log.info("自報度數 dry_run：地址檢查通過（%s），不送出", addr_masked)
+        log.info("自報度數 dry_run：地址檢查通過（%s），不送出（驗證碼第 %d 次）",
+                 addr_masked, captcha_tries)
         return SubmitResult(ok=True, reading=gas_num, address_shown=addr_masked,
                             captcha_tries=captcha_tries, dry_run=True,
                             message=f"試跑成功：欣泰回地址 {addr_masked}，度數 {gas_num} m³ 未送出")
 
-    # ② 真正送度數
     insert_body = {
         "appname": "officialweb", "ws_node": "OFFICIALWEB", "ws_id": "OFFICIAL_INSERT",
         "serviceCode": "officialweb", "nowPage": 0, "pageSize": 5,
         "action": "MntGrcsUserInputA", "UCE_APPL_NOX": user_no,
         "txtUSE_PHONE": settings.user_phone, "txtUCE_COLT_PNT": gas_num,
     }
-    resp = sess.post(PROXY_URL, data={"data": _json.dumps(insert_body)},
+    resp = sess.post(PROXY_URL, data={"data": json.dumps(insert_body)},
                      headers={"Content-Type": "application/x-www-form-urlencoded"},
                      timeout=TIMEOUT)
     try:

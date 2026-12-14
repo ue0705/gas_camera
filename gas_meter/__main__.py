@@ -274,9 +274,9 @@ def cmd_submit(cfg: Config, reading: str, dry_run: bool) -> int:
           + ("（dry-run，不送出）" if dry_run else ""))
     result = htgas.run_submit(cfg, reading_int, dry_run=dry_run)
     if result.ok:
-        print(f"✅ {result.message}")
+        print(f"✅ {result.message}（驗證碼第 {result.captcha_tries} 次）")
         return 0
-    print(f"❌ {result.message}")
+    print(f"❌ {result.message}（驗證碼第 {result.captcha_tries} 次）")
     return 1
 
 
