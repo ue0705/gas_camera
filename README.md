@@ -94,7 +94,7 @@
 
 1. **截圖**：ffmpeg 從 RTSP `stream1`（1080p）連抓 8 張，失敗才改用 `stream2`（720p）；取中位數去雜訊，
    存原始解析度（小數用）與 1280x720（整數用）各一張。
-2. **對齊**：有 `templates/align_ref.png` 時，先在參考位置附近找同一塊度數窗，把整數和小數格子一起平移（預設最多 40px）。沒有參考圖就跳過。對不上而且整數也讀不出來時標成「沒對齊」，當天 Discord 只提醒一次。參考圖用 `uv run python -m gas_meter set-align-ref` 產生（格子還對得上的時候）。
+2. **對齊**：有 `templates/align_ref.png` 時，先用特徵點單應把畫面拉回參考座標（含透視、旋轉、縮放），整數和小數仍用原來的格子。單應不過關就在整張圖上做多尺度模板比對（預設 0.6～1.4 倍）。沒有參考圖就跳過。對不上而且整數也讀不出來時標成「沒對齊」，當天 Discord 只提醒一次。參考圖用 `uv run python -m gas_meter set-align-ref` 產生（格子還對得上的時候；外框建議留寬一點）。試對齊、不寫資料庫：`uv run python -m gas_meter test-align`。
 3. **整數**：4 位各切一個固定格子，和 `templates/0~9` 的樣本比對；分數不夠就顯示 `?`。畫面上下顛倒會自動轉正。
    有 `?` 時用上一筆確認讀數推算：範圍內只有一個度數對得上（或距離上次很近）就採用，並把那格存成 `auto_` 樣本；轉到一半的滾輪不學。
 4. **小數**：從原始解析度切出紅色小數格、放大、局部對比增強（CLAHE），和 `templates/decimal/0~9` 比對；只保留有把握的位數。
@@ -121,6 +121,7 @@ uv run python -m gas_meter htgas            # 查一次欣泰帳單歷史
 uv run python -m gas_meter submit 1533 --dry-run   # 試跑自報度數（走到地址檢查就停，不會真的送）
 uv run python -m gas_meter set-align-ref                 # 用現在的畫面存對齊參考（格子要先對得上）
 uv run python -m gas_meter set-align-ref --image a.jpg  # 用一張舊的成功截圖存參考
+uv run python -m gas_meter test-align                    # 試對齊，存 data/align_debug.jpg，不寫資料庫
 uv run python -m gas_meter run              # 啟動排程 + 儀表板 + Discord + 欣泰（正式環境在 NAS）
 ```
 
@@ -169,7 +170,7 @@ docs/              arc42 架構文件、維運手冊
 |---|---|
 | `[camera]` | 串流（`stream` / `fallback_stream`）、逾時、重試、一次抓幾張（`frames`） |
 | `[meter]` | 整數格子位置（1280x720 座標）、比對門檻、`max_increase` |
-| `[align]` | 讀數前對齊：開關、最多找幾像素、最低分數。沒有參考圖或沒有這個區段時不對齊（預設最多 40px、分數 0.5） |
+| `[align]` | 讀數前對齊：開關、模板搜尋半徑（0 = 整張圖）、最低分數、參考圖外擴、縮放範圍。沒有參考圖或不採用時不移動格子 |
 | `[decimal]` | 小數格子位置、讀幾位、比對門檻 |
 | `[learn]` | 自動學新數字：開關、多讀的間隔、門檻 |
 | `[check]` | 合理性檢查：暖機天數、寬鬆上限、倍數、下限、容許誤差 |
@@ -189,7 +190,7 @@ docs/              arc42 架構文件、維運手冊
 
 ## 版本
 
-版本號在 `pyproject.toml` 與 `gas_meter/__init__.py`（目前 0.16.0），儀表板標題旁會顯示版本與建置時間。變更紀錄見 [docs/CHANGELOG.md](docs/CHANGELOG.md)。
+版本號在 `pyproject.toml` 與 `gas_meter/__init__.py`（目前 0.16.1），儀表板標題旁會顯示版本與建置時間。變更紀錄見 [docs/CHANGELOG.md](docs/CHANGELOG.md)。
 
 ---
 

@@ -55,7 +55,7 @@ description: 瓦斯小幫手專案（Tapo 攝影機讀瓦斯表 + Discord 週報
 
 - **自動學的整數樣本**：`templates/<數字>/auto_<讀數時間>_p<位>.png`（`learn.py`、`[learn]`）；學錯就在儀表板把那筆標誤讀（會一起刪），或直接刪檔。
 - **整數樣本**：`docker exec gas-meter python -m gas_meter label <4 位度數> --image /app/data/unknown/<檔名>.jpg`
-- **對齊參考**（攝影機小幅移動）：格子還對得上時執行 `python -m gas_meter set-align-ref`（或 `--image` 一張當時的 1280×720 成功截圖）。參考圖在 `templates/align_ref.png`，部署不會覆蓋。之後每次讀數會在 ±40px 內找這塊畫面再平移格子。
+- **對齊參考**（攝影機移動、轉角度）：格子還對得上時執行 `python -m gas_meter set-align-ref`（或 `--image` 一張當時的 1280×720 成功截圖）。參考圖在 `templates/align_ref.png`，部署不會覆蓋。`margin` 建議涵蓋外框。試對齊不寫資料庫：`python -m gas_meter test-align`。單應不受 `max_shift_px` 限制；模板後備在 NAS 上若仍是 40，大位移要把它改成 0。
 - **小數樣本**：儀表板「小數辨識」卡片，或 `POST /api/decimal/teach {"id": <讀數 id>, "digits": "46"}`
 - **手動確認讀數**：`POST /api/records/<id>/status {"status": "ok" | "rejected"}`
 - **補帳單抄表度數**（當本期瓦斯費起點，先備份 gas.db）：`docker exec gas-meter python -m gas_meter add 2026-10-25 1514 --note "帳單度數"`

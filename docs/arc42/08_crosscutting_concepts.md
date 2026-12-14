@@ -6,7 +6,7 @@
 - 不管用哪個串流，`capture.py` 都會存一張縮放成 1280x720 的 `latest.jpg`（整數用），
   並另存原始解析度的 `latest_full.jpg`（stream1 是 1920x1080，小數用；座標乘上倍率 1.5）。
 - 每次截圖連抓 `[camera] frames` 張（預設 8），取**逐像素中位數**合成一張，去掉壓縮雜訊與閃爍。
-- 讀整數之前先對齊（`align.py`、`[align]`）：有 `templates/align_ref.png` 時，在參考位置附近 ±`max_shift_px`（預設 40）用 `matchTemplate`（灰階、CLAHE）找同一塊度數窗，把整數和小數格子一起平移。沒有參考圖就完全不對齊。分數低於 `min_score` 或峰值貼著搜尋邊界時不平移，仍用原本的格子；若整數也讀不出來，狀態是 `misaligned`，截圖存 `data/misaligned/`，Discord 當天只提醒一次。
+- 讀整數之前先對齊（`align.py`、`[align]`）：有 `templates/align_ref.png` 時，先用 SIFT 特徵點和單應把畫面拉回參考座標（透視、旋轉、縮放），再以原本的格子辨識。單應通過檢查就採用。不過關才做多尺度模板比對（`max_shift_px = 0` 搜整張圖），並把格子縮放、平移，切下來的數字拉回樣本大小。沒有參考圖就完全不對齊。分數低於 `min_score` 時不採用；若整數也讀不出來，狀態是 `misaligned`，截圖存 `data/misaligned/`，Discord 當天只提醒一次。
 - 串流順序：`stream` → `fallback_stream`；每一輪都先試第一個。`retries` 是失敗後再來幾輪。
 
 ## 8.2 數字辨識（樣本比對）

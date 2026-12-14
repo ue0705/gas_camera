@@ -318,7 +318,9 @@ def build_payload(cfg: Config) -> dict:
                      "note": r.note, "image": Path(r.image).name if r.image else "",
                      "has_image": bool(record_image(cfg, r)),
                      "edited_at": r.edited_at, "orig_display": orig_display(r),
-                     "align_dx": r.align_dx, "align_dy": r.align_dy, "align_score": r.align_score}
+                     "align_dx": r.align_dx, "align_dy": r.align_dy, "align_score": r.align_score,
+                     "align_scale": r.align_scale, "align_method": r.align_method,
+                     "align_inliers": r.align_inliers}
                     for r in reversed(records[-RECORD_LIMIT:])],
     }
 

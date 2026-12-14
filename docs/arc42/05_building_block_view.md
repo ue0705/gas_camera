@@ -48,7 +48,7 @@ flowchart TB
 
 | 模組 | 職責 | 重要介面 |
 |---|---|---|
-| `align.py` | 讀數前用 `templates/align_ref.png` 在 ±`max_shift_px` 找度數窗，平移整數與小數格子；分數不夠或貼著搜尋邊界就不移 | `align_frame()`、`save_reference()`、`set-align-ref` |
+| `align.py` | 讀數前用參考圖做單應（不行再多尺度模板）把度數窗對回格子；分數不夠就不採用 | `align_frame()`、`rectify()`、`save_reference()`、`test-align` |
 | `__main__.py` | 命令列：讀一次、`label`（建整數樣本）、`templates`、`set-align-ref`、`weekly`、`htgas`、`submit`、`run` | `main()` |
 | `config.py` | 讀 `config.toml` + `.env`；儀表板改設定時只改指定的鍵、保留註解 | `load_config()`、`load_section()`、`update_config()` |
 | `capture.py` | ffmpeg 從 RTSP 抓多張畫面 → 中位數合成 → 存原始解析度與 1280x720 兩張；串流備援與重試 | `grab_frame(urls, out, timeout, retries, frames)`、`full_path()` |

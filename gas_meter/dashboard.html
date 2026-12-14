@@ -553,7 +553,10 @@ function drawReading() {
 function alignText(r) {
   if (r.align_score == null || r.align_dx == null || r.align_dy == null) return "";
   const sign = (n) => (n > 0 ? `+${n}` : String(n));
-  return `對齊 ${sign(r.align_dx)},${sign(r.align_dy)}（${Number(r.align_score).toFixed(2)}）`;
+  const scale = r.align_scale == null ? "" : ` ×${Number(r.align_scale).toFixed(2)}`;
+  const method = r.align_method === "homography" ? " 單應" : r.align_method === "template" ? " 模板" : "";
+  const inl = r.align_inliers ? ` ${r.align_inliers}點` : "";
+  return `對齊 ${sign(r.align_dx)},${sign(r.align_dy)}${scale}${method}${inl}（${Number(r.align_score).toFixed(2)}）`;
 }
 
 function rowNote(r) {

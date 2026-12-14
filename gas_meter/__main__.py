@@ -30,6 +30,8 @@
 存對齊參考（攝影機小幅移動時，讀數前會把格子跟著移；templates/ 部署時不會被覆蓋）：
   uv run python -m gas_meter set-align-ref                  # 現在截一張
   uv run python -m gas_meter set-align-ref --image a.jpg    # 用舊的成功截圖（必須是當時格子還對得上的那張）
+  uv run python -m gas_meter test-align                     # 對 data/latest.jpg 試對齊，不寫資料庫
+  uv run python -m gas_meter test-align --image a.jpg       # 印出 dx/dy/縮放/分數，並存檢查圖
 
 啟動所有背景服務（每小時排程 + 儀表板 + Discord + 欣泰）：NAS 的 Docker 跑這個
   uv run python -m gas_meter run
@@ -119,8 +121,52 @@ def cmd_set_align_ref(cfg: Config, image: Path | None) -> int:
     png, (x0, y0, x1, y1) = save_reference(gray, cfg.templates_dir, cfg.layout, cfg.decimal, load_align())
     print(f"已存對齊參考：{png.resolve()}")
     print(f"範圍（1280×720）：x {x0}–{x1}，y {y0}–{y1}")
-    print("請打開這張圖，確認整數和小數的數字都在裡面。")
+    print("請打開這張圖，確認整數和小數的數字都在裡面。外框、m³ 和 1000/100/10/1 的字最好也在圖裡。")
     return 0
+
+
+def cmd_test_align(cfg: Config, image: Path | None) -> int:
+    """對一張圖做對齊並列出結果。不寫入讀數資料庫。"""
+    import cv2
+    from .align import draw_debug
+    from .reading import take_reading
+
+    if image is None:
+        image = cfg.data_dir / "latest.jpg"
+        if not image.exists():
+            streams = [s for s in (cfg.stream, cfg.fallback_stream) if s]
+            image = grab_frame([with_stream(cfg.rtsp_url, s) for s in streams], image,
+                               cfg.timeout_sec, cfg.retries, cfg.frames)
+    out = take_reading(cfg, image, save=False)
+    aligned = out.align
+    if aligned is None or aligned.score is None:
+        why = "沒有參考圖" if aligned is None or aligned.reason == "no_ref" else "對齊已關閉"
+        print(f"沒有對齊（{why}）")
+    else:
+        kind = {"homography": "單應", "template": "模板"}.get(aligned.method, aligned.method)
+        used = "採用" if aligned.applied else f"不採用（{aligned.reason}）"
+        extra = f" 內點 {aligned.inliers}" if aligned.inliers is not None else ""
+        dx = 0 if aligned.dx is None else aligned.dx
+        dy = 0 if aligned.dy is None else aligned.dy
+        print(f"對齊：{kind} {used}  dx={dx:+d} dy={dy:+d} "
+              f"縮放 {aligned.scale or 0:.3f} 分數 {aligned.score:.2f}{extra}")
+    if out.status == "capture_failed":
+        print(out.problem, file=sys.stderr)
+        return 2
+    if out.reading is not None:
+        print(f"比對結果：{out.reading.detail()}" + ("（畫面上下顛倒，已自動轉正）" if out.reading.rotated else ""))
+    print(f"度數：{out.display or '—'}  狀態：{out.status}" + (f"（{out.problem}）" if out.problem else ""))
+    gray = load_gray(image)
+    if gray.shape[1] != 1280 or gray.shape[0] != 720:
+        gray = cv2.resize(gray, (1280, 720), interpolation=cv2.INTER_AREA)
+    debug = cfg.data_dir / "align_debug.jpg"
+    rectified = cfg.data_dir / "align_rectified.jpg"
+    if aligned is not None:
+        draw_debug(gray, aligned, cfg.layout, cfg.decimal, debug, rectified)
+        print(f"檢查圖：{debug.resolve()}")
+        if rectified.exists():
+            print(f"拉正後的度數窗：{rectified.resolve()}")
+    return 0 if aligned is not None and aligned.applied else 1
 
 
 def cmd_templates(cfg: Config) -> int:
@@ -290,6 +336,8 @@ def main() -> int:
     sub.add_parser("run", help="啟動排程 + 儀表板 + Discord + 欣泰（NAS 跑這個）")
     ar = sub.add_parser("set-align-ref", help="用目前的格子座標存對齊參考圖（templates/align_ref.png）")
     ar.add_argument("--image", type=Path, dest="align_image", help="用這張圖，不連攝影機")
+    ta = sub.add_parser("test-align", help="試對齊並存檢查圖，不寫入讀數資料庫")
+    ta.add_argument("--image", type=Path, dest="test_align_image", help="預設 data/latest.jpg")
     sc = sub.add_parser("scan-anomalies", help="找出成功讀數裡倒退或增加過快的，預設只列出")
     sc.add_argument("--apply", action="store_true", help="把找到的讀數標成可疑")
     fx = sub.add_parser("fix-unknown-decimals", help="小數讀成 ?? 卻被存成整數.0 的，預設只列出")
@@ -320,6 +368,10 @@ def main() -> int:
     if args.cmd == "set-align-ref":
         cfg = load_config(need_camera=args.align_image is None)
         return cmd_set_align_ref(cfg, args.align_image)
+    if args.cmd == "test-align":
+        need = args.test_align_image is None and not (load_config(need_camera=False).data_dir / "latest.jpg").exists()
+        cfg = load_config(need_camera=need)
+        return cmd_test_align(cfg, args.test_align_image)
     cfg = load_config(need_camera=args.image is None)
     return cmd_read(cfg, args.image, args.debug, not args.no_save)
 
