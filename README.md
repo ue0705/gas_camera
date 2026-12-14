@@ -190,7 +190,7 @@ docs/              arc42 架構文件、維運手冊
 
 ## 版本
 
-版本號在 `pyproject.toml` 與 `gas_meter/__init__.py`（目前 0.16.2），儀表板標題旁會顯示版本與建置時間。變更紀錄見 [docs/CHANGELOG.md](docs/CHANGELOG.md)。
+版本號在 `pyproject.toml` 與 `gas_meter/__init__.py`（目前 0.16.3），儀表板標題旁會顯示版本與建置時間。變更紀錄見 [docs/CHANGELOG.md](docs/CHANGELOG.md)。
 
 ---
 
