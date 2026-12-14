@@ -1,9 +1,8 @@
-"""Discord 週報：每週一中午排程讀完後，把今天和前 7 天的用量整理成一則訊息發到 Discord。
+"""Discord 週報：每週的參考時刻（預設週一 12:00）之後的那次排程讀完，整理今天和前 7 天發到 Discord。
 
-- 中午那次（含重試）成功：整理這 8 天每天中午的度數、這週用量、平均、估計瓦斯費，附上截圖
-- 中午那次失敗：一樣發週報，用目前有的資料（有幾天算幾天），開頭提醒「今天中午讀取失敗」
-- 待確認的讀數不算成功（不列入用量），會在提醒裡寫讀到多少、為什麼待確認
-- 同一週只發一次（notices 表）；Bot 在中午後才啟動、補讀的那次也會發
+- 每週只發一次（notices 表）。讀表改成每小時之後，不會每個小時各發一則
+- 那天已經有成功的排程讀數時，不把「這個時段略過」或後續失敗當成整份週報失敗
+- 待確認的讀數不算成功（不列入用量）
 - Discord Webhook 網址是機密，放在 .env 的 DISCORD_WEBHOOK_URL；沒設就不發
 
 設定在 config.toml 的 [weekly]。手動預覽 / 補發：`python -m gas_meter weekly [--send]`。
@@ -72,12 +71,13 @@ def today_schedule_ok(records: list[Record], today: date) -> Record | None:
 
 
 def failure_text(out: Outcome | None, records: list[Record], today: date) -> str:
-    """今天中午排程沒成功的原因；成功就回傳空字串。"""
+    """這次排程沒成功的原因；今天已經有成功的排程讀數、或這次成功，就回傳空字串。"""
     if out is not None and out.ok:
         return ""
+    if today_schedule_ok(records, today):
+        return ""
     if out is None:
-        return "" if today_schedule_ok(records, today) else "今天中午沒有讀到度數（排程沒有執行或沒有紀錄）"
-    retries = int(load_section("schedule").get("retry_count", 6))
+        return "今天還沒有成功的排程讀數"
     problem = (out.problem or "").strip().splitlines()
     reason = problem[-1] if problem else ""
     if out.status == "pending":
@@ -88,7 +88,7 @@ def failure_text(out: Outcome | None, records: list[Record], today: date) -> str
         "rejected": "讀到的度數不合理",
     }.get(out.status, out.status)
     detail = f"：{reason}" if reason and out.status != "capture_failed" else ""
-    return f"中午排程試了 {retries + 1} 次都沒成功，{what}{detail}"
+    return f"這次排程沒讀成功，{what}{detail}"
 
 
 # 報告種類：(標題, 這段期間, 上一段期間)
@@ -139,7 +139,7 @@ def build_message(records: list[Record], today: date, failure: str = "", days: i
         lines.append(f"{prev_name}平均每天 {prev_rate:.2f} m³，{this_name}{trend}")
 
     if week:
-        table = ["日期         中午度數    用量"]
+        table = ["日期         當日度數    用量"]
         by_day = {p.day: p for p in week}
         empty: list[date] = []
 
@@ -219,7 +219,7 @@ def send_discord(webhook: str, content: str, image: Path | None = None, timeout:
 
 
 class WeeklyReporter:
-    """接在每日排程後面：排程讀完（含重試）、或啟動補讀後呼叫 on_scheduled_reading。"""
+    """接在排程後面：參考時刻之後的那次讀完才發，每週一次。"""
 
     def __init__(self, cfg: Config, ws: WeeklySettings | None = None):
         self.cfg = cfg
@@ -230,7 +230,7 @@ class WeeklyReporter:
             return "Discord 週報已關閉"
         if not self.ws.webhook:
             return "Discord 週報：.env 沒有設定 DISCORD_WEBHOOK_URL，不會發"
-        return f"Discord 週報：每{self.ws.weekday_name}中午排程讀完後發（今天和前 {self.ws.days} 天）"
+        return f"Discord 週報：每{self.ws.weekday_name}參考時刻之後發一次（今天和前 {self.ws.days} 天）"
 
     def build(self, out: Outcome | None, today: date) -> tuple[str, Path | None]:
         records = all_records(self.cfg.data_dir)

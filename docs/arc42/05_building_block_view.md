@@ -58,10 +58,10 @@ flowchart TB
 | `billing.py` | 讀 `[billing]`：單價、基本費、幾個月一期；算本期（上一個抄表日 ~ 下一個抄表日）到目前的氣費與照目前速度的推估 | `load_billing()`、`period_estimate()`、`billing_payload()` |
 | `reading.py` | 一次完整讀數流程（截圖 → 整數 → 小數 → 檢查 → 記錄 → 處理待確認）；全域鎖 | `take_reading()` → `Outcome` |
 | `storage.py` | SQLite：讀數、聊天室、回報紀錄；自動補欄位；匯入舊 CSV | `append_record()`、`last_ok_record()`、`set_status()`… |
-| `scheduler.py` | 每日固定時間讀一次、失敗重試、啟動時補做；設定改了立即重排。還有數字沒學會時每 2 小時多讀一次 | `DailyScheduler.run()`、`reload()`、`LearnScheduler` |
+| `scheduler.py` | 預設每小時整點讀一次（`interval_min`；0 則用 `daily_times`）。失敗只在該時段內重試。啟動時補現在這個時段。主排程已經夠密時，學習排程不再另外多讀 | `DailyScheduler.run()`、`execute_slot()`、`plan_side_effects()`、`LearnScheduler` |
 | `weekly.py` | Discord 週報：整理今天和前 7 天的每日度數、用量、估計氣費；中午失敗也發並提醒；每週只發一次 | `WeeklyReporter.on_scheduled_reading()`、`send_db_report()`、`send_reading()`、`build_message()`、`send_discord()` |
 | `htgas.py` | 欣泰石油氣：查帳單歷史（`run_sync`，一天一次）；自動自報度數（`submit_reading` / `run_submit`，雙月 20 日中午讀表成功後觸發）；ddddocr 認驗證碼、送出前比對 `HTGAS_USER_ADDR_CONTAINS` | `run_sync()`、`run_submit()`、`submit_reading()`、`is_submit_day()`、`load_settings()`、`load_submit_day_settings()` |
-| `app.py` | 啟動入口：`setup_logging` + 排程 + 儀表板 + Discord 週報；排程讀完後觸發 `weekly.on_scheduled_reading`、`htgas.run_sync`、雙月 20 日的 `htgas.run_submit` | `run_app()`、`start_background_services()` |
+| `app.py` | 啟動入口。排程讀完後由 `handle_scheduled_run` 決定副作用：週報每週一次、帳單每天一次、自報度數每期一次。時段被略過不算讀數失敗 | `run_app()`、`handle_scheduled_run()` |
 | `dashboard.py` + `dashboard.html` + `logs.html` | 儀表板 API 與單頁網頁（純 HTML/SVG/JS，沒有前端框架） | `create_dashboard()`、`build_payload()` |
 
 ## 5.3 第二層：`reading.take_reading()` 內部

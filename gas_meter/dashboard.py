@@ -6,7 +6,6 @@
 import csv
 import io
 import logging
-from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -27,7 +26,6 @@ from .storage import (Record, all_htgas_bills, all_records, htgas_sync_status, g
 log = logging.getLogger("gas_bot")
 HTML = Path(__file__).with_name("dashboard.html")
 LOGS_HTML = Path(__file__).with_name("logs.html")
-NOON = 12 * 60
 
 
 @dataclass
@@ -39,24 +37,21 @@ class DailyPoint:
     display: str = ""
 
 
-def _minutes(iso: str) -> int:
-    t = datetime.fromisoformat(iso)
-    return t.hour * 60 + t.minute
-
-
 def daily_points(records: list[Record]) -> list[DailyPoint]:
-    """每天取一筆代表讀數：優先用排程那筆，沒有的話取最接近中午的成功讀數。"""
-    by_day: dict[date, list[Record]] = defaultdict(list)
+    """每天取最後一筆成功讀數。每日用量 = 當天最後一筆 − 前一天最後一筆。
+
+    一天只有一筆（舊的中午讀數）時，結果和以前一樣。
+    """
+    by_day: dict[date, Record] = {}
     for r in records:
-        if r.status == "ok" and r.number is not None:
-            by_day[datetime.fromisoformat(r.time).date()].append(r)
-    points = []
-    for day in sorted(by_day):
-        rs = by_day[day]
-        scheduled = [r for r in rs if r.source == "schedule"]
-        pick = scheduled[0] if scheduled else min(rs, key=lambda r: abs(_minutes(r.time) - NOON))
-        points.append(DailyPoint(day, pick.number, pick.time, pick.source, pick.display))  # type: ignore[arg-type]
-    return points
+        if r.status != "ok" or r.number is None:
+            continue
+        day = datetime.fromisoformat(r.time).date()
+        cur = by_day.get(day)
+        if cur is None or (r.time, r.id or 0) > (cur.time, cur.id or 0):
+            by_day[day] = r
+    return [DailyPoint(day, rec.number, rec.time, rec.source, rec.display)  # type: ignore[arg-type]
+            for day, rec in sorted(by_day.items())]
 
 
 def usage_series(points: list[DailyPoint]) -> list[dict]:
@@ -67,6 +62,28 @@ def usage_series(points: list[DailyPoint]) -> list[dict]:
         total = round(cur.reading - prev.reading, 2)
         out.append({"day": cur.day.isoformat(), "total": total, "gap_days": gap,
                     "per_day": round(total / gap, 2), "from": prev.day.isoformat()})
+    return out
+
+
+RECENT_TREND_DAYS = 14
+RECORD_LIMIT = 400  # 每小時一筆時，大約兩週又多一點
+
+
+def trend_series(records: list[Record], points: list[DailyPoint], today: date | None = None) -> list[dict]:
+    """走勢圖：最近 14 天的每一次成功讀數，更早的日子每天一點（當天最後一筆）。"""
+    today = today or date.today()
+    cutoff = today - timedelta(days=RECENT_TREND_DAYS - 1)
+    out = [{"day": p.day.isoformat(), "time": p.time, "reading": p.reading, "display": p.display,
+            "source": p.source} for p in points if p.day < cutoff]
+    for r in records:
+        if r.status != "ok" or r.number is None:
+            continue
+        t = datetime.fromisoformat(r.time)
+        if t.date() < cutoff:
+            continue
+        out.append({"day": t.date().isoformat(), "time": r.time, "reading": r.number,
+                    "display": r.display, "source": r.source})
+    out.sort(key=lambda d: (d["time"], d["reading"]))
     return out
 
 
@@ -168,13 +185,14 @@ def build_payload(cfg: Config) -> dict:
         "decimal": decimal_payload(cfg),
         "check": caps.describe(),
         "usage": usage,
+        "trend": trend_series(records, points),
         "billing": billing_payload(points, latest_ok.number if latest_ok else None,
                                    latest_ok.time if latest_ok else None, date.today()),
         "htgas": htgas_payload(cfg),
         "records": [{"id": r.id, "time": r.time, "reading": r.reading, "display": r.display, "status": r.status,
                      "source": r.source, "cells": r.cells,
                      "note": r.note, "image": Path(r.image).name if r.image else ""}
-                    for r in reversed(records[-200:])],
+                    for r in reversed(records[-RECORD_LIMIT:])],
     }
 
 
@@ -193,9 +211,13 @@ def _iso(t: datetime | None) -> str | None:
 def settings_payload(sv: Services) -> dict:
     from . import htgas as htgas_mod
 
+    from .scheduler import anchor_hm, _parse_times
+
     sched = load_section("schedule")
     times = sched.get("daily_times", ["12:00"])
-    h, m = (int(x) for x in times[0].split(":")) if times else (12, 0)
+    parsed = _parse_times(times) if times else [(12, 0)]
+    h, m = anchor_hm(parsed)
+    interval_min = int(sched.get("interval_min", 60))
     now = datetime.now()
     sch_enabled = bool(sched.get("enabled", True))
     next_record = sv.scheduler.next_run(now) if sv.scheduler and getattr(sv.scheduler, "enabled", True) else None
@@ -204,6 +226,7 @@ def settings_payload(sv: Services) -> dict:
     return {
         "daily_time": f"{h:02d}:{m:02d}",
         "daily_times": times,
+        "interval_min": interval_min,
         "schedule_enabled": sch_enabled,
         "next_record": _iso(next_record),
         "submit_enabled": submit_s.enabled,
@@ -227,8 +250,16 @@ def validate_settings(body: dict) -> tuple[dict, str | None]:
         if not (0 <= h <= 23 and 0 <= m <= 59):
             raise ValueError
     except (KeyError, ValueError):
-        return {}, "每日時間格式要是 HH:MM，例如 12:00"
-    changes: dict = {"schedule": {"daily_times": [f"{h:02d}:{m:02d}"]}}
+        return {}, "參考時間格式要是 HH:MM，例如 12:00"
+    try:
+        interval = int(body.get("interval_min", 60))
+    except (TypeError, ValueError):
+        return {}, "間隔要是整數分鐘"
+    if interval < 0 or interval > 24 * 60:
+        return {}, "間隔要在 0～1440 分鐘之間（0 = 每天只在參考時間讀一次）"
+    if 0 < interval < 10:
+        return {}, "間隔至少 10 分鐘（截圖可能要 1 分鐘，太密會和上一筆重疊）"
+    changes: dict = {"schedule": {"daily_times": [f"{h:02d}:{m:02d}"], "interval_min": interval}}
     if body.get("price_per_m3") not in (None, ""):
         try:
             price = round(float(body["price_per_m3"]), 2)

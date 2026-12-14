@@ -68,7 +68,10 @@ def period_bounds(today: date) -> tuple[date, date]:
 
 def period_estimate(points: list, latest_number: float | None, latest_time: str | None,
                     b: Billing, today: date) -> dict | None:
-    """本期到目前的用量與氣費，以及照目前速度估到期末。points 是每天一筆的確認讀數（DailyPoint）。"""
+    """本期到目前的用量與氣費，以及照目前速度估到期末。
+
+    points 是每天一筆的確認讀數（當天最後一筆）。用量用天數估算，不會因為一天有很多筆而被放大。
+    """
     if latest_number is None or not points:
         return None
     start, end = period_bounds(today)

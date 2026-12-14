@@ -6,7 +6,8 @@
 2. 增加量要合理：依過去每天的用量，算出「這段時間最多可能用多少」。
    - 平日、週六日分開算（週末通常用比較多）
    - 資料還不夠（warmup_days 天以內）時用寬鬆上限 loose_per_day
-   - 就算只隔幾分鐘，也至少給一天的額度，避免煮飯、洗澡的尖峰被誤判
+   - 間隔按實際時數比例；不到一天時另外至少留 1 度給煮飯、洗澡，
+     但不把每個小時都放大成一整天（每小時的正常增量是 0 或 0.0x，零增量也不算異常）
    超過 → 待確認。超過 [meter] max_increase → 一定是誤讀（rejected）。
 3. 待確認的讀數不拿來當比較基準。之後：
    - 有一筆合理的新讀數，而且待確認的那筆夾在中間 → 證實，改成 ok；夾不進去 → 判定誤讀
@@ -25,6 +26,10 @@ from .storage import Record
 TOL = 0.015          # 小數比對的容許誤差（滾輪轉到一半時可能差一點）
 MIN_SPAN_HOURS = 6   # 3 筆待確認讀數要跨這麼多小時才自動證實（避免同一個誤讀連拍 3 次就被當真）
 NOON = 12
+# 兩筆讀數不到一天時，除了按時數比例，再至少留這麼多度給煮飯、洗澡的尖峰。
+# 不把整段放大成「一整天的額度」：每小時一筆時，放大成一天會讓每個小時都放行將近一天的用量。
+# 1 度遠高於正常的每小時增量（多半是 0 或 0.0x），零增量也不會被當成異常。
+SHORT_SPIKE_M3 = 1.0
 
 
 def low(r: Record) -> float:
@@ -65,7 +70,11 @@ class Caps:
 
 
 def daily_rates(history: list[Record]) -> tuple[list[float], list[float]]:
-    """每天取一筆最接近中午的確認讀數，算出相鄰兩筆之間的每日用量，依平日 / 週末分開。"""
+    """每天取一筆最接近中午的確認讀數，算出相鄰兩筆之間的每日用量，依平日 / 週末分開。
+
+    一天裡有很多筆（每小時）時也先收成一天一筆，上限仍是「每天幾度」。
+    間隔不到 12 小時或超過 3 天的不拿來當樣本。
+    """
     by_day: dict = {}
     for r in history:
         if r.status != "ok" or r.number is None:
@@ -104,15 +113,22 @@ def caps_from(history: list[Record], cs: CheckSettings) -> Caps:
 
 
 def allowed(t0: datetime, t1: datetime, caps: Caps, cs: CheckSettings) -> float:
-    """t0 ~ t1 之間最多可能用幾度（至少給一天的額度）。"""
+    """t0 ~ t1 之間最多可能用幾度。
+
+    滿 24 小時：平日、週末的小時各自乘上每日上限。
+    不到 24 小時：照實際時數比例，但至少留 SHORT_SPIKE_M3（不超過當天的每日上限）
+    給一次煮飯或洗澡。零增量、以及每小時 0.0x 度的正常增量都在這個範圍裡。
+    """
     hours = max(0.0, (t1 - t0).total_seconds() / 3600)
-    we = _weekend_hours(t0, t1)
-    wd = hours - we
     if hours <= 0:
-        wd, we = 24.0, 0.0
-    elif hours < 24:  # 不足一天時按比例放大成一天
-        wd, we = wd * 24 / hours, we * 24 / hours
-    return (wd * caps.weekday + we * caps.weekend) / 24 + cs.slack
+        return caps.weekday + cs.slack
+    we = _weekend_hours(t0, t1)
+    wd = max(0.0, hours - we)
+    proportional = (wd * caps.weekday + we * caps.weekend) / 24
+    if hours < 24:
+        rate = caps.weekend if we >= wd else caps.weekday
+        proportional = max(proportional, min(rate, SHORT_SPIKE_M3))
+    return proportional + cs.slack
 
 
 @dataclass
