@@ -10,6 +10,7 @@ from datetime import datetime
 from pathlib import Path
 
 import cv2
+import numpy as np
 
 from . import check, learn, sanity
 from .capture import CaptureError, full_path, grab_frame, with_stream
@@ -35,6 +36,7 @@ class Outcome:
     decimal_reading: DecimalReading | None = None
     note: str = ""              # 額外說明（例如「小數不採用」）
     record_id: int | None = None
+    align: object | None = None  # AlignResult；沒有對齊時是 None
 
     @property
     def ok(self) -> bool:
@@ -65,12 +67,27 @@ def take_reading(cfg: Config, image: Path | None = None, save: bool = True,
         return _take_reading(cfg, image, save, retries, source)
 
 
-def _decimal_part(cfg: Config, image: Path, reading: Reading, decimal_layout) -> DecimalReading | None:
-    if decimal_layout is None:
-        return None
+def _rectified_full(image: Path, homography: np.ndarray) -> np.ndarray | None:
+    """小數用的原始解析度畫面，用同一組單應拉回參考座標。"""
+    from .align import rectify
     full = full_path(image)
     src = full if full.exists() else image
     img = cv2.imread(str(src))
+    if img is None:
+        return None
+    return rectify(img, homography)
+
+
+def _decimal_part(cfg: Config, image: Path, reading: Reading, decimal_layout,
+                  prepared: np.ndarray | None = None) -> DecimalReading | None:
+    if decimal_layout is None:
+        return None
+    if prepared is not None:
+        img = prepared
+    else:
+        full = full_path(image)
+        src = full if full.exists() else image
+        img = cv2.imread(str(src))
     if img is None:
         return None
     try:
@@ -115,27 +132,41 @@ def _take_reading(cfg: Config, image: Path | None, save: bool, retries: int | No
     gray = load_gray(image)
     if gray.shape[1] != 1280 or gray.shape[0] != 720:
         gray = cv2.resize(gray, (1280, 720), interpolation=cv2.INTER_AREA)
-    from .align import align_frame, alert_misaligned, shift_decimal, shift_layout
+    from .align import align_frame, alert_misaligned, rectify, transform_decimal, transform_layout
     aligned = align_frame(gray, cfg.templates_dir)
     layout = cfg.layout
     decimal_layout = cfg.decimal
-    if aligned.applied and aligned.dx is not None and aligned.dy is not None:
-        layout = shift_layout(cfg.layout, aligned.dx, aligned.dy)
-        decimal_layout = shift_decimal(cfg.decimal, aligned.dx, aligned.dy)
-        log.info("對齊：dx=%+d dy=%+d 分數 %.2f", aligned.dx, aligned.dy, aligned.score or 0)
+    work = gray
+    digit_scale = 1.0
+    decimal_image = None
+    if aligned.applied and aligned.method == "homography" and aligned.homography is not None:
+        work = rectify(gray, aligned.homography)
+        decimal_image = _rectified_full(image, aligned.homography)
+        log.info("對齊（單應）：dx=%+d dy=%+d 縮放 %.2f 分數 %.2f 內點 %s",
+                 aligned.dx or 0, aligned.dy or 0, aligned.scale or 1, aligned.score or 0, aligned.inliers)
+    elif aligned.applied and aligned.method == "template" and aligned.origin and aligned.dx is not None:
+        origin = (aligned.origin[0], aligned.origin[1])
+        digit_scale = aligned.scale or 1.0
+        layout = transform_layout(cfg.layout, origin, aligned.dx, aligned.dy or 0, digit_scale)
+        decimal_layout = transform_decimal(cfg.decimal, origin, aligned.dx, aligned.dy or 0, digit_scale)
+        log.info("對齊（模板）：dx=%+d dy=%+d 縮放 %.2f 分數 %.2f",
+                 aligned.dx, aligned.dy or 0, digit_scale, aligned.score or 0)
     elif aligned.reason == "low_score":
-        log.warning("對齊分數 %.2f 太低，改用原本的格子", aligned.score or 0)
+        log.warning("對齊分數 %.2f 太低（%s），改用原本的格子", aligned.score or 0, aligned.method)
     elif aligned.reason == "max_shift":
-        log.warning("對齊位移 %+d,%+d 碰到搜尋邊界，改用原本的格子", aligned.dx or 0, aligned.dy or 0)
+        log.warning("對齊位移 %+d,%+d 超出搜尋範圍，改用原本的格子", aligned.dx or 0, aligned.dy or 0)
 
     def stamp(rec: Record) -> Record:
         if aligned.score is None:
             return rec
         rec.align_dx, rec.align_dy, rec.align_score = aligned.dx, aligned.dy, aligned.score
+        rec.align_scale = aligned.scale
+        rec.align_inliers = aligned.inliers
+        rec.align_method = None if aligned.method in ("", "none") else aligned.method
         return rec
 
     templates = Templates(cfg.templates_dir)
-    reading = read_digits(gray, layout, templates)
+    reading = read_digits(work, layout, templates, digit_scale)
     text = reading.text(cfg.min_score, cfg.min_margin)
     value = reading.value(cfg.min_score, cfg.min_margin)
     history = all_records(cfg.data_dir)
@@ -146,9 +177,9 @@ def _take_reading(cfg: Config, image: Path | None, save: bool, retries: int | No
         t_last = datetime.fromisoformat(last.time)
         upper = min(math.floor(check.high(last) + check.allowed(t_last, now, caps, cfg.check)),
                     last.reading + cfg.max_increase)
-        inferred = learn.infer(oriented(gray, reading), reading, layout, templates, cfg.min_score,
+        inferred = learn.infer(oriented(work, reading), reading, layout, templates, cfg.min_score,
                                cfg.min_margin, last.reading, upper,
-                               (now - t_last).total_seconds() / 3600, cfg.learn)
+                               (now - t_last).total_seconds() / 3600, cfg.learn, digit_scale)
         value = inferred.value
     if value is None:
         saved = keep(image, "misaligned" if aligned.reason in ("low_score", "max_shift") else "unknown")
@@ -159,16 +190,17 @@ def _take_reading(cfg: Config, image: Path | None, save: bool, retries: int | No
             record(missed)
             if save:
                 alert_misaligned(cfg.data_dir, now)
-            return Outcome("misaligned", now, text=text, last=last, image=saved, reading=reading, problem=problem)
+            return Outcome("misaligned", now, text=text, last=last, image=saved, reading=reading, problem=problem,
+                           align=aligned)
         hint = f"（{inferred.reason}）" if inferred and inferred.candidates else ""
         unknown = stamp(Record(ts, None, "unknown_digit", f"讀到 {text}{hint}", str(saved)))
         unknown.digits_detail = digits_detail_json(reading)
         record(unknown)
         return Outcome("unknown_digit", now, text=text, last=last, image=saved, reading=reading,
-                       problem=f"有數字不確定：{text}{hint}")
+                       problem=f"有數字不確定：{text}{hint}", align=aligned)
 
     # 3. 小數（只保留從左邊開始有把握的位數）
-    dec = _decimal_part(cfg, image, reading, decimal_layout)
+    dec = _decimal_part(cfg, image, reading, decimal_layout, decimal_image)
     stored_value, decimals = decimal_storage(value, dec)
     cells = ""
     if dec is not None and save:
@@ -189,14 +221,15 @@ def _take_reading(cfg: Config, image: Path | None, save: bool, retries: int | No
         learn_note = f"畫面 {text}，{inferred.reason}"
         if new.status == "ok" and save and inferred.teach:
             # 通過合理性檢查、也沒有被標成可疑，才存成樣本；截圖留在 data/learned/ 方便事後檢查
-            learn.teach(templates, oriented(gray, reading), layout, inferred, f"{now:%Y%m%d_%H%M%S}")
+            learn.teach(templates, oriented(work, reading), layout, inferred, f"{now:%Y%m%d_%H%M%S}", digit_scale)
             new.image = str(keep(image, "learned"))
             taught = "、".join(f"第 {i + 1} 位={d}" for i, d in inferred.teach)
             learn_note += f"；自動學會 {taught}"
             log.info("🧠 自動學會新樣本：%s（%s → %s，%s）", taught, text, value, inferred.reason)
     align_note = ""
-    if aligned.applied and aligned.dx is not None and (aligned.dx or aligned.dy):
-        align_note = f"對齊 {aligned.dx:+d},{aligned.dy:+d}（{aligned.score:.2f}）"
+    if aligned.applied and aligned.dx is not None and (aligned.dx or aligned.dy or abs((aligned.scale or 1) - 1) > 0.01):
+        kind = "單應" if aligned.method == "homography" else "模板"
+        align_note = f"對齊 {aligned.dx:+d},{aligned.dy:+d} ×{aligned.scale or 1:.2f} {kind}（{aligned.score:.2f}）"
     note = "；".join(x for x in (verdict.reason, learn_note, score, dec_note, align_note) if x)
     if note:
         new.note = f"{new.note}；{note}" if new.note else note
@@ -234,7 +267,7 @@ def _take_reading(cfg: Config, image: Path | None, save: bool, retries: int | No
     problem = "" if ok else (suspect_reason or verdict.reason)
     out = Outcome(new.status, now, value, text, last, Path(new.image) if new.image else image,
                   problem, reading, new.decimals, dec,
-                  verdict.reason if ok else problem, rec_id)
+                  verdict.reason if ok else problem, rec_id, aligned)
     return out
 
 

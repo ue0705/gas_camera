@@ -33,9 +33,22 @@ def _crop(gray: np.ndarray, box: tuple[int, int, int, int]) -> np.ndarray:
     return gray[max(y0, 0):min(y1, h), max(x0, 0):min(x1, w)]
 
 
-def cut_cells(gray: np.ndarray, layout: DigitLayout) -> list[np.ndarray]:
-    """切出每一位數字的格子（存成樣本用）。"""
-    return [_crop(gray, layout.cell_box(i)).copy() for i in range(len(layout.centers_x))]
+def _resize_to_template(crop: np.ndarray, scale: float) -> np.ndarray:
+    """對齊把格子縮放之後，拉回樣本原本的大小再比對。scale 是畫面上的倍率。"""
+    if crop.size == 0 or abs(scale - 1.0) <= 0.02:
+        return crop
+    tw = max(1, int(round(crop.shape[1] / scale)))
+    th = max(1, int(round(crop.shape[0] / scale)))
+    if (tw, th) == (crop.shape[1], crop.shape[0]):
+        return crop
+    interp = cv2.INTER_AREA if scale > 1.0 else cv2.INTER_CUBIC
+    return cv2.resize(crop, (tw, th), interpolation=interp)
+
+
+def cut_cells(gray: np.ndarray, layout: DigitLayout, scale: float = 1.0) -> list[np.ndarray]:
+    """切出每一位數字的格子（存成樣本用）。scale 不是 1 時拉回原本大小。"""
+    return [_resize_to_template(_crop(gray, layout.cell_box(i)).copy(), scale)
+            for i in range(len(layout.centers_x))]
 
 
 class Templates:
@@ -121,17 +134,21 @@ def _match_cell(search: np.ndarray, templates: Templates) -> DigitMatch:
     return DigitMatch(ranked[0][0], ranked[0][1], second)
 
 
-def _read(gray: np.ndarray, layout: DigitLayout, templates: Templates, rotated: bool) -> Reading:
+def _read(gray: np.ndarray, layout: DigitLayout, templates: Templates, rotated: bool,
+          scale: float = 1.0) -> Reading:
     pad = layout.search_margin + TEMPLATE_INSET
-    matches = [_match_cell(_crop(gray, layout.cell_box(i, pad)), templates)
+    matches = [_match_cell(_resize_to_template(_crop(gray, layout.cell_box(i, pad)), scale), templates)
                for i in range(len(layout.centers_x))]
     return Reading(matches, rotated)
 
 
-def read_digits(gray: np.ndarray, layout: DigitLayout, templates: Templates) -> Reading:
-    """正向和轉 180° 都比對，取分數較高的那個方向（攝影機的「畫面翻轉」被切換也讀得到）。"""
-    normal = _read(gray, layout, templates, rotated=False)
-    flipped = _read(cv2.rotate(gray, cv2.ROTATE_180), layout, templates, rotated=True)
+def read_digits(gray: np.ndarray, layout: DigitLayout, templates: Templates, scale: float = 1.0) -> Reading:
+    """正向和轉 180° 都比對，取分數較高的那個方向（攝影機的「畫面翻轉」被切換也讀得到）。
+
+    scale 是對齊後畫面上的倍率。不是 1 時，格子先拉回樣本的大小再比對。
+    """
+    normal = _read(gray, layout, templates, rotated=False, scale=scale)
+    flipped = _read(cv2.rotate(gray, cv2.ROTATE_180), layout, templates, rotated=True, scale=scale)
     return flipped if flipped.mean_score > normal.mean_score else normal
 
 

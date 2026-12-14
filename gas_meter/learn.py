@@ -73,11 +73,11 @@ def centered(cell: np.ndarray, ref: tuple[float, float] | None) -> bool:
 
 def infer(gray: np.ndarray, reading: Reading, layout: DigitLayout, templates: Templates,
           min_score: float, min_margin: float, last_int: int, upper: int, gap_hours: float,
-          ls: LearnSettings) -> Inference:
+          ls: LearnSettings, scale: float = 1.0) -> Inference:
     """gray 是已經轉正的 1280x720 灰階畫面。last_int ~ upper 是可能的度數範圍。"""
     n = len(reading.matches)
     upper = min(upper, 10 ** n - 1)
-    cells = cut_cells(gray, layout)
+    cells = cut_cells(gray, layout, scale)
     ref = reference_span(templates)
     known = set(templates.known_digits)
     unsure = [i for i in range(n) if not reading.confident(i, min_score, min_margin)]
@@ -112,8 +112,9 @@ def auto_tag(stamp: str, position: int) -> str:
     return f"auto_{stamp}_p{position + 1}"
 
 
-def teach(templates: Templates, gray: np.ndarray, layout: DigitLayout, inf: Inference, stamp: str) -> list[Path]:
-    cells = cut_cells(gray, layout)
+def teach(templates: Templates, gray: np.ndarray, layout: DigitLayout, inf: Inference, stamp: str,
+          scale: float = 1.0) -> list[Path]:
+    cells = cut_cells(gray, layout, scale)
     return [templates.add(d, cells[i], auto_tag(stamp, i)) for i, d in inf.teach]
 
 

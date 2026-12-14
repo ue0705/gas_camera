@@ -93,7 +93,10 @@ EXTRA_COLUMNS = {
     "edited_at": "TEXT",                      # 最後一次手動修正的時間
     "align_dx": "INTEGER",                    # 對齊位移（像素）；沒有參考圖時是 NULL
     "align_dy": "INTEGER",
-    "align_score": "REAL",                    # 參考圖比對分數
+    "align_score": "REAL",                    # 參考圖比對分數（數字輪盤不計）
+    "align_scale": "REAL",                    # 參考塊的縮放；1 是跟當初一樣大
+    "align_method": "TEXT",                   # homography / template；沒有對齊是 NULL
+    "align_inliers": "INTEGER",               # 單應的內點數
 }
 
 _lock = threading.Lock()  # Bot、排程、儀表板在不同執行緒同時讀寫
@@ -119,6 +122,9 @@ class Record:
     align_dx: int | None = None
     align_dy: int | None = None
     align_score: float | None = None
+    align_scale: float | None = None
+    align_method: str | None = None
+    align_inliers: int | None = None
 
     @property
     def number(self) -> float | None:
@@ -210,12 +216,14 @@ def append_record(data_dir: Path, rec: Record) -> int:
         con = connect(data_dir)
         with con:
             cur = con.execute("INSERT INTO readings (time, reading, status, source, note, image, value, decimals, cells, "
-                              "digits_detail, orig_value, orig_reading, edited_at, align_dx, align_dy, align_score) "
-                              "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                              "digits_detail, orig_value, orig_reading, edited_at, align_dx, align_dy, align_score, "
+                              "align_scale, align_method, align_inliers) "
+                              "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                               (rec.time, rec.reading, rec.status, rec.source, rec.note, rec.image,
                                rec.value, rec.decimals, rec.cells, rec.digits_detail or None,
                                rec.orig_value, rec.orig_reading, rec.edited_at or None,
-                               rec.align_dx, rec.align_dy, rec.align_score))
+                               rec.align_dx, rec.align_dy, rec.align_score,
+                               rec.align_scale, rec.align_method, rec.align_inliers))
         con.close()
     rec.id = cur.lastrowid
     return rec.id  # type: ignore[return-value]
@@ -233,7 +241,10 @@ def _to_record(row: sqlite3.Row | None) -> Record | None:
                   (row["edited_at"] or "") if "edited_at" in keys else "",
                   row["align_dx"] if "align_dx" in keys else None,
                   row["align_dy"] if "align_dy" in keys else None,
-                  row["align_score"] if "align_score" in keys else None)
+                  row["align_score"] if "align_score" in keys else None,
+                  row["align_scale"] if "align_scale" in keys else None,
+                  row["align_method"] if "align_method" in keys else None,
+                  row["align_inliers"] if "align_inliers" in keys else None)
 
 
 def get_record(data_dir: Path, rec_id: int) -> Record | None:
