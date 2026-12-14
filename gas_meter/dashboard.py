@@ -317,7 +317,8 @@ def build_payload(cfg: Config) -> dict:
                      "source": r.source, "cells": r.cells,
                      "note": r.note, "image": Path(r.image).name if r.image else "",
                      "has_image": bool(record_image(cfg, r)),
-                     "edited_at": r.edited_at, "orig_display": orig_display(r)}
+                     "edited_at": r.edited_at, "orig_display": orig_display(r),
+                     "align_dx": r.align_dx, "align_dy": r.align_dy, "align_score": r.align_score}
                     for r in reversed(records[-RECORD_LIMIT:])],
     }
 
@@ -388,7 +389,7 @@ def record_image(cfg: Config, rec) -> Path | None:
     path = Path(rec.image)
     if path.is_file():
         return path
-    for folder in ("suspect", "pending", "rejected", "unknown", "learned"):
+    for folder in ("misaligned", "suspect", "pending", "rejected", "unknown", "learned"):
         cand = cfg.data_dir / folder / path.name
         if cand.is_file():
             return cand
@@ -473,7 +474,7 @@ def validate_settings(body: dict) -> tuple[dict, str | None]:
 def create_dashboard(cfg: Config, services: Services | None = None) -> Flask:
     app = Flask(__name__)
     sv = services or Services(cfg=cfg)
-    image_dirs = [cfg.data_dir / d for d in ("unknown", "rejected", "pending", "learned", "suspect")]
+    image_dirs = [cfg.data_dir / d for d in ("unknown", "rejected", "pending", "learned", "suspect", "misaligned")]
     cells_dir = cfg.data_dir / "decimal_cells"
 
     @app.get("/")
@@ -648,7 +649,7 @@ def create_dashboard(cfg: Config, services: Services | None = None) -> Flask:
         out = take_reading(cfg, source="dashboard")
         if not out.ok:
             label = {"pending": "讀數待確認", "rejected": "判定誤讀", "unknown_digit": "有數字認不出來",
-                     "capture_failed": "截圖失敗"}.get(out.status, out.status)
+                     "capture_failed": "截圖失敗", "misaligned": "攝影機可能被移動了"}.get(out.status, out.status)
             return jsonify({"error": f"{label}，沒有發出去：{out.display} {out.problem or out.text}".strip()}), 200
         err = sv.weekly.send_reading(out)
         return jsonify({"value": out.display, "discord": "sent" if err is None else err})

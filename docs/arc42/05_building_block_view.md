@@ -48,7 +48,8 @@ flowchart TB
 
 | 模組 | 職責 | 重要介面 |
 |---|---|---|
-| `__main__.py` | 命令列：讀一次、`label`（建整數樣本）、`templates`、`weekly`、`htgas`、`submit`、`run` | `main()` |
+| `align.py` | 讀數前用 `templates/align_ref.png` 在 ±`max_shift_px` 找度數窗，平移整數與小數格子；分數不夠或貼著搜尋邊界就不移 | `align_frame()`、`save_reference()`、`set-align-ref` |
+| `__main__.py` | 命令列：讀一次、`label`（建整數樣本）、`templates`、`set-align-ref`、`weekly`、`htgas`、`submit`、`run` | `main()` |
 | `config.py` | 讀 `config.toml` + `.env`；儀表板改設定時只改指定的鍵、保留註解 | `load_config()`、`load_section()`、`update_config()` |
 | `capture.py` | ffmpeg 從 RTSP 抓多張畫面 → 中位數合成 → 存原始解析度與 1280x720 兩張；串流備援與重試 | `grab_frame(urls, out, timeout, retries, frames)`、`full_path()` |
 | `digits.py` | 整數：切格子、和 `templates/0~9` 比對、自動判斷畫面是否上下顛倒 | `read_digits()`、`Templates`、`Reading` |
@@ -56,7 +57,7 @@ flowchart TB
 | `learn.py` | 整數有 `?` 時用上一筆確認讀數推算度數、檢查字是否在格子中間、自動存 `auto_` 樣本；誤讀時刪掉 | `infer()`、`teach()`、`forget()` |
 | `check.py` | 合理性檢查：依歷史用量算上限、判定 ok / pending / rejected、用後續讀數證實或推翻待確認讀數 | `caps_from()`、`judge()`、`resolve()` |
 | `billing.py` | 讀 `[billing]`：單價、基本費、幾個月一期；算本期（上一個抄表日 ~ 下一個抄表日）到目前的氣費與照目前速度的推估 | `load_billing()`、`period_estimate()`、`billing_payload()` |
-| `reading.py` | 一次完整讀數流程（截圖 → 整數 → 小數 → 檢查 → 記錄 → 處理待確認）；全域鎖 | `take_reading()` → `Outcome` |
+| `reading.py` | 一次完整讀數流程（截圖 → 對齊 → 整數 → 小數 → 檢查 → 記錄 → 處理待確認）；全域鎖 | `take_reading()` → `Outcome` |
 | `storage.py` | SQLite：讀數、聊天室、回報紀錄；自動補欄位；匯入舊 CSV | `append_record()`、`last_ok_record()`、`set_status()`… |
 | `scheduler.py` | 預設每小時整點讀一次（`interval_min`；0 則用 `daily_times`）。失敗只在該時段內重試。啟動時補現在這個時段。主排程已經夠密時，學習排程不再另外多讀 | `DailyScheduler.run()`、`execute_slot()`、`plan_side_effects()`、`LearnScheduler` |
 | `weekly.py` | Discord 週報：整理今天和前 7 天的每日度數、用量、估計氣費；中午失敗也發並提醒；每週只發一次 | `WeeklyReporter.on_scheduled_reading()`、`send_db_report()`、`send_reading()`、`build_message()`、`send_discord()` |
@@ -105,7 +106,7 @@ erDiagram
         int reading "整數部分"
         real value "含小數"
         text decimals "讀到的小數位，例如 46"
-        text status "ok / pending / rejected / unknown_digit / capture_failed"
+        text status "ok / pending / suspect / misaligned / rejected / unknown_digit / capture_failed"
         text source "schedule / line / cli / dashboard / report / manual / learn"
         text note
         text image "有問題時保留的截圖"
