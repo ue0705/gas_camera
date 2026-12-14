@@ -1,0 +1,128 @@
+"""小數讀成 ?? 時不要編成 .0，倒退檢查只比整數。"""
+
+import tempfile
+import unittest
+from pathlib import Path
+
+from gas_meter.dashboard import daily_points
+from gas_meter.reading import decimal_storage
+from gas_meter.sanity import SanitySettings, find_anomalies, reason_for
+from gas_meter.storage import (
+    Record, append_record, clear_fabricated_unknown_decimals, connect, db_path, edit_record, get_record,
+)
+from gas_meter import storage
+
+
+def fake_dec(text, known):
+    return type("D", (), {"text": text, "known": known})()
+
+
+def rec(ts, reading, value, decimals="", note="", status="ok", edited_at=""):
+    return Record(ts, reading, status, note=note, value=value, decimals=decimals, edited_at=edited_at)
+
+
+class StorageTests(unittest.TestCase):
+    def test_unknown_decimals_are_not_stored_as_point_zero(self):
+        value, decimals = decimal_storage(1533, fake_dec("??", ""))
+        self.assertIsNone(value)
+        self.assertEqual(decimals, "??")
+        partial, partial_dec = decimal_storage(1533, fake_dec("4?", "4"))
+        self.assertIsNone(partial)
+        self.assertEqual(partial_dec, "4?")
+        full, full_dec = decimal_storage(1533, fake_dec("46", "46"))
+        self.assertEqual(full, 1533.46)
+        self.assertEqual(full_dec, "46")
+
+    def test_display_and_number_fall_back_to_integer(self):
+        row = rec("2026-12-11T18:18:00", 1533, None, decimals="??", note="小數 ??")
+        self.assertEqual(row.display, "1533.??")
+        self.assertEqual(row.number, 1533.0)
+        self.assertEqual(row.resolution, 1.0)
+        known = rec("2026-12-11T12:00:00", 1533, 1533.46, decimals="46")
+        self.assertEqual(known.display, "1533.46")
+        self.assertEqual(known.resolution, 0.01)
+
+    def test_append_and_migrate_keep_null_value(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            data = Path(tmp)
+            rid = append_record(data, rec("2026-12-11T18:18:00", 1533, None, decimals="??", note="小數 ??"))
+            saved = get_record(data, rid)
+            self.assertIsNone(saved.value)
+            self.assertEqual(saved.display, "1533.??")
+            storage._migrated.discard(db_path(data))
+            connect(data).close()
+            self.assertIsNone(get_record(data, rid).value)
+
+            # 真正只有整數、value 還沒補上的舊列，遷移仍會補上
+            con = connect(data)
+            with con:
+                con.execute("INSERT INTO readings (time, reading, status, source, note, image, decimals) "
+                            "VALUES ('2026-01-01T12:00:00', 1500, 'ok', 'cli', '', '', '')")
+            con.close()
+            storage._migrated.discard(db_path(data))
+            connect(data).close()
+            legacy = [r for r in __import__("gas_meter.storage", fromlist=["all_records"]).all_records(data)
+                      if r.reading == 1500][0]
+            self.assertEqual(legacy.value, 1500.0)
+
+
+class SanityTests(unittest.TestCase):
+    def setUp(self):
+        self.settings = SanitySettings()
+
+    def test_unread_decimals_are_not_a_backwards_reading(self):
+        prior = rec("2026-12-11T12:00:00", 1533, 1533.46, decimals="46")
+        unread = rec("2026-12-11T18:18:00", 1533, 1533.0, note="小數 ??")
+        marked = rec("2026-12-11T18:18:00", 1533, None, decimals="??")
+        self.assertIsNone(reason_for(unread, prior, self.settings))
+        self.assertIsNone(reason_for(marked, prior, self.settings))
+        found = find_anomalies([prior, unread, marked], self.settings)
+        self.assertEqual(found, [])
+
+    def test_integer_decrease_is_still_backwards_when_decimals_unknown(self):
+        prior = rec("2026-12-11T12:00:00", 1534, 1534.20, decimals="20")
+        new = rec("2026-12-11T18:18:00", 1533, None, decimals="??")
+        self.assertEqual(reason_for(new, prior, self.settings), "倒退：上一筆 1534.20")
+
+    def test_known_decimals_still_compare_the_fraction(self):
+        prior = rec("2026-12-11T12:00:00", 1533, 1533.46, decimals="46")
+        new = rec("2026-12-11T18:18:00", 1533, 1533.20, decimals="20")
+        self.assertEqual(reason_for(new, prior, self.settings), "倒退：上一筆 1533.46")
+
+    def test_rate_check_adds_one_when_fraction_is_missing(self):
+        prior = rec("2026-12-14T12:00:00", 1533, None, decimals="??")
+        plus_two = rec("2026-12-14T13:00:00", 1535, None, decimals="??")
+        plus_four = rec("2026-12-14T13:00:00", 1537, None, decimals="??")
+        self.assertIsNone(reason_for(plus_two, prior, self.settings))
+        self.assertIn("增加過快", reason_for(plus_four, prior, self.settings))
+        # 兩邊都有小數：1 小時增加 3 度仍是過快，不多給那 1 度
+        exact_prior = rec("2026-12-14T12:00:00", 100, 100.0, decimals="00")
+        exact_new = rec("2026-12-14T13:00:00", 103, 103.0, decimals="00")
+        self.assertIn("增加過快", reason_for(exact_new, exact_prior, self.settings))
+
+
+class CleanupTests(unittest.TestCase):
+    def test_dry_run_lists_and_apply_clears_value_but_skips_edits(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            data = Path(tmp)
+            bad = append_record(data, rec("2026-12-11T18:18:00", 1533, 1533.0, note="min score 0.98；小數 ??"))
+            other = append_record(data, rec("2026-12-11T19:00:00", 1533, 1533.0, note="小數 ??", edited_at="2026-12-14T01:00:00"))
+            real = append_record(data, rec("2026-12-11T12:00:00", 1533, 1533.46, decimals="46"))
+            listed = clear_fabricated_unknown_decimals(data, apply=False)
+            self.assertEqual([r.id for r in listed], [bad])
+            self.assertEqual(get_record(data, bad).value, 1533.0)
+            clear_fabricated_unknown_decimals(data, apply=True)
+            fixed = get_record(data, bad)
+            self.assertIsNone(fixed.value)
+            self.assertEqual(fixed.decimals, "??")
+            self.assertEqual(fixed.display, "1533.??")
+            self.assertEqual(get_record(data, other).value, 1533.0)
+            self.assertEqual(get_record(data, real).value, 1533.46)
+            self.assertEqual(fixed.number, 1533.0)
+            # 同一天取最後一筆：小數不明時用量用整數，不用假的 .0 去和 1533.46 比大小
+            points = daily_points([get_record(data, real), fixed])
+            self.assertEqual([p.reading for p in points], [1533.0])
+
+
+if __name__ == "__main__":
+    unittest.main()

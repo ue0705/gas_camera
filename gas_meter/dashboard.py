@@ -599,7 +599,8 @@ def create_dashboard(cfg: Config, services: Services | None = None) -> Flask:
         w = csv.writer(buf)
         w.writerow(["time", "reading", "value", "status", "source", "note", "image"])
         for r in all_records(cfg.data_dir):
-            w.writerow([r.time, "" if r.reading is None else r.reading, r.display, r.status, r.source, r.note, r.image])
+            value = "" if r.value is None else r.value
+            w.writerow([r.time, "" if r.reading is None else r.reading, value, r.status, r.source, r.note, r.image])
         name = f"gas_readings_{date.today():%Y%m%d}.csv"
         return Response("﻿" + buf.getvalue(), mimetype="text/csv",  # BOM 讓 Excel 正確顯示中文
                         headers={"Content-Disposition": f"attachment; filename={name}"})

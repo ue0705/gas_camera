@@ -121,16 +121,30 @@ class Record:
             return self.value
         return None if self.reading is None else float(self.reading)
 
+    def decimals_unknown(self) -> bool:
+        """小數沒讀全：欄位裡有 ?，或備註寫了「小數 ??」。這種讀數的 value 不該是 .0。"""
+        dec = self.decimals or ""
+        if "?" in dec:
+            return True
+        note = self.note or ""
+        return "小數 ?" in note or "小數??" in note
+
     @property
     def display(self) -> str:
-        """顯示用：1533.46、1533.4、1533。"""
+        """顯示用：1533.46、1533.4、1533、1533.??（小數沒讀到）。"""
         if self.reading is None:
             return ""
+        if self.decimals and "?" in self.decimals:
+            return f"{self.reading}.{self.decimals}"
+        if self.decimals_unknown():
+            return f"{self.reading}.??"
         return f"{self.reading}.{self.decimals}" if self.decimals else str(self.reading)
 
     @property
     def resolution(self) -> float:
-        """這筆讀數的精度：讀到兩位小數是 0.01，只有整數是 1。"""
+        """這筆讀數的精度：讀到兩位小數是 0.01；小數不明或只有整數是 1。"""
+        if not self.decimals or self.decimals_unknown():
+            return 1.0
         return 10.0 ** -len(self.decimals)
 
 
@@ -160,7 +174,11 @@ def _migrate(con: sqlite3.Connection) -> None:
         for name, decl in EXTRA_COLUMNS.items():
             if name not in have:
                 con.execute(f"ALTER TABLE readings ADD COLUMN {name} {decl}")
-        con.execute("UPDATE readings SET value = reading WHERE value IS NULL AND reading IS NOT NULL")
+        # 小數讀成 ?? 時 value 要留 NULL，不能補成整數.0（否則會被當成比 1533.46 還小）
+        con.execute("UPDATE readings SET value = reading WHERE value IS NULL AND reading IS NOT NULL "
+                    "AND INSTR(COALESCE(decimals, ''), '?') = 0 "
+                    "AND INSTR(COALESCE(note, ''), '小數 ?') = 0 "
+                    "AND INSTR(COALESCE(note, ''), '小數??') = 0")
 
 
 def _import_legacy_csv(con: sqlite3.Connection, data_dir: Path) -> None:
@@ -179,7 +197,8 @@ def _import_legacy_csv(con: sqlite3.Connection, data_dir: Path) -> None:
 
 
 def append_record(data_dir: Path, rec: Record) -> int:
-    if rec.value is None and rec.reading is not None:
+    # 小數不明時不要把 value 補成整數.0
+    if rec.value is None and rec.reading is not None and not rec.decimals_unknown():
         rec.value = float(rec.reading)
     with _lock:
         con = connect(data_dir)
@@ -255,6 +274,40 @@ def _prior_ok_row(con: sqlite3.Connection, before_time: str, exclude_id: int | N
         row = con.execute("SELECT * FROM readings WHERE status = 'ok' AND time < ? AND id != ? "
                           "ORDER BY time DESC, id DESC LIMIT 1", (before_time, exclude_id)).fetchone()
     return _to_record(row)
+
+
+def is_fabricated_unknown_decimal(rec: Record) -> bool:
+    """小數沒讀到，但 value 被寫成整數.0。手動修正過的不算。"""
+    if rec.edited_at or rec.reading is None or rec.value is None:
+        return False
+    if not rec.decimals_unknown():
+        return False
+    return abs(float(rec.value) - float(rec.reading)) < 1e-6
+
+
+def clear_fabricated_unknown_decimals(data_dir: Path, apply: bool = False) -> list[Record]:
+    """找出 value 被編成 .0 的「小數 ??」讀數。apply 時把 value 清成 NULL，並把小數欄標成 ??。"""
+    import re
+    found = [r for r in all_records(data_dir) if is_fabricated_unknown_decimal(r)]
+    if not apply:
+        return found
+    pat = re.compile(r"小數\s*([0-9?]*)")
+    with _lock:
+        con = connect(data_dir)
+        with con:
+            for rec in found:
+                if rec.id is None:
+                    continue
+                dec = rec.decimals or ""
+                if "?" not in dec:
+                    matched = pat.search(rec.note or "")
+                    token = matched.group(1) if matched else ""
+                    dec = token if "?" in token else "??"
+                con.execute("UPDATE readings SET value = NULL, decimals = ? "
+                            "WHERE id = ? AND (edited_at IS NULL OR edited_at = '')",
+                            (dec, rec.id))
+        con.close()
+    return found
 
 
 def prior_ok_before(data_dir: Path, before_time: str, exclude_id: int | None = None) -> Record | None:

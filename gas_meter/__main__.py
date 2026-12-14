@@ -132,6 +132,23 @@ def cmd_add(cfg: Config, day: str, value: str, at: str, note: str) -> int:
     return 0
 
 
+def cmd_fix_unknown_decimals(cfg: Config, apply: bool) -> int:
+    from .storage import clear_fabricated_unknown_decimals, get_record
+    found = clear_fabricated_unknown_decimals(cfg.data_dir, apply=apply)
+    if not found:
+        print("沒有發現小數不明卻被存成整數.0 的讀數。")
+        return 0
+    for rec in found:
+        after = get_record(cfg.data_dir, rec.id) if apply and rec.id is not None else rec
+        shown = after.display if after else rec.display
+        print(f"{rec.time}  id={rec.id}  {rec.value} → {shown}  {rec.note}")
+    if not apply:
+        print(f"共 {len(found)} 筆。加 --apply 會把 value 清成空白，不改已經手動修正的。")
+        return 0
+    print(f"已清掉 {len(found)} 筆的假 .0。")
+    return 0
+
+
 def cmd_scan(cfg: Config, apply: bool) -> int:
     from .sanity import find_anomalies, load_sanity
     from .storage import all_records, set_status
@@ -247,6 +264,8 @@ def main() -> int:
     sub.add_parser("run", help="啟動排程 + 儀表板 + Discord + 欣泰（NAS 跑這個）")
     sc = sub.add_parser("scan-anomalies", help="找出成功讀數裡倒退或增加過快的，預設只列出")
     sc.add_argument("--apply", action="store_true", help="把找到的讀數標成可疑")
+    fx = sub.add_parser("fix-unknown-decimals", help="小數讀成 ?? 卻被存成整數.0 的，預設只列出")
+    fx.add_argument("--apply", action="store_true", help="把這些讀數的 value 清成空白（不改手動修正過的）")
 
     args = ap.parse_args()
 
@@ -268,6 +287,8 @@ def main() -> int:
         return cmd_submit(load_config(need_camera=False), args.value, args.dry_run)
     if args.cmd == "scan-anomalies":
         return cmd_scan(load_config(need_camera=False), args.apply)
+    if args.cmd == "fix-unknown-decimals":
+        return cmd_fix_unknown_decimals(load_config(need_camera=False), args.apply)
     cfg = load_config(need_camera=args.image is None)
     return cmd_read(cfg, args.image, args.debug, not args.no_save)
 

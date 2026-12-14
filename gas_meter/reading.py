@@ -140,14 +140,13 @@ def _take_reading(cfg: Config, image: Path | None, save: bool, retries: int | No
 
     # 3. 小數（只保留從左邊開始有把握的位數）
     dec = _decimal_part(cfg, image, reading)
-    decimals = dec.known if dec else ""
+    stored_value, decimals = decimal_storage(value, dec)
     cells = ""
     if dec is not None and save:
         cells = save_cells(dec, cfg.data_dir / "decimal_cells", f"{now:%Y%m%d_%H%M%S}")
 
     # 4. 合理性檢查（和上一筆確認過的讀數比，依過去用量算出合理範圍）
-    new = Record(ts, value, "", value=value + (int(decimals) / 10 ** len(decimals) if decimals else 0.0),
-                 decimals=decimals, cells=cells)
+    new = Record(ts, value, "", value=stored_value, decimals=decimals, cells=cells)
     verdict = check.judge(new, last, caps, cfg.check, cfg.max_increase)
     if verdict.drop_decimals:
         new.decimals, new.value = "", float(value)
@@ -204,6 +203,18 @@ def _take_reading(cfg: Config, image: Path | None, save: bool, retries: int | No
                   problem, reading, new.decimals, dec,
                   verdict.reason if ok else problem, rec_id)
     return out
+
+
+def decimal_storage(integer: int, dec) -> tuple[float | None, str]:
+    """小數有 ? 時不編成 .0：value 留 None，decimals 保留 '??' 或 '4?'。
+
+    完全讀到才把小數加進 value。沒有小數讀數時，value 就是整數。
+    """
+    if dec is not None and "?" in dec.text:
+        return None, dec.text
+    decimals = dec.known if dec else ""
+    extra = int(decimals) / 10 ** len(decimals) if decimals else 0.0
+    return float(integer) + extra, decimals
 
 
 def digits_detail_json(reading: Reading) -> str:
