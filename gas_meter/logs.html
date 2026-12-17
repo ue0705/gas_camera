@@ -9,38 +9,103 @@
   document.documentElement.dataset.theme = localStorage.getItem("gas-theme") === "light" ? "light" : "dark";
 </script>
 <style>
-  :root { color-scheme: light; --page: #f9f9f9; --surface: #ffffff; --text: #191919; --muted: #666666;
-    --border: rgba(11,11,11,.10); --grid: #e7e7e7; --warning: #fbb315; --critical: #dc3c3d; --good: #0aac23; }
-  :root[data-theme="dark"] { color-scheme: dark; --page: #0b0b0b; --surface: #191919; --text: #efefef; --muted: #9c9c9c;
-    --border: rgba(255,255,255,.10); --grid: #303030; }
+  /* 和儀表板同一套綠能插畫風的色彩與字體（dashboard.html） */
+  :root {
+    color-scheme: light;
+    --font-body: -apple-system, BlinkMacSystemFont, "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", "Segoe UI", system-ui, sans-serif;
+    --font-round: ui-rounded, "SF Pro Rounded", "Arial Rounded MT Bold", "Yuanti TC", "PingFang TC", "Noto Sans TC", system-ui, sans-serif;
+    --page: #f6f2e6; --page-tint-a: rgba(186, 224, 196, .60); --page-tint-b: rgba(247, 214, 140, .38);
+    --surface: #fffdf7; --surface-2: #f3efe1; --text: #1f3a2c; --muted: #5a6f61;
+    --border: #e4decb; --border-strong: #d3ccb4; --accent: #2c6a4d; --leaf: #4f9f6c;
+    --button-bg: #2c6a4d; --button-text: #fffdf7; --btn-edge: #d9d2bb; --sun: #f6c14e;
+    --focus-ring: rgba(79, 159, 108, .35);
+    --warning: #e0a12e; --warning-bg: #fbeecb; --warning-ink: #8a5a00;
+    --critical: #cf4a3f; --critical-bg: #f8d9d4; --critical-ink: #a8322a;
+    --shadow-card: 0 1px 0 rgba(44, 106, 77, .05), 0 16px 30px -22px rgba(44, 106, 77, .40);
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --page: #0d1914; --page-tint-a: rgba(47, 125, 87, .22); --page-tint-b: rgba(246, 215, 122, .05);
+    --surface: #15261f; --surface-2: #1b3028; --text: #e9f1e4; --muted: #9cb4a5;
+    --border: #27413a; --border-strong: #35544a; --accent: #7ad6a0; --leaf: #62cf98;
+    --button-bg: #62cf98; --button-text: #0d1914; --btn-edge: #0a1410; --sun: #f6e7a8;
+    --focus-ring: rgba(98, 207, 152, .35);
+    --warning: #f0c060; --warning-bg: rgba(240, 192, 96, .16); --warning-ink: #f3cc7a;
+    --critical: #f0786c; --critical-bg: rgba(240, 120, 108, .16); --critical-ink: #f59a90;
+    --shadow-card: 0 1px 0 rgba(255, 255, 255, .02), 0 18px 34px -24px rgba(0, 0, 0, .8);
+  }
   * { box-sizing: border-box; }
-  body { margin: 0; background: var(--page); color: var(--text);
-    font: 15px/1.5 system-ui, -apple-system, "PingFang TC", "Segoe UI", sans-serif; padding: 24px 16px; }
-  .wrap { max-width: 1080px; margin: 0 auto; }
-  header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 14px; }
-  h1 { font-size: 22px; margin: 0; flex: 1 1 auto; }
-  .btn { font: inherit; font-size: 14px; border: 1px solid var(--border); border-radius: 8px; padding: 7px 14px;
-    background: var(--surface); color: var(--text); cursor: pointer; text-decoration: none; }
-  label { font-size: 14px; color: var(--muted); display: inline-flex; gap: 6px; align-items: center; }
-  input[type=search] { font: inherit; font-size: 14px; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--border);
-    background: var(--surface); color: var(--text); min-width: 160px; }
-  .log { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 12px 0;
-    font: 13px/1.6 ui-monospace, "SF Mono", Menlo, monospace; overflow-x: auto; }
-  .log div { padding: 0 14px; white-space: pre-wrap; word-break: break-all; border-left: 3px solid transparent; }
-  .log .WARNING { border-left-color: var(--warning); }
-  .log .ERROR, .log .CRITICAL { border-left-color: var(--critical); }
-  .lvl { font-weight: 600; }
+  body {
+    margin: 0; color: var(--text); min-height: 100vh;
+    background:
+      radial-gradient(900px 520px at 6% -6%, var(--page-tint-a), transparent 62%),
+      radial-gradient(760px 440px at 100% -4%, var(--page-tint-b), transparent 60%),
+      var(--page);
+    font: 15px/1.55 var(--font-body); padding: 26px 18px 48px;
+    -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale;
+  }
+  .wrap { max-width: 1100px; margin: 0 auto; }
+  :focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
+  .sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
+  .ico { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 14px; margin-bottom: 14px; }
+  .brand { display: flex; align-items: center; gap: 14px; flex: 1 1 240px; min-width: 0; }
+  .logo { width: 50px; height: 50px; flex: none; filter: drop-shadow(0 6px 8px rgba(44, 106, 77, .22)); }
+  h1 { font-family: var(--font-round); font-size: 25px; font-weight: 700; letter-spacing: .03em; line-height: 1.2; margin: 0; }
+  .btn {
+    font-family: var(--font-round); font-size: 14px; font-weight: 600; letter-spacing: .02em; line-height: 1.2;
+    border: 1.5px solid var(--border-strong); border-radius: 999px; padding: 8px 16px; min-height: 38px;
+    background: var(--surface); color: var(--text); cursor: pointer; text-decoration: none;
+    display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+    box-shadow: 0 2px 0 var(--btn-edge);
+    transition: transform .15s ease, box-shadow .15s ease, border-color .15s ease, color .15s ease;
+  }
+  .btn:hover { transform: translateY(-1px); border-color: var(--leaf); color: var(--accent); box-shadow: 0 3px 0 var(--btn-edge); }
+  .btn:active { transform: translateY(2px); box-shadow: 0 0 0 var(--btn-edge); }
+  label { font-size: 14px; color: var(--muted); display: inline-flex; gap: 7px; align-items: center; }
+  input[type=checkbox] { accent-color: var(--button-bg); width: 16px; height: 16px; }
+  input[type=search] {
+    font: inherit; font-size: 14px; padding: 8px 16px; min-height: 38px; min-width: 260px; flex: 1 1 260px; max-width: 420px;
+    border-radius: 999px; border: 1.5px solid var(--border-strong); background: var(--surface); color: var(--text);
+    transition: border-color .15s ease, box-shadow .15s ease;
+  }
+  input[type=search]:focus { outline: none; border-color: var(--leaf); box-shadow: 0 0 0 4px var(--focus-ring); }
   .muted { color: var(--muted); font-size: 13px; }
+  .log {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 22px; padding: 14px 0;
+    box-shadow: var(--shadow-card);
+    font: 13px/1.65 ui-monospace, "SF Mono", Menlo, Consolas, monospace; overflow-x: auto;
+  }
+  .log div { padding: 1px 18px 1px 15px; white-space: pre-wrap; word-break: break-all; border-left: 4px solid transparent; }
+  .log div:hover { background: var(--surface-2); }
+  .log .WARNING { border-left-color: var(--warning); background: color-mix(in srgb, var(--warning-bg) 55%, transparent); }
+  .log .ERROR, .log .CRITICAL { border-left-color: var(--critical); background: color-mix(in srgb, var(--critical-bg) 60%, transparent); }
+  .lv { font: 600 11px/1.3 var(--font-body); padding: 1px 8px; border-radius: 999px; margin-right: 4px; vertical-align: 1px; }
+  .lv.warn { background: var(--warning-bg); color: var(--warning-ink); }
+  .lv.bad { background: var(--critical-bg); color: var(--critical-ink); }
 </style>
 </head>
 <body>
+<svg class="sprite" aria-hidden="true" focusable="false">
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.500V5M12 19v2.500M2.500 12H5M19 12h2.500M5.300 5.300l1.800 1.800M16.900 16.900l1.800 1.800M5.300 18.700l1.800-1.800M16.900 7.100l1.800-1.800"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.300A8.500 8.500 0 1 1 9.700 4a7 7 0 0 0 10.300 10.300z"/></symbol>
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 11.500 12 4.500l8 7"/><path d="M6.500 10v9.500h11V10"/></symbol>
+</svg>
 <div class="wrap">
   <header>
-    <h1>執行紀錄</h1>
+    <div class="brand">
+      <svg class="logo" viewBox="0 0 48 48" aria-hidden="true" focusable="false">
+        <rect width="48" height="48" rx="15" fill="var(--button-bg)"/>
+        <path d="M11 37c0-17 10-27 27-27 0 17-10 27-27 27z" fill="var(--button-text)"/>
+        <path d="M13.500 34.500c5-9 10.500-14.500 18-18.500" fill="none" stroke="var(--button-bg)" stroke-width="2.200" stroke-linecap="round"/>
+        <path d="M31 23.500c3.200 3.400 5.500 6.100 5.500 9.300a5.500 5.500 0 0 1-11 0c0-2.300 1.200-4 2.600-5.500.3 1.500 1 2.300 1.900 2.400.7-2 .4-4.100 1-6.200z" fill="var(--sun)" stroke="var(--button-bg)" stroke-width="1.600" stroke-linejoin="round"/>
+      </svg>
+      <h1>執行紀錄</h1>
+    </div>
     <input type="search" id="q" placeholder="篩選，例如 排程、Discord、欣泰、失敗" aria-label="篩選紀錄">
     <label><input type="checkbox" id="auto" checked> 每 5 秒自動更新</label>
-    <a class="btn" href="/">回儀表板</a>
-    <button class="btn" id="themeBtn" type="button">☀️ 日間</button>
+    <a class="btn" href="/"><svg class="ico" aria-hidden="true"><use href="#i-home"/></svg>回儀表板</a>
+    <button class="btn" id="themeBtn" type="button"></button>
   </header>
   <p class="muted" id="info">讀取中…</p>
   <div class="log" id="log" role="log" aria-live="polite"></div>
@@ -56,7 +121,7 @@ function render() {
   $("log").innerHTML = shown.map((l) => {
     const m = l.match(/^(\S+ \S+) (INFO|WARNING|ERROR|CRITICAL) (.*)$/);
     if (!m) return `<div>${esc(l)}</div>`;
-    const tag = { INFO: "", WARNING: "⚠️ ", ERROR: "❌ ", CRITICAL: "❌ " }[m[2]];
+    const tag = { INFO: "", WARNING: '<span class="lv warn">警告</span>', ERROR: '<span class="lv bad">錯誤</span>', CRITICAL: '<span class="lv bad">錯誤</span>' }[m[2]];
     return `<div class="${m[2]}"><span class="muted">${m[1]}</span> ${tag}${esc(m[3])}</div>`;
   }).join("") || '<div class="muted">沒有符合的紀錄</div>';
   if (atBottom) window.scrollTo(0, document.body.scrollHeight);
@@ -75,7 +140,7 @@ load().then(() => window.scrollTo(0, document.body.scrollHeight));
 function renderThemeBtn() {
   const dark = document.documentElement.dataset.theme !== "light";
   const b = document.getElementById("themeBtn");
-  b.textContent = dark ? "☀️ 日間" : "🌙 夜色";
+  b.innerHTML = `<svg class="ico" aria-hidden="true"><use href="#i-${dark ? "sun" : "moon"}"/></svg>${dark ? "日間" : "夜色"}`;
   b.setAttribute("aria-label", dark ? "切換成日間模式" : "切換成夜色模式");
 }
 document.getElementById("themeBtn").addEventListener("click", () => {

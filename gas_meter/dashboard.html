@@ -9,597 +9,610 @@
   document.documentElement.dataset.theme = localStorage.getItem("gas-theme") === "light" ? "light" : "dark";
 </script>
 <style>
-  /* ---------- 工業控制室風樣式語彙 ----------
-     - 色票：鋼鐵深藍灰底 + 琥珀警示色 + 示波器青色
-     - 字型：hero 用 SF Mono / ui-monospace（技術讀數感）；body 用 condensed sans
-     - 直角邊框、1 px hairline、面板底色略偏冷
-     - 狀態點：發光的 LED
-     - 分段控制：方形按鈕、琥珀色反白
-  */
+  /* ============ 綠能插畫風 ============
+     日間：奶油紙色底、森林綠墨色、太陽黃和天空藍點綴。夜色：深林夜空、月光。
+     主視覺是一張山丘＋風機＋太陽能小屋的 SVG 風景，顏色全部走 CSS 變數，跟著日夜切換。
+     數字和標題用圓體（Safari 是 SF Rounded，其他瀏覽器退到 Arial Rounded / 圓體-繁）。 */
   .viz-root {
     color-scheme: light;
-    --page: #dfe4ea;
-    --surface-1: #eef2f6;
-    --surface-2: #dde3ea;
-    --surface-sunken: #cfd6df;
-    --text-primary: #141c26;
-    --text-secondary: #5a6b7f;
-    --grid: rgba(20, 28, 38, .12);
-    --axis: #6a7a8d;
-    --border: #8a95a3;
-    --hairline: #b2bcc9;
-    --series-1: #0077a8;
-    --series-1-wash: rgba(0, 119, 168, .14);
-    --series-2: #c8842b;
-    --good: #1f8a3b; --warning: #c8842b; --serious: #c84a1f; --critical: #b41e24;
-    --on-status: #ffffff; --on-accent: #141c26;
-    --accent: #c8842b;
-    --accent-hot: #e39017;
-    --led-good-glow: rgba(31, 138, 59, .55);
-    --led-warn-glow: rgba(200, 132, 43, .55);
-    --led-crit-glow: rgba(180, 30, 36, .55);
-    --shadow-card: 0 0 0 1px var(--border);
-    --shadow-pop: 0 6px 20px rgba(20, 28, 38, .25);
+    --font-body: -apple-system, BlinkMacSystemFont, "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", "Segoe UI", system-ui, sans-serif;
+    --font-round: ui-rounded, "SF Pro Rounded", "Arial Rounded MT Bold", "Yuanti TC", "PingFang TC", "Noto Sans TC", system-ui, sans-serif;
+
+    --page: #f6f2e6;
+    --page-tint-a: rgba(186, 224, 196, .60);
+    --page-tint-b: rgba(247, 214, 140, .38);
+    --surface-1: #fffdf7;
+    --surface-2: #f3efe1;
+    --text-primary: #1f3a2c;
+    --text-secondary: #5a6f61;
+    --border: #e4decb;
+    --border-strong: #d3ccb4;
+    --hairline: #ece7d6;
+    --grid: #e3ddc8;
+    --axis: #c5bea4;
+
+    --accent: #2c6a4d;
+    --leaf: #4f9f6c;
+    --mint: #cde8cf;
+    --sage: #e4efdb;
+    --sun-soft: #fbeecb;  --sun-ink: #8f5d06;
+    --sky-soft: #dcedf2;  --sky-ink: #2b6a80;
+    --coral-soft: #fbe3d5; --coral-ink: #a94c22;
+
+    --button-bg: #2c6a4d; --button-hover: #245a41; --button-edge: #1c4532; --button-text: #fffdf7;
+    --btn-edge: #d9d2bb;
+    --focus-ring: rgba(79, 159, 108, .35);
+
+    --series-1: #2f8a66;
+    --series-1-wash: rgba(47, 138, 102, .14);
+    --series-2: #d98a2b;
+
+    --good: #3f9a5f; --warning: #e0a12e; --serious: #dd7a4a; --critical: #cf4a3f;
+    --good-bg: #dcf0da; --good-ink: #256b40;
+    --warning-bg: #fbeecb; --warning-ink: #8a5a00;
+    --serious-bg: #fbe2d3; --serious-ink: #a8481c;
+    --critical-bg: #f8d9d4; --critical-ink: #a8322a;
+    --ok: var(--good-ink); --warn: var(--warning-ink);
+    --on-status: #fffdf7;
+
+    --toast-bg: #1f3a2c; --toast-text: #fffdf7;
+    --shadow-card: 0 1px 0 rgba(44, 106, 77, .05), 0 16px 30px -22px rgba(44, 106, 77, .40);
+    --shadow-pop: 0 18px 40px -12px rgba(31, 58, 44, .35);
+
+    /* 風景插畫 */
+    --sky-top: #a9dbe6; --sky-bottom: #f4f6dc;
+    --hero-ink: #173326;
+    --sun: #f6c14e; --sun-halo: #fbe08a;
+    --cloud: #ffffff;
+    --hill-far: #bfe0c2; --hill-mid: #8fc99f; --hill-near: #5aa873; --hill-front: #3b8a5c;
+    --canopy-a: #3f8f5f; --canopy-b: #2c6a4d; --trunk: #8a6a4a;
+    --turbine: #ffffff; --turbine-line: #7fb3a6;
+    --house-wall: #fff6e0; --house-roof: #e9825a; --house-door: #b8562f; --window: #a9dbe6;
+    --panel: #3d6f8f; --panel-line: #9cc4dc; --meter: #f6c14e;
+    --flower: #f6c14e;
   }
   :root[data-theme="dark"] .viz-root {
     color-scheme: dark;
-    --page: #0a0e14;
-    --surface-1: #121923;
-    --surface-2: #1b2532;
-    --surface-sunken: #233041;
-    --text-primary: #d8e1ec;
-    --text-secondary: #7c8b9f;
-    --grid: rgba(255, 255, 255, .06);
-    --axis: #3e4d63;
-    --border: #2a3648;
-    --hairline: #26303f;
-    --series-1: #38b6ff;
-    --series-1-wash: rgba(56, 182, 255, .14);
-    --series-2: #f5a623;
-    --good: #2ecc71; --warning: #f5a623; --serious: #ff7a1f; --critical: #ff3b3b;
-    --on-status: #0a0e14; --on-accent: #0a0e14;
-    --accent: #f5a623;
-    --accent-hot: #ffb634;
-    --led-good-glow: rgba(46, 204, 113, .55);
-    --led-warn-glow: rgba(245, 166, 35, .55);
-    --led-crit-glow: rgba(255, 59, 59, .55);
-    --shadow-card: 0 0 0 1px var(--border);
-    --shadow-pop: 0 10px 30px rgba(0, 0, 0, .7);
+    --page: #0d1914;
+    --page-tint-a: rgba(47, 125, 87, .22);
+    --page-tint-b: rgba(246, 215, 122, .05);
+    --surface-1: #15261f;
+    --surface-2: #1b3028;
+    --text-primary: #e9f1e4;
+    --text-secondary: #9cb4a5;
+    --border: #27413a;
+    --border-strong: #35544a;
+    --hairline: #20372f;
+    --grid: #233a31;
+    --axis: #3d5b4d;
+
+    --accent: #7ad6a0;
+    --leaf: #62cf98;
+    --mint: #2a4d3d;
+    --sage: #1f392f;
+    --sun-soft: rgba(246, 215, 122, .14);  --sun-ink: #f3d27a;
+    --sky-soft: rgba(120, 190, 220, .14);  --sky-ink: #8fcde6;
+    --coral-soft: rgba(240, 150, 110, .15); --coral-ink: #f3a57f;
+
+    --button-bg: #62cf98; --button-hover: #7bdcab; --button-edge: #2f8a5e; --button-text: #0d1914;
+    --btn-edge: #0a1410;
+    --focus-ring: rgba(98, 207, 152, .35);
+
+    --series-1: #62cf98;
+    --series-1-wash: rgba(98, 207, 152, .16);
+    --series-2: #f0ad55;
+
+    --good: #62cf98; --warning: #f0c060; --serious: #f09a6a; --critical: #f0786c;
+    --good-bg: rgba(98, 207, 152, .16); --good-ink: #7fdcab;
+    --warning-bg: rgba(240, 192, 96, .16); --warning-ink: #f3cc7a;
+    --serious-bg: rgba(240, 154, 106, .16); --serious-ink: #f3a57f;
+    --critical-bg: rgba(240, 120, 108, .16); --critical-ink: #f59a90;
+    --on-status: #0d1914;
+
+    --toast-bg: #e9f1e4; --toast-text: #0d1914;
+    --shadow-card: 0 1px 0 rgba(255, 255, 255, .02), 0 18px 34px -24px rgba(0, 0, 0, .8);
+    --shadow-pop: 0 18px 44px -10px rgba(0, 0, 0, .75);
+
+    --sky-top: #0b1829; --sky-bottom: #1c3b4b;
+    --hero-ink: #f3f7ee;
+    --sun: #f6e7a8; --sun-halo: #f6e7a8;
+    --cloud: #2c4a5e;
+    --hill-far: #1f4a44; --hill-mid: #1a4a3a; --hill-near: #153f2f; --hill-front: #0f3024;
+    --canopy-a: #0f3a2b; --canopy-b: #0b2c20; --trunk: #3f3226;
+    --turbine: #dbe9e4; --turbine-line: #6f9a90;
+    --house-wall: #34493f; --house-roof: #8d4f3b; --house-door: #5e3122; --window: #f6d77a;
+    --panel: #27506b; --panel-line: #4f86a6; --meter: #c9a04a;
+    --flower: #57806a;
   }
-  :root[data-theme="dark"] { background: #0a0e14; }
+  :root[data-theme="dark"] { background: #0d1914; }
+
   * { box-sizing: border-box; }
   body { margin: 0; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
   .viz-root {
-    min-height: 100vh; background: var(--page); color: var(--text-primary);
-    font: 14px/1.5 "Inter", "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang TC", "Helvetica Neue", sans-serif;
-    letter-spacing: 0;
-    padding: 24px 20px 56px;
-    /* 工業面板背景：細微網格紋，像控制盤的霧面金屬 */
-    background-image:
-      linear-gradient(var(--grid) 1px, transparent 1px),
-      linear-gradient(90deg, var(--grid) 1px, transparent 1px);
-    background-size: 32px 32px;
+    min-height: 100vh; color: var(--text-primary);
+    background:
+      radial-gradient(900px 520px at 6% -6%, var(--page-tint-a), transparent 62%),
+      radial-gradient(760px 440px at 100% -4%, var(--page-tint-b), transparent 60%),
+      var(--page);
+    font: 15px/1.55 var(--font-body);
+    padding: 26px 18px 64px;
   }
-  .wrap { max-width: 1120px; margin: 0 auto; }
+  .wrap { max-width: 1100px; margin: 0 auto; }
+  a { color: inherit; }
+  code { font: .92em ui-monospace, "SF Mono", Menlo, Consolas, monospace; background: var(--surface-2); padding: 1px 6px; border-radius: 6px; }
+  input[type=checkbox] { accent-color: var(--button-bg); width: 16px; height: 16px; }
+  :focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
+  .sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
+  .ico { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .muted { color: var(--text-secondary); font-size: 13px; }
+  .note { color: var(--text-secondary); font-size: 12.5px; line-height: 1.55; }
+  .err { color: var(--critical-ink); font-size: 13px; }
+  .warn-text { color: var(--warning-ink); }
 
-  /* 工業風通用：等寬技術字 */
-  .mono {
-    font-family: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Monaco, Consolas, "Cascadia Mono", monospace;
-    font-variant-numeric: tabular-nums;
-  }
-
-  /* ---------- Header（控制盤頂欄） ---------- */
-  header {
-    display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
-    margin-bottom: 20px; padding: 14px 18px;
-    background: var(--surface-1);
-    border: 1px solid var(--border);
-    border-left: 3px solid var(--accent);
-    position: relative;
-  }
-  header::before {
-    content: "GAS/01"; position: absolute; top: -9px; left: 16px;
-    background: var(--page); color: var(--accent);
-    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-    font-size: 10px; font-weight: 700; letter-spacing: .15em;
-    padding: 0 8px;
-  }
+  /* ---------- 頁首 ---------- */
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 18px; margin-bottom: 20px; }
+  .brand { display: flex; align-items: center; gap: 14px; flex: 1 1 340px; min-width: 0; }
+  .logo { width: 50px; height: 50px; flex: none; filter: drop-shadow(0 6px 8px rgba(44, 106, 77, .22)); }
   header h1 {
-    font-size: 17px; font-weight: 700; letter-spacing: .04em; line-height: 1.2;
-    margin: 0; flex: 1 1 auto; text-transform: uppercase;
+    font-family: var(--font-round); font-size: 25px; font-weight: 700; letter-spacing: .03em; line-height: 1.2;
+    margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px;
   }
-  header h1 .build {
-    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-    font-size: 11px; font-weight: 400; color: var(--text-secondary);
-    margin-left: 12px; white-space: nowrap; letter-spacing: 0; text-transform: none;
-  }
-  header h1 a {
-    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-    font-size: 11px; font-weight: 500; margin-left: 14px;
-    text-decoration: none; color: var(--accent); letter-spacing: .05em; text-transform: uppercase;
-  }
-  header h1 a:hover { color: var(--accent-hot); text-decoration: underline; }
-  .muted { color: var(--text-secondary); font-size: 12px; font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+  header h1 .build { font-family: var(--font-body); font-size: 12px; font-weight: 400; letter-spacing: 0; color: var(--text-secondary); white-space: nowrap; }
+  .quick { display: flex; flex-wrap: wrap; gap: 2px 16px; margin-top: 3px; font-size: 13px; }
+  .quick a { color: var(--accent); font-weight: 500; text-decoration: none; border-bottom: 1.5px solid transparent; }
+  .quick a:hover { border-bottom-color: currentColor; }
+  .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .actions .muted { margin-right: 4px; }
 
-  /* ---------- 方形按鈕（儀表盤風） ---------- */
+  /* ---------- 按鈕：圓角膠囊，底部一道實色邊，像貼紙 ---------- */
   .btn {
-    font-family: inherit; font-size: 12px; font-weight: 600;
-    letter-spacing: .08em; text-transform: uppercase;
-    border: 1px solid var(--border); border-radius: 2px;
-    padding: 8px 14px; min-height: 34px;
-    background: var(--surface-2); color: var(--text-primary); cursor: pointer;
-    text-decoration: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-    transition: background-color .12s linear, border-color .12s linear, color .12s linear;
+    font-family: var(--font-round); font-size: 14px; font-weight: 600; letter-spacing: .02em; line-height: 1.2;
+    border: 1.5px solid var(--border-strong); border-radius: 999px;
+    padding: 8px 16px; min-height: 38px;
+    background: var(--surface-1); color: var(--text-primary); cursor: pointer;
+    text-decoration: none; display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+    box-shadow: 0 2px 0 var(--btn-edge);
+    transition: transform .15s ease, box-shadow .15s ease, background-color .15s ease, border-color .15s ease, color .15s ease;
   }
-  .btn:hover { background: var(--surface-sunken); border-color: var(--accent); color: var(--accent); }
-  .btn.primary {
-    background: var(--accent); color: var(--on-accent);
-    border-color: var(--accent);
-    box-shadow: 0 0 10px rgba(245, 166, 35, .2);
-  }
-  .btn.primary:hover { background: var(--accent-hot); border-color: var(--accent-hot); color: var(--on-accent); }
-  .btn:active { transform: translateY(1px); }
-  .btn:disabled { opacity: .4; cursor: progress; }
-  .btn:disabled:hover { background: var(--surface-2); border-color: var(--border); color: var(--text-primary); }
-  .btn.primary:disabled:hover { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+  .btn .ico { width: 18px; height: 18px; }
+  .btn:hover { transform: translateY(-1px); border-color: var(--leaf); color: var(--accent); box-shadow: 0 3px 0 var(--btn-edge); }
+  .btn:active { transform: translateY(2px); box-shadow: 0 0 0 var(--btn-edge); }
+  .btn.primary { background: var(--button-bg); border-color: var(--button-bg); color: var(--button-text); box-shadow: 0 2px 0 var(--button-edge); }
+  .btn.primary:hover { background: var(--button-hover); border-color: var(--button-hover); color: var(--button-text); box-shadow: 0 3px 0 var(--button-edge); }
+  .btn.primary:active { box-shadow: 0 0 0 var(--button-edge); }
+  .btn:disabled { opacity: .55; cursor: progress; transform: none; }
 
-  /* ---------- 面板（卡片） ---------- */
-  .card {
-    background: var(--surface-1);
-    border: 1px solid var(--border);
-    border-radius: 2px;
-    padding: 18px 20px;
-    position: relative;
+  /* ---------- 主視覺：目前度數 + 風景插畫 ---------- */
+  .hero {
+    position: relative; overflow: hidden; isolation: isolate;
+    display: flex; flex-direction: column;
+    min-height: 330px; padding: 30px 34px; margin-bottom: 16px;
+    border-radius: 28px; border: 1px solid var(--border);
+    background: var(--sky-top); box-shadow: var(--shadow-card);
   }
-  /* 左上角切角標記 */
-  .card::before {
-    content: ""; position: absolute; top: -1px; left: -1px;
-    width: 12px; height: 12px;
-    border-top: 2px solid var(--accent);
-    border-left: 2px solid var(--accent);
+  .scene { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -1; display: block; }
+  .hero-text { max-width: 600px; }
+  .hero .label {
+    display: inline-flex; align-items: center; gap: 7px;
+    font-family: var(--font-round); font-size: 14px; font-weight: 700; letter-spacing: .04em; color: var(--accent);
+    background: color-mix(in srgb, var(--surface-1) 82%, transparent);
+    padding: 5px 14px 5px 10px; border-radius: 999px;
+    -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+  }
+  .hero .label .ico { width: 17px; height: 17px; }
+  .hero .value {
+    font-family: var(--font-round); font-size: clamp(56px, 7.4vw, 96px); font-weight: 700;
+    line-height: 1; letter-spacing: -.01em; font-variant-numeric: tabular-nums;
+    color: var(--hero-ink); margin-top: 16px;
+    display: flex; align-items: baseline; flex-wrap: wrap;
+  }
+  .hero .value .frac { color: var(--accent); }
+  .hero .value small { font-size: clamp(20px, 2.4vw, 30px); font-weight: 700; color: var(--accent); margin-left: 12px; letter-spacing: 0; }
+  .hero .sub {
+    display: inline-block; margin-top: 16px; font-size: 13px; color: var(--text-primary);
+    background: color-mix(in srgb, var(--surface-1) 82%, transparent);
+    padding: 5px 14px; border-radius: 999px;
+    -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+  }
+  .hero .sub:empty { display: none; }
+  /* 寬螢幕：風景鋪滿整張卡，字疊在左邊的天空上。窄一點就改成上面字、下面一條風景，免得風機撞到數字。
+     風景條的高度跟著寬度長，才不會把天空頂端裁掉、和上面的底色接不起來。 */
+  @media (max-width: 979px) {
+    .hero { min-height: 0; padding: 24px 24px 0; }
+    .scene { position: relative; inset: auto; z-index: 0; order: 2; height: clamp(150px, 27vw, 262px); width: calc(100% + 48px); margin: 14px -24px 0; }
+  }
+  @media (max-width: 560px) {
+    .hero { padding: 20px 18px 0; border-radius: 24px; }
+    .scene { width: calc(100% + 36px); margin: 10px -18px 0; }
+  }
+
+  /* 風景的顏色與動畫 */
+  .scene .sky-a { stop-color: var(--sky-top); } .scene .sky-b { stop-color: var(--sky-bottom); }
+  .scene .sun-body { fill: var(--sun); }
+  .scene .halo { fill: var(--sun-halo); }
+  .scene .halo.h1 { opacity: .38; } .scene .halo.h2 { opacity: .18; }
+  .scene .moon-body { fill: var(--sun); }
+  .scene .stars circle { fill: var(--sun); animation: twinkle 3.6s ease-in-out infinite; }
+  .scene .stars circle:nth-child(3n) { animation-delay: -1.2s; } .scene .stars circle:nth-child(3n+1) { animation-delay: -2.4s; }
+  .scene .cloud { fill: var(--cloud); }
+  .scene .cloud .drift { animation: drift 38s ease-in-out infinite alternate; }
+  .scene .cloud.c2 .drift { animation-duration: 52s; animation-direction: alternate-reverse; }
+  .scene .cloud.c3 .drift { animation-duration: 64s; }
+  .scene .hill-far { fill: var(--hill-far); } .scene .hill-mid { fill: var(--hill-mid); }
+  .scene .hill-near { fill: var(--hill-near); } .scene .hill-front { fill: var(--hill-front); }
+  .scene .trunk { fill: var(--trunk); }
+  .scene .canopy-a { fill: var(--canopy-a); } .scene .canopy-b { fill: var(--canopy-b); }
+  .scene .tower, .scene .blades path, .scene .hub { fill: var(--turbine); stroke: var(--turbine-line); stroke-width: 1.2; stroke-linejoin: round; }
+  .scene .blades { transform-origin: 0 0; animation: spin 11s linear infinite; }
+  .scene .t2 .blades { animation-duration: 15s; } .scene .t3 .blades { animation-duration: 19s; }
+  .scene .wall { fill: var(--house-wall); } .scene .roof { fill: var(--house-roof); } .scene .door { fill: var(--house-door); }
+  .scene .window { fill: var(--window); }
+  .scene .panel { fill: var(--panel); } .scene .panel-line { stroke: var(--panel-line); stroke-width: 1; fill: none; }
+  .scene .meter { fill: var(--meter); } .scene .meter-dial { fill: var(--house-wall); } .scene .pipe { stroke: var(--meter); stroke-width: 2; fill: none; stroke-linecap: round; }
+  .scene .flower { fill: var(--flower); }
+  .scene .night-only { display: none; }
+  :root[data-theme="dark"] .scene .night-only { display: inline; }
+  :root[data-theme="dark"] .scene .day-only { display: none; }
+  :root[data-theme="dark"] .scene .cloud { opacity: .75; }
+  :root[data-theme="dark"] .scene .halo.h2 { opacity: .10; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @keyframes drift { from { transform: translateX(-14px); } to { transform: translateX(18px); } }
+  @keyframes twinkle { 0%, 100% { opacity: .9; } 50% { opacity: .25; } }
+  @media (prefers-reduced-motion: reduce) {
+    .scene *, .toast { animation: none !important; transition: none !important; }
+  }
+
+  /* ---------- 卡片 ---------- */
+  .card {
+    background: var(--surface-1); border: 1px solid var(--border); border-radius: 22px;
+    padding: 22px 24px; box-shadow: var(--shadow-card);
   }
   .card h2 {
-    font-size: 13px; font-weight: 700; letter-spacing: .1em; line-height: 1.3;
-    margin: 0 0 4px; text-transform: uppercase;
-    color: var(--text-primary);
+    font-family: var(--font-round); font-size: 18px; font-weight: 700; letter-spacing: .03em; line-height: 1.3;
+    margin: 0 0 4px; display: flex; align-items: center; gap: 10px;
   }
-  .card .caveat {
-    color: var(--text-secondary); font-size: 12px; line-height: 1.5;
-    margin: 0 0 12px;
+  .h-ico, .tile-ico, .row-ico {
+    display: inline-grid; place-items: center; flex: none;
+    background: var(--sage); color: var(--accent);
   }
+  .h-ico { width: 34px; height: 34px; border-radius: 12px; }
+  .sun { background: var(--sun-soft); color: var(--sun-ink); }
+  .sky { background: var(--sky-soft); color: var(--sky-ink); }
+  .coral { background: var(--coral-soft); color: var(--coral-ink); }
+  .card .caveat { color: var(--text-secondary); font-size: 13px; line-height: 1.6; margin: 8px 0 14px; }
 
-  /* ---------- 摘要 Tiles ---------- */
-  .tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }
+  /* ---------- 摘要三格 ---------- */
+  .tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-bottom: 16px; }
   @media (max-width: 720px) { .tiles { grid-template-columns: 1fr; } }
-
-  .tile .label {
-    color: var(--text-secondary); font-size: 10px; font-weight: 700;
-    letter-spacing: .15em; text-transform: uppercase;
-    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-  }
+  .tile { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; align-content: start; padding: 18px 20px; }
+  .tile .label { grid-column: 1; grid-row: 1; color: var(--text-secondary); font-size: 13px; font-weight: 600; }
+  .tile-ico { grid-column: 2; grid-row: 1 / span 2; width: 46px; height: 46px; border-radius: 16px; }
+  .tile-ico .ico { width: 24px; height: 24px; }
   .tile .value {
-    font-family: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
-    font-size: 28px; font-weight: 700; letter-spacing: .01em; line-height: 1.1;
-    margin-top: 8px; font-variant-numeric: tabular-nums;
-    color: var(--accent);
+    grid-column: 1; grid-row: 2; font-family: var(--font-round); font-size: 34px; font-weight: 700; line-height: 1.15;
+    font-variant-numeric: tabular-nums; margin-top: 2px;
   }
-  .tile .value small {
-    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-    font-size: 12px; font-weight: 500; letter-spacing: .05em;
-    color: var(--text-secondary); margin-left: 6px; text-transform: uppercase;
-  }
-  .tile .sub {
-    color: var(--text-secondary); font-size: 12px; margin-top: 8px; line-height: 1.4;
-    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-  }
+  .tile .value small { font-size: 15px; font-weight: 600; color: var(--text-secondary); margin-left: 5px; }
+  .tile .value.is-status { font-size: 16px; margin-top: 8px; }
+  .tile .sub { grid-column: 1 / -1; grid-row: 3; color: var(--text-secondary); font-size: 13px; margin-top: 6px; line-height: 1.45; }
 
-  /* ---------- Hero：7-segment 風超大讀數 ---------- */
-  .tile.hero {
-    grid-column: 1 / -1;
-    padding: 28px 32px 24px;
-    background:
-      linear-gradient(180deg, var(--surface-1) 0%, var(--surface-2) 100%);
-    border: 1px solid var(--border);
-    position: relative; overflow: hidden;
-  }
-  /* 頂部琥珀警示條 */
-  .tile.hero::after {
-    content: ""; position: absolute; top: 0; left: 0; right: 0;
-    height: 2px; background: var(--accent);
-    box-shadow: 0 0 12px var(--accent);
-  }
-  .tile.hero .label {
-    font-size: 11px; letter-spacing: .2em;
-    display: inline-flex; align-items: center; gap: 8px;
-  }
-  /* hero 不要重複的角落切角，頂部琥珀條就夠了 */
-  .tile.hero::before { display: none; }
-  /* 連線中指示燈：脈動的綠色 LED */
-  .tile.hero .label::before {
-    content: "●"; display: inline-flex;
-    color: var(--good); font-size: 14px;
-    text-shadow: 0 0 6px var(--led-good-glow);
-    animation: pulse 2s ease-in-out infinite;
-    margin-right: 8px;
-  }
-  @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
-  .tile.hero .value {
-    font-family: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
-    font-size: clamp(56px, 10.5vw, 112px);
-    font-weight: 700;
-    letter-spacing: .02em;
-    line-height: 1;
-    margin-top: 10px;
-    font-variant-numeric: tabular-nums;
-    display: flex; align-items: baseline; flex-wrap: wrap; gap: 0;
-    color: var(--accent);
-    text-shadow: 0 0 20px rgba(245, 166, 35, .25);
-  }
-  :root:not([data-theme="dark"]) .tile.hero .value { text-shadow: none; }
-  .tile.hero .value .dec {
-    font-weight: 400;
-    color: var(--text-secondary);
-    letter-spacing: .02em;
-  }
-  .tile.hero .value small {
-    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-    font-size: clamp(14px, 1.6vw, 20px);
-    font-weight: 500;
-    color: var(--text-secondary);
-    margin-left: 14px;
-    letter-spacing: .08em; text-transform: uppercase;
-    align-self: flex-end;
-    margin-bottom: clamp(6px, 1vw, 14px);
-  }
-  .tile.hero .sub {
-    font-size: 12px; margin-top: 10px;
-    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-  }
+  /* ---------- 瓦斯費 ---------- */
+  .bill { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 4px; }
+  @media (max-width: 820px) { .bill { grid-template-columns: 1fr; } }
+  .bill > div { background: var(--sage); border-radius: 18px; padding: 14px 18px 16px; }
+  .bill > div:nth-child(2) { background: var(--sun-soft); }
+  .bill > div:nth-child(3) { background: var(--sky-soft); }
+  .bill .label { color: var(--text-secondary); font-size: 13px; font-weight: 600; }
+  .bill .big { font-family: var(--font-round); font-size: 29px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.25; margin-top: 2px; }
+  .bill .big small { font-size: 14px; font-weight: 600; color: var(--text-secondary); margin-left: 6px; }
+  .bill .sub { color: var(--text-secondary); font-size: 13px; line-height: 1.5; margin-top: 4px; }
+  .links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; font-size: 13px; }
+  .links a { color: var(--accent); font-weight: 500; text-decoration: none; background: var(--sage); padding: 5px 13px; border-radius: 999px; transition: background-color .15s ease; }
+  .links a:hover { background: var(--mint); }
 
-  /* ---------- 版面 ---------- */
-  .grid2 { display: grid; grid-template-columns: 2fr 1fr; gap: 14px; margin-bottom: 14px; }
-  @media (max-width: 820px) { .grid2 { grid-template-columns: 1fr; } }
-
-  /* ---------- 圖表（示波器/示蹤線） ---------- */
-  .chart { position: relative; }
-  .chart svg { display: block; width: 100%; overflow: visible; }
-  .chart text {
-    fill: var(--text-secondary); font-size: 10px; font-variant-numeric: tabular-nums;
-    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-    letter-spacing: 0;
-  }
-  .chart .value-label { fill: var(--accent); font-weight: 700; font-size: 11px; letter-spacing: .05em; }
-  .empty {
-    color: var(--text-secondary); padding: 56px 0; text-align: center; font-size: 12px;
-    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-    letter-spacing: .1em; text-transform: uppercase;
-  }
-  .tip {
-    position: absolute; pointer-events: none;
-    background: var(--surface-1); color: var(--text-primary);
-    border: 1px solid var(--accent); border-radius: 2px;
-    padding: 8px 12px; font-size: 12px;
-    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-    box-shadow: var(--shadow-pop); white-space: nowrap; display: none; z-index: 2;
-  }
-  .tip b { font-weight: 700; color: var(--accent); }
-
-  .snapshot img {
-    width: 100%; border-radius: 2px; display: block; background: var(--surface-2);
-    aspect-ratio: 16/9; object-fit: cover;
-    border: 1px solid var(--border);
-  }
-
-  /* ---------- 表格（控制盤資料列） ---------- */
-  table { width: 100%; border-collapse: collapse; font-size: 13px; }
-  th, td {
-    text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--hairline); vertical-align: top;
-  }
-  th {
-    color: var(--text-secondary); font-weight: 700; font-size: 10px;
-    letter-spacing: .15em; text-transform: uppercase;
-    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-    border-bottom: 1px solid var(--border);
-  }
-  tbody tr:last-child td { border-bottom: none; }
-  tbody tr:hover td { background: var(--surface-2); }
-  td.num {
-    font-variant-numeric: tabular-nums; font-weight: 600;
-    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-  }
-  .table-scroll { overflow-x: auto; }
-
-  /* ---------- 狀態 LED（發光） ---------- */
-  .status {
-    display: inline-flex; align-items: center; gap: 7px; white-space: nowrap;
-    font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase;
-    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-  }
-  .status i {
-    font-style: normal; width: 10px; height: 10px; border-radius: 50%;
-    display: inline-block;
-    font-size: 0; /* 隱藏文字符號，只留 LED */
-    flex-shrink: 0;
-  }
-  .s-ok i { background: var(--good); box-shadow: 0 0 6px var(--led-good-glow), inset 0 0 2px rgba(255,255,255,.3); }
-  .s-unknown_digit i, .s-pending i, .s-misaligned i {
-    background: var(--warning); box-shadow: 0 0 6px var(--led-warn-glow), inset 0 0 2px rgba(255,255,255,.3);
-  }
-  .s-rejected i, .s-suspect i {
-    background: var(--serious); box-shadow: 0 0 6px rgba(255, 122, 31, .55), inset 0 0 2px rgba(255,255,255,.3);
-  }
-  .s-capture_failed i {
-    background: var(--critical); box-shadow: 0 0 8px var(--led-crit-glow), inset 0 0 2px rgba(255,255,255,.3);
-    animation: pulse 1.2s ease-in-out infinite;
-  }
-  tr.pending td { background: color-mix(in srgb, var(--warning) 10%, transparent); }
-  tr.suspect td { background: color-mix(in srgb, var(--serious) 11%, transparent); }
-
-  /* ---------- 小按鈕（列內動作） ---------- */
-  .row-actions { display: flex; gap: 4px; flex-wrap: wrap; }
-  .mini {
-    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-    font-size: 10px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase;
-    padding: 4px 10px; border-radius: 2px; cursor: pointer;
-    border: 1px solid var(--border); background: transparent; color: var(--text-primary);
-    white-space: nowrap; transition: border-color .12s linear, color .12s linear, background .12s linear;
-  }
-  .mini:hover { border-color: var(--accent); color: var(--accent); background: var(--surface-2); }
-  .mini:disabled { opacity: .35; cursor: default; }
-  .mini:disabled:hover { border-color: var(--border); color: var(--text-primary); background: transparent; }
-
-  /* ---------- 小數辨識 ---------- */
-  .dec { display: grid; grid-template-columns: auto 1fr; gap: 20px; align-items: start; }
-  @media (max-width: 700px) { .dec { grid-template-columns: 1fr; } }
-  .dec img {
-    image-rendering: pixelated; height: 120px; border-radius: 2px;
-    background: var(--surface-2); display: block;
-    border: 1px solid var(--border);
-  }
-  .dec .read {
-    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-    font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums;
-    letter-spacing: .02em; margin: 10px 0 2px; color: var(--accent);
-  }
-  .dec input {
-    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-    font-size: 18px; font-weight: 700;
-    width: 100px; letter-spacing: 4px; text-align: center; color: var(--text-primary);
-    background: var(--surface-2); border: 1px solid var(--border); border-radius: 2px;
-    padding: 7px 10px; transition: border-color .12s linear;
-  }
-  .dec input:focus { outline: none; border-color: var(--accent); }
-
-  /* ---------- 樣本 Chips ---------- */
-  .chips { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 6px; }
-  .chip {
-    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-    font-size: 11px; font-weight: 600; min-width: 36px; text-align: center;
-    padding: 4px 8px; border-radius: 2px; border: 1px solid var(--border);
-    background: transparent; color: var(--text-secondary);
-    font-variant-numeric: tabular-nums;
-  }
-  .chip.has { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
-
-  .badge {
-    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-    font-size: 10px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase;
-    border: 1px solid var(--border); border-radius: 2px; padding: 2px 6px;
-    color: var(--text-secondary); white-space: nowrap;
-  }
-
-  /* ---------- Toolbar ---------- */
-  .toolbar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 6px 0 10px; }
-  .toolbar label { display: flex; gap: 6px; align-items: center; font-size: 13px; }
-
-  /* ---------- 分段控制（方形工業樣式） ---------- */
-  .seg {
-    display: flex; gap: 0; margin: 10px 0 6px; padding: 0;
-    background: transparent; border: 1px solid var(--border); border-radius: 2px;
-    overflow: hidden;
-  }
-  .seg button {
-    flex: 1 1 0; min-width: 0;
-    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-    font-size: 11px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase;
-    padding: 8px 8px; border-radius: 0;
-    border: none; border-right: 1px solid var(--border);
-    background: var(--surface-1); color: var(--text-secondary);
-    cursor: pointer;
-    transition: background-color .12s linear, color .12s linear;
-  }
-  .seg button:last-child { border-right: none; }
-  .seg button:hover { background: var(--surface-2); color: var(--text-primary); }
-  .seg button[aria-pressed="true"] {
-    background: var(--accent); color: var(--on-accent);
-    box-shadow: inset 0 0 12px rgba(0, 0, 0, .15);
-  }
-
-  /* ---------- 圖例 ---------- */
-  .legend {
-    display: flex; gap: 14px; flex-wrap: wrap; margin: 2px 0 8px;
-    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-    font-size: 11px; color: var(--text-secondary);
-    letter-spacing: .05em; text-transform: uppercase;
-  }
-  .legend span { display: inline-flex; align-items: center; gap: 7px; }
-  .swatch { width: 20px; height: 0; border-top: 2px solid var(--series-1); display: inline-block; border-radius: 0; }
-  .swatch.bill { border-top: 2px dashed var(--series-2); width: 20px; }
-
-  @media (max-width: 700px) {
-    .table-scroll td:last-child { position: sticky; right: 0; background: var(--surface-1); }
-    tr.suspect td:last-child { background: color-mix(in srgb, var(--serious) 14%, var(--surface-1)); }
-    tr.pending td:last-child { background: color-mix(in srgb, var(--warning) 13%, var(--surface-1)); }
-  }
-
-  /* ---------- 編輯對話框 ---------- */
-  dialog.edit {
-    border: 1px solid var(--accent); background: var(--surface-1); color: var(--text-primary);
-    border-radius: 2px; padding: 20px; width: min(440px, calc(100vw - 24px));
-    box-shadow: var(--shadow-pop);
-  }
-  dialog.edit::backdrop { background: rgba(10, 14, 20, .75); }
-  dialog.edit h3 {
-    margin: 0 0 14px; font-size: 13px; font-weight: 700;
-    letter-spacing: .1em; text-transform: uppercase; color: var(--accent);
-  }
-  dialog.edit label {
-    display: block; font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-    font-size: 10px; font-weight: 700; letter-spacing: .15em;
-    text-transform: uppercase; color: var(--text-secondary); margin: 10px 0 5px;
-  }
-  dialog.edit input, dialog.edit select {
-    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-    font-size: 14px; color: var(--text-primary);
-    background: var(--surface-2); border: 1px solid var(--border); border-radius: 2px;
-    padding: 8px 12px; width: 100%; transition: border-color .12s linear;
-  }
-  dialog.edit input:focus, dialog.edit select:focus {
-    outline: none; border-color: var(--accent);
-  }
-  dialog.edit .check { display: flex; gap: 8px; align-items: center; margin-top: 12px; font-size: 13px; color: var(--text-primary); }
-  dialog.edit .check input { width: auto; }
-
-  a { color: inherit; }
-
-  .toast {
-    margin-left: 8px; font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-    font-size: 11px; color: var(--accent);
-    letter-spacing: .05em; text-transform: uppercase;
-    animation: toast-fade .3s ease;
-  }
-  @keyframes toast-fade { from { opacity: 0; transform: translateY(-2px); } to { opacity: 1; transform: none; } }
-
-  /* ---------- 排程卡 ---------- */
-  .sched { display: grid; grid-template-columns: 1fr auto; gap: 20px; align-items: start; margin-bottom: 14px; }
+  /* ---------- 排程與回報 ---------- */
+  .sched { display: grid; grid-template-columns: 1fr auto; gap: 24px; align-items: start; }
   @media (max-width: 820px) { .sched { grid-template-columns: 1fr; } }
-  .sched-rows { display: grid; gap: 12px; margin-top: 10px; }
-  .sched-row { display: grid; grid-template-columns: 24px 1fr; gap: 8px; align-items: start; }
-  .sched-row .ico { font-size: 14px; line-height: 1.5; color: var(--accent); opacity: .85; }
-  .sched-row .main {
-    font-weight: 600; line-height: 1.4; font-size: 13px;
-    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-  }
-  .sched-row .sub {
-    color: var(--text-secondary); font-size: 11px; line-height: 1.5; margin-top: 2px;
-    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-  }
-  .sched-actions { display: flex; flex-direction: column; gap: 6px; min-width: 240px; }
-  .sched-actions .btn { justify-content: center; }
-  .note {
-    color: var(--text-secondary); font-size: 11px; line-height: 1.5;
-    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-  }
-
-  /* ---------- 設定表單 ---------- */
-  .settings { margin-top: 16px; padding-top: 16px; border-top: 1px dashed var(--border); display: none; }
+  .sched-rows { display: grid; gap: 14px; margin-top: 14px; }
+  .sched-row { display: grid; grid-template-columns: 40px 1fr; gap: 12px; align-items: start; }
+  .row-ico { width: 40px; height: 40px; border-radius: 14px; }
+  .sched-row .main { font-weight: 600; line-height: 1.45; }
+  .sched-row .sub { color: var(--text-secondary); font-size: 13px; line-height: 1.5; margin-top: 1px; }
+  .sched-actions { display: flex; flex-direction: column; gap: 10px; min-width: 240px; }
+  .settings { margin-top: 20px; padding-top: 20px; border-top: 1.5px dashed var(--border-strong); display: none; }
   .settings.open { display: block; }
-  .field { margin-bottom: 14px; }
-  .field > label, .field > .flabel {
-    display: block; font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-    font-size: 10px; font-weight: 700; letter-spacing: .15em;
-    text-transform: uppercase; color: var(--text-secondary); margin-bottom: 6px;
+
+  /* ---------- 表單 ---------- */
+  .field { margin-bottom: 16px; }
+  .field > label, .field > .flabel, .field-row label { display: block; font-size: 13px; font-weight: 600; color: var(--text-secondary); margin-bottom: 6px; }
+  .field input[type=time], .field input[type=number], .field textarea, .field select,
+  dialog.edit input:not([type=checkbox]), dialog.edit select, .dec input {
+    font: inherit; color: var(--text-primary); background: var(--surface-1);
+    border: 1.5px solid var(--border-strong); border-radius: 12px; padding: 8px 12px;
+    transition: border-color .15s ease, box-shadow .15s ease;
   }
-  .field input[type=time], .field input[type=number], .field textarea, .field select {
-    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-    font-size: 13px; color: var(--text-primary); background: var(--surface-2);
-    border: 1px solid var(--border); border-radius: 2px; padding: 7px 10px;
-    transition: border-color .12s linear;
+  .field input:focus, .field textarea:focus, .field select:focus,
+  dialog.edit input:focus, dialog.edit select:focus, .dec input:focus {
+    outline: none; border-color: var(--leaf); box-shadow: 0 0 0 4px var(--focus-ring);
   }
-  .field input[type=time]:focus, .field input[type=number]:focus,
-  .field textarea:focus, .field select:focus {
-    outline: none; border-color: var(--accent);
-  }
-  .field input[type=number] { width: 100px; }
+  .field input[type=number] { width: 110px; }
   .field textarea { width: 100%; min-height: 84px; resize: vertical; line-height: 1.5; }
   .field select { width: 100%; max-width: 560px; }
-  .field .note { margin-top: 5px; }
-  .months { display: flex; flex-wrap: wrap; gap: 4px; }
-  .months button {
-    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-    font-size: 11px; font-weight: 700; letter-spacing: .05em;
-    min-width: 54px; padding: 6px 0; border-radius: 2px; cursor: pointer;
-    border: 1px solid var(--border); background: transparent; color: var(--text-secondary);
-    transition: border-color .12s linear, color .12s linear, background .12s linear;
-  }
-  .months button:hover { border-color: var(--accent); color: var(--accent); }
-  .months button[aria-pressed=true] { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
-  .preview {
-    white-space: pre-wrap; background: var(--surface-2); border: 1px solid var(--border);
-    border-radius: 2px; padding: 10px 12px; font-size: 13px; line-height: 1.5;
-    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-  }
-  .switch { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font-size: 13px; }
-  .form-actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
-  .err { color: var(--critical); font-size: 12px; font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+  .field .note { margin-top: 6px; }
+  .field-row { display: flex; gap: 20px; flex-wrap: wrap; }
+  .form-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .switch, .check { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font-size: 14px; }
+  .months { display: flex; flex-wrap: wrap; gap: 6px; }
+  .months button { font: inherit; font-size: 13px; min-width: 52px; padding: 6px 0; border-radius: 999px; cursor: pointer;
+    border: 1.5px solid var(--border-strong); background: var(--surface-1); color: var(--text-primary); }
+  .months button[aria-pressed=true] { background: var(--button-bg); color: var(--button-text); border-color: transparent; }
+  .preview { white-space: pre-wrap; background: var(--surface-2); border-radius: 14px; padding: 12px 14px; font-size: 14px; }
 
-  /* ---------- 瓦斯費卡 ---------- */
-  .bill { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-top: 12px; }
-  @media (max-width: 820px) { .bill { grid-template-columns: 1fr; } }
-  .bill > div {
-    padding: 12px 14px; background: var(--surface-2);
-    border: 1px solid var(--hairline); border-left: 2px solid var(--accent);
+  /* ---------- 圖表 ---------- */
+  .grid2 { display: grid; grid-template-columns: 2fr 1fr; gap: 16px; margin-bottom: 16px; }
+  @media (max-width: 820px) { .grid2 { grid-template-columns: 1fr; } }
+  .chart { position: relative; }
+  .chart svg { display: block; width: 100%; overflow: visible; }
+  .chart text { fill: var(--text-secondary); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .chart .value-label { fill: var(--text-primary); font-family: var(--font-round); font-weight: 700; font-size: 13px; }
+  .empty { color: var(--text-secondary); padding: 40px 0 44px; text-align: center; font-size: 14px; }
+  .empty::before {
+    content: ""; display: block; width: 46px; height: 46px; margin: 0 auto 10px; background: var(--leaf);
+    -webkit-mask: var(--sprout) center / contain no-repeat; mask: var(--sprout) center / contain no-repeat;
+    --sprout: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M11 22v-8.2C6.3 13.6 3 10.4 3 5.5c5 0 8.300 2.600 9 7.100C12.800 9 15.800 7 21 7c0 4.600-3 7.400-8 7.800V22z'/%3E%3C/svg%3E");
   }
-  .bill .label {
-    color: var(--text-secondary); font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-    font-size: 10px; font-weight: 700;
-    letter-spacing: .15em; text-transform: uppercase;
+  .tip {
+    position: absolute; pointer-events: none; background: var(--surface-1); color: var(--text-primary);
+    border: 1px solid var(--border); border-radius: 14px; padding: 9px 13px; font-size: 13px; line-height: 1.5;
+    box-shadow: var(--shadow-pop); white-space: nowrap; display: none; z-index: 2;
   }
-  .bill .big {
-    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-    font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums;
-    letter-spacing: .02em; line-height: 1.15; margin-top: 4px;
-    color: var(--accent);
+  .tip b { font-family: var(--font-round); font-weight: 700; }
+  .legend { display: flex; gap: 16px; flex-wrap: wrap; margin: 10px 0 0; font-size: 13px; color: var(--text-secondary); }
+  .legend span { display: inline-flex; align-items: center; gap: 7px; }
+  .swatch { width: 20px; height: 0; border-top: 3px solid var(--series-1); border-radius: 3px; display: inline-block; }
+  .swatch.bill { border-top: 3px dashed var(--series-2); }
+  .snapshot img {
+    width: 100%; display: block; aspect-ratio: 16/9; object-fit: cover;
+    border-radius: 16px; border: 1px solid var(--border); background: var(--surface-2);
   }
-  .bill .big small {
-    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-    font-size: 12px; font-weight: 500; letter-spacing: .05em;
-    color: var(--text-secondary); margin-left: 5px; text-transform: uppercase;
-  }
-  .bill .sub {
-    color: var(--text-secondary); font-size: 11px; margin-top: 4px; line-height: 1.5;
-    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-  }
-  .links {
-    display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 12px;
-    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-    font-size: 11px; letter-spacing: .05em; text-transform: uppercase;
-  }
-  .links a { color: var(--accent); text-decoration: none; }
-  .links a:hover { color: var(--accent-hot); text-decoration: underline; }
-  .field-row { display: flex; gap: 16px; flex-wrap: wrap; }
 
-  section.card + section.card,
-  section.card + section,
-  section + section.card { margin-top: 0; }
+  /* 分段切換：膠囊軌道 */
+  .seg { display: flex; gap: 4px; margin: 12px 0 0; padding: 4px; background: var(--surface-2); border-radius: 999px; }
+  .seg button {
+    flex: 1 1 0; min-width: 0; font-family: var(--font-round); font-size: 14px; font-weight: 600; letter-spacing: .02em;
+    padding: 7px 4px; border: none; border-radius: 999px; background: transparent; color: var(--text-secondary); cursor: pointer;
+    transition: background-color .15s ease, color .15s ease;
+  }
+  .seg button:hover { color: var(--accent); }
+  .seg button[aria-pressed="true"] { background: var(--button-bg); color: var(--button-text); box-shadow: 0 2px 0 var(--button-edge); }
+
+  /* ---------- 表格 ---------- */
+  table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 14px; }
+  th, td { text-align: left; padding: 10px 10px; border-bottom: 1px solid var(--hairline); vertical-align: top; }
+  th { color: var(--text-secondary); font-weight: 600; font-size: 13px; background: var(--surface-2); border-bottom: none; white-space: nowrap; }
+  thead th:first-child { border-radius: 12px 0 0 12px; } thead th:last-child { border-radius: 0 12px 12px 0; }
+  tbody tr:last-child td { border-bottom: none; }
+  td.num { font-family: var(--font-round); font-variant-numeric: tabular-nums; font-weight: 700; white-space: nowrap; }
+  td a { color: var(--accent); font-weight: 500; text-decoration: none; }
+  td a:hover { text-decoration: underline; }
+  #rows td:not(.muted) { white-space: nowrap; }  /* 只有備註欄折行，時間、來源、按鈕都排成一列 */
+  #rows .row-actions { flex-wrap: nowrap; }
+  #rows td.muted { min-width: 220px; }
+  .table-scroll { overflow-x: auto; }
+  tr.pending td { background: color-mix(in srgb, var(--warning) 12%, transparent); }
+  tr.suspect td { background: color-mix(in srgb, var(--serious) 13%, transparent); }
+  @media (max-width: 700px) {
+    .table-scroll td:last-child { position: sticky; right: 0; background: var(--surface-1); }
+    tr.suspect td:last-child { background: color-mix(in srgb, var(--serious) 16%, var(--surface-1)); }
+    tr.pending td:last-child { background: color-mix(in srgb, var(--warning) 15%, var(--surface-1)); }
+  }
+
+  /* 狀態：淡色膠囊 + 實色圓點圖示 + 文字 */
+  .status {
+    display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
+    font-family: var(--font-body); font-size: 13px; font-weight: 600; line-height: 1.3;
+    padding: 3px 11px 3px 4px; border-radius: 999px;
+    background: var(--st-bg, var(--surface-2)); color: var(--st-ink, var(--text-secondary));
+  }
+  .status i {
+    font-style: normal; width: 18px; height: 18px; border-radius: 50%; display: inline-grid; place-items: center;
+    font-size: 11px; font-weight: 800; background: var(--st-ink, var(--text-secondary)); color: var(--on-status);
+  }
+  .s-ok { --st-bg: var(--good-bg); --st-ink: var(--good-ink); }
+  .s-unknown_digit, .s-pending, .s-misaligned { --st-bg: var(--warning-bg); --st-ink: var(--warning-ink); }
+  .s-rejected, .s-suspect { --st-bg: var(--serious-bg); --st-ink: var(--serious-ink); }
+  .s-capture_failed { --st-bg: var(--critical-bg); --st-ink: var(--critical-ink); }
+  .badge { font-family: var(--font-body); font-size: 11px; font-weight: 600; border-radius: 999px; padding: 2px 8px;
+    background: var(--sun-soft); color: var(--sun-ink); white-space: nowrap; }
+
+  .row-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+  .mini {
+    font: inherit; font-size: 12px; font-weight: 600; padding: 4px 11px; border-radius: 999px; cursor: pointer; white-space: nowrap;
+    border: 1.5px solid var(--border-strong); background: var(--surface-1); color: var(--text-primary);
+    transition: border-color .15s ease, background-color .15s ease, color .15s ease;
+  }
+  .mini:hover { border-color: var(--leaf); background: var(--sage); color: var(--accent); }
+  .mini:disabled { opacity: .5; cursor: default; }
+  .toolbar { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; margin: 4px 0 12px; }
+  .toolbar label { display: flex; gap: 7px; align-items: center; font-size: 14px; }
+  .card-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .card-head h2 { flex: 1 1 auto; margin: 0; }
+
+  /* ---------- 小數辨識 ---------- */
+  .dec { display: grid; grid-template-columns: auto 1fr; gap: 24px; align-items: start; }
+  @media (max-width: 700px) { .dec { grid-template-columns: 1fr; } }
+  .dec img { image-rendering: pixelated; height: 120px; display: block; border-radius: 14px; border: 1px solid var(--border); background: var(--surface-2); }
+  .dec .read { font-family: var(--font-round); font-size: 28px; font-weight: 700; font-variant-numeric: tabular-nums; margin: 2px 0; }
+  .dec input { font-family: var(--font-round); font-size: 20px; font-weight: 700; width: 100px; letter-spacing: 4px; text-align: center; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+  .chip { font-family: var(--font-round); font-size: 13px; font-weight: 600; min-width: 38px; text-align: center; padding: 4px 8px; border-radius: 11px;
+    border: 1.5px dashed var(--border-strong); color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+  .chip.has { border: 1.5px solid transparent; background: var(--mint); color: var(--accent); }
+
+  /* ---------- 編輯對話框 ---------- */
+  dialog.edit { border: 1px solid var(--border); background: var(--surface-1); color: var(--text-primary);
+    border-radius: 24px; padding: 24px; width: min(440px, calc(100vw - 24px)); box-shadow: var(--shadow-pop); }
+  dialog.edit::backdrop { background: rgba(16, 32, 24, .5); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); }
+  dialog.edit h3 { font-family: var(--font-round); margin: 0 0 12px; font-size: 18px; font-weight: 700; letter-spacing: .02em; }
+  dialog.edit label { display: block; font-size: 13px; font-weight: 600; color: var(--text-secondary); margin: 12px 0 6px; }
+  dialog.edit input:not([type=checkbox]), dialog.edit select { font-size: 16px; width: 100%; }
+  dialog.edit .check { display: flex; gap: 8px; align-items: center; margin-top: 14px; font-size: 14px; font-weight: 400; color: var(--text-primary); }
+
+  /* ---------- 訊息泡泡（畫面底部浮出） ---------- */
+  .toast {
+    position: fixed; left: 50%; bottom: 24px; z-index: 30; transform: translate(-50%, 16px);
+    max-width: min(600px, calc(100vw - 32px)); padding: 11px 20px; border-radius: 20px;
+    background: var(--toast-bg); color: var(--toast-text); font-size: 14px; font-weight: 500; line-height: 1.45;
+    box-shadow: var(--shadow-pop); opacity: 0; pointer-events: none;
+    transition: opacity .25s ease, transform .25s ease;
+  }
+  .toast.show { opacity: 1; transform: translate(-50%, 0); }
 </style>
 </head>
 <body>
 <div class="viz-root">
 <div class="wrap">
+  <!-- 線條圖示（24×24），用 <use href="#i-…"> 取用 -->
+  <svg class="sprite" aria-hidden="true" focusable="false">
+    <symbol id="i-leaf" viewBox="0 0 24 24"><path d="M19 5c.6 8.6-4.2 14-11.5 14-1 0-1.800-.1-2.500-.3C4.400 11 9.600 5.400 19 5z"/><path d="M5 19.500c2.800-5 6.200-8.200 10.500-10.500"/></symbol>
+    <symbol id="i-sprout" viewBox="0 0 24 24"><path d="M12 21v-8"/><path d="M12 13c0-3.600-2.600-6-6.800-6 0 4 2.600 6.400 6.800 6z"/><path d="M12 11c0-3.200 2.200-5.500 6.300-5.500 0 3.600-2.300 5.900-6.300 5.500z"/></symbol>
+    <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="4" y="5.500" width="16" height="14.500" rx="3.500"/><path d="M4 10.500h16M8.500 3.500v4M15.500 3.500v4"/></symbol>
+    <symbol id="i-camera" viewBox="0 0 24 24"><path d="M4 9a2 2 0 0 1 2-2h1.700l1.300-2h6l1.300 2H18a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><circle cx="12" cy="13" r="3.400"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.500"/><path d="M12 7.500V12l3 2"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 15.500v-10M8 9.500l4-4 4 4"/><path d="M5 15.500v2a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-2"/></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24"><path d="M20.500 3.500 10 14"/><path d="M20.500 3.500 14 20.500l-4-6.500-6.500-4z"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.500V5M12 19v2.500M2.500 12H5M19 12h2.500M5.300 5.300l1.800 1.800M16.900 16.900l1.800 1.800M5.300 18.700l1.800-1.800M16.900 7.100l1.800-1.800"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.300A8.500 8.500 0 1 1 9.700 4a7 7 0 0 0 10.300 10.300z"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4.500v10M8 10.500l4 4 4-4"/><path d="M5 19h14"/></symbol>
+    <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 7h10.500M9 12h10.500M9 17h10.500M4.500 7h.01M4.500 12h.01M4.500 17h.01"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M19.500 12a7.500 7.500 0 1 1-2.200-5.300"/><path d="M19.500 4.500v4.200h-4.200"/></symbol>
+    <symbol id="i-coin" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.500"/><path d="M14.700 9.500c-.5-.9-1.500-1.400-2.700-1.400-1.600 0-2.800.8-2.800 2 0 2.800 5.700 1.200 5.700 4 0 1.200-1.200 2-2.900 2-1.300 0-2.400-.5-2.900-1.500M12 6.300v1.800M12 16.100v1.700"/></symbol>
+    <symbol id="i-bars" viewBox="0 0 24 24"><path d="M5.500 19.500v-6M10 19.500v-13M14.500 19.500v-9M19 19.500V8.500"/></symbol>
+    <symbol id="i-trend" viewBox="0 0 24 24"><path d="M3.500 17.500l5.500-6 4 3.500 7-8"/><path d="M15.500 7H20v4.500"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.500" cy="10.500" r="6"/><path d="M15 15l5 5"/></symbol>
+    <symbol id="i-receipt" viewBox="0 0 24 24"><path d="M6 3.500h12v17l-3-1.800-3 1.800-3-1.800-3 1.800z"/><path d="M9 8.500h6M9 12.500h6"/></symbol>
+  </svg>
+
   <header>
-    <h1>🔥 瓦斯表儀表板 <span class="build" id="build"></span>
-      <a class="muted" href="https://www.htgas.com.tw/officialweb/OFFICIALWEB/MntGrcs_UserInput_Q.aspx" target="_blank" rel="noopener" title="欣泰石油氣自報度數">自報度數 ↗</a>
-      <a class="muted" href="https://www.htgas.com.tw/officialweb/OFFICIALWEB/UserQueryQ.aspx" target="_blank" rel="noopener" title="欣泰石油氣帳單查詢">帳單資訊 ↗</a>
-      <a class="muted" href="https://github.com/ue0705/gas_camera" target="_blank" rel="noopener" title="GitHub repo">GitHub ↗</a>
-    </h1>
-    <span class="muted" id="updated"></span>
-    <button class="btn primary" id="readNow">立即讀取一次</button>
-    <a class="btn" href="/export.csv">下載 CSV</a>
-    <a class="btn" href="/logs">執行紀錄</a>
-    <button class="btn" id="themeBtn" type="button">☀️ 日間</button>
-    <span class="toast" id="toast" role="status"></span>
+    <div class="brand">
+      <svg class="logo" viewBox="0 0 48 48" aria-hidden="true" focusable="false">
+        <rect width="48" height="48" rx="15" fill="var(--button-bg)"/>
+        <path d="M11 37c0-17 10-27 27-27 0 17-10 27-27 27z" fill="var(--button-text)"/>
+        <path d="M13.500 34.500c5-9 10.500-14.500 18-18.500" fill="none" stroke="var(--button-bg)" stroke-width="2.200" stroke-linecap="round"/>
+        <path d="M31 23.500c3.200 3.400 5.500 6.100 5.500 9.300a5.500 5.500 0 0 1-11 0c0-2.300 1.200-4 2.600-5.500.3 1.500 1 2.300 1.900 2.400.7-2 .4-4.100 1-6.200z" fill="var(--sun)" stroke="var(--button-bg)" stroke-width="1.600" stroke-linejoin="round"/>
+      </svg>
+      <div>
+        <h1>瓦斯小幫手 <span class="build" id="build"></span></h1>
+        <nav class="quick" aria-label="相關連結">
+          <a href="https://www.htgas.com.tw/officialweb/OFFICIALWEB/MntGrcs_UserInput_Q.aspx" target="_blank" rel="noopener" title="欣泰石油氣自報度數">自報度數 ↗</a>
+          <a href="https://www.htgas.com.tw/officialweb/OFFICIALWEB/UserQueryQ.aspx" target="_blank" rel="noopener" title="欣泰石油氣帳單查詢">帳單資訊 ↗</a>
+          <a href="https://github.com/ue0705/gas_camera" target="_blank" rel="noopener" title="GitHub repo">GitHub ↗</a>
+        </nav>
+      </div>
+    </div>
+    <div class="actions">
+      <span class="muted" id="updated"></span>
+      <button class="btn primary" id="readNow"><svg class="ico" aria-hidden="true"><use href="#i-refresh"/></svg>立即讀取一次</button>
+      <a class="btn" href="/export.csv"><svg class="ico" aria-hidden="true"><use href="#i-download"/></svg>下載 CSV</a>
+      <a class="btn" href="/logs"><svg class="ico" aria-hidden="true"><use href="#i-list"/></svg>執行紀錄</a>
+      <button class="btn" id="themeBtn" type="button"></button>
+    </div>
   </header>
+  <span class="toast" id="toast" role="status"></span>
+
+  <!-- 主視覺：目前度數，背景是一張跟著日間／夜色切換的綠能風景 -->
+  <section class="hero" aria-label="目前度數">
+    <svg class="scene" viewBox="0 0 1200 320" preserveAspectRatio="xMaxYMax slice" aria-hidden="true" focusable="false">
+      <defs>
+        <linearGradient id="skyGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="sky-a"/><stop offset="1" class="sky-b"/></linearGradient>
+        <mask id="moonMask"><rect x="-60" y="-60" width="120" height="120" fill="#fff"/><circle cx="15" cy="-11" r="29" fill="#000"/></mask>
+      </defs>
+      <rect width="1200" height="320" fill="url(#skyGrad)"/>
+
+      <g class="night-only stars">
+        <circle cx="640" cy="40" r="1.600"/><circle cx="700" cy="96" r="1.200"/><circle cx="770" cy="28" r="1.800"/><circle cx="830" cy="70" r="1.300"/>
+        <circle cx="880" cy="22" r="1.500"/><circle cx="940" cy="150" r="1.200"/><circle cx="1090" cy="30" r="1.600"/><circle cx="1150" cy="84" r="1.300"/>
+        <circle cx="1180" cy="140" r="1.500"/><circle cx="590" cy="118" r="1.200"/><circle cx="1120" cy="170" r="1.100"/><circle cx="980" cy="24" r="1.200"/>
+        <circle cx="450" cy="34" r="1.400"/><circle cx="320" cy="70" r="1.200"/><circle cx="200" cy="30" r="1.500"/><circle cx="520" cy="60" r="1.100"/>
+      </g>
+      <g class="night-only" transform="translate(1010 92)">
+        <circle r="66" class="halo h2"/>
+        <circle r="36" class="moon-body" mask="url(#moonMask)"/>
+      </g>
+      <g class="day-only" transform="translate(1010 92)">
+        <circle r="88" class="halo h2"/><circle r="63" class="halo h1"/><circle r="40" class="sun-body"/>
+      </g>
+
+      <g class="cloud c1" transform="translate(770 62)"><g class="drift"><ellipse cx="0" cy="8" rx="46" ry="14"/><circle cx="-16" cy="-2" r="16"/><circle cx="8" cy="-8" r="21"/><circle cx="30" cy="2" r="13"/></g></g>
+      <g class="cloud c2" transform="translate(1066 122) scale(.72)"><g class="drift"><ellipse cx="0" cy="8" rx="46" ry="14"/><circle cx="-16" cy="-2" r="16"/><circle cx="8" cy="-8" r="21"/><circle cx="30" cy="2" r="13"/></g></g>
+      <g class="cloud c3" transform="translate(1150 46) scale(.5)"><g class="drift"><ellipse cx="0" cy="8" rx="46" ry="14"/><circle cx="-16" cy="-2" r="16"/><circle cx="8" cy="-8" r="21"/><circle cx="30" cy="2" r="13"/></g></g>
+
+      <path class="hill-far" d="M0 236C140 206 300 200 450 226 600 252 700 196 840 190 980 184 1100 226 1200 206V320H0z"/>
+
+      <!-- 風機（立在遠山上） -->
+      <g class="turbine t3" transform="translate(728 150) scale(.6)">
+        <path class="tower" d="M-3.200 0-5.500 104h11L3.200 0z"/>
+        <g class="blades"><path d="M0 0C5-14 5-40 0-56-3.500-40-3.500-14 0 0z"/><path d="M0 0C5-14 5-40 0-56-3.500-40-3.500-14 0 0z" transform="rotate(120)"/><path d="M0 0C5-14 5-40 0-56-3.500-40-3.500-14 0 0z" transform="rotate(240)"/></g>
+        <circle class="hub" r="4.500"/>
+      </g>
+      <g class="turbine t1" transform="translate(815 112)">
+        <path class="tower" d="M-3.200 0-5.500 104h11L3.200 0z"/>
+        <g class="blades"><path d="M0 0C5-14 5-40 0-56-3.500-40-3.500-14 0 0z"/><path d="M0 0C5-14 5-40 0-56-3.500-40-3.500-14 0 0z" transform="rotate(120)"/><path d="M0 0C5-14 5-40 0-56-3.500-40-3.500-14 0 0z" transform="rotate(240)"/></g>
+        <circle class="hub" r="4.500"/>
+      </g>
+      <g class="turbine t2" transform="translate(905 138) scale(.74)">
+        <path class="tower" d="M-3.200 0-5.500 104h11L3.200 0z"/>
+        <g class="blades"><path d="M0 0C5-14 5-40 0-56-3.500-40-3.500-14 0 0z"/><path d="M0 0C5-14 5-40 0-56-3.500-40-3.500-14 0 0z" transform="rotate(120)"/><path d="M0 0C5-14 5-40 0-56-3.500-40-3.500-14 0 0z" transform="rotate(240)"/></g>
+        <circle class="hub" r="4.500"/>
+      </g>
+
+      <path class="hill-mid" d="M0 268C180 238 360 250 540 262 720 274 860 220 1020 232 1100 238 1160 250 1200 244V320H0z"/>
+
+      <!-- 中景的樹 -->
+      <g transform="translate(596 262)"><rect class="trunk" x="-2.500" y="-18" width="5" height="20" rx="2"/><circle class="canopy-a" cy="-28" r="15"/></g>
+      <g transform="translate(628 266)"><rect class="trunk" x="-2" y="-12" width="4" height="14" rx="2"/><circle class="canopy-b" cy="-19" r="10"/></g>
+      <g transform="translate(948 236)"><rect class="trunk" x="-2" y="-10" width="4" height="13" rx="2"/><path class="canopy-b" d="M0-40 11-10h-22z"/></g>
+      <g transform="translate(972 238)"><rect class="trunk" x="-2" y="-9" width="4" height="12" rx="2"/><path class="canopy-a" d="M0-32 9-8H-9z"/></g>
+      <g transform="translate(250 256)"><rect class="trunk" x="-2" y="-12" width="4" height="14" rx="2"/><circle class="canopy-a" cy="-20" r="11"/></g>
+      <g transform="translate(400 258)"><rect class="trunk" x="-2" y="-9" width="4" height="12" rx="2"/><path class="canopy-b" d="M0-34 10-8h-20z"/></g>
+
+      <path class="hill-near" d="M0 296C200 270 420 290 640 284 860 278 1000 252 1200 278V320H0z"/>
+
+      <!-- 太陽能小屋，牆上掛著瓦斯表 -->
+      <g transform="translate(1040 268)">
+        <rect class="wall" x="0" y="-38" width="64" height="42" rx="3"/>
+        <path class="roof" d="M-9-36 6-64h52l15 28z"/>
+        <path class="panel" d="M20-59h24l4 18H16z"/>
+        <path class="panel-line" d="M18-50h28M28-59l-2.500 18M36-59l2.500 18"/>
+        <rect class="window" x="8" y="-27" width="13" height="13" rx="2.500"/>
+        <rect class="door" x="27" y="-21" width="12" height="25" rx="2.500"/>
+        <path class="pipe" d="M52.500-10v12"/>
+        <rect class="meter" x="46" y="-25" width="13" height="15" rx="3"/>
+        <circle class="meter-dial" cx="52.500" cy="-18.500" r="3.200"/>
+      </g>
+      <g transform="translate(1136 272)"><rect class="trunk" x="-3" y="-20" width="6" height="24" rx="2.500"/><circle class="canopy-b" cy="-34" r="19"/><circle class="canopy-a" cx="-9" cy="-26" r="10"/></g>
+      <g transform="translate(700 286)"><rect class="trunk" x="-2.500" y="-14" width="5" height="16" rx="2"/><circle class="canopy-b" cy="-24" r="13"/></g>
+
+      <circle class="flower" cx="790" cy="288" r="2.600"/><circle class="flower" cx="842" cy="283" r="2.200"/><circle class="flower" cx="906" cy="281" r="2.600"/>
+      <circle class="flower" cx="560" cy="294" r="2.200"/><circle class="flower" cx="1010" cy="282" r="2.200"/>
+
+      <path class="hill-front" d="M0 310C300 298 600 312 900 302 1050 297 1140 300 1200 306V320H0z"/>
+    </svg>
+    <div class="hero-text">
+      <div class="label"><svg class="ico" aria-hidden="true"><use href="#i-leaf"/></svg>目前度數</div>
+      <div class="value" id="tLatest">–</div>
+      <div class="sub" id="tLatestSub"></div>
+    </div>
+  </section>
 
   <section class="tiles" aria-label="摘要">
-    <div class="card tile hero"><div class="label">目前度數</div><div class="value" id="tLatest">–</div><div class="sub" id="tLatestSub"></div></div>
-    <div class="card tile"><div class="label">近 7 天用量</div><div class="value" id="tWeek">–</div><div class="sub" id="tWeekSub"></div></div>
-    <div class="card tile"><div class="label">本月用量</div><div class="value" id="tMonth">–</div><div class="sub" id="tMonthSub"></div></div>
-    <div class="card tile"><div class="label">最近一次讀取</div><div class="value" style="font-size:20px" id="tLast">–</div><div class="sub" id="tLastSub"></div></div>
+    <div class="card tile"><div class="label">近 7 天用量</div><span class="tile-ico" aria-hidden="true"><svg class="ico"><use href="#i-sprout"/></svg></span><div class="value" id="tWeek">–</div><div class="sub" id="tWeekSub"></div></div>
+    <div class="card tile"><div class="label">本月用量</div><span class="tile-ico sun" aria-hidden="true"><svg class="ico"><use href="#i-calendar"/></svg></span><div class="value" id="tMonth">–</div><div class="sub" id="tMonthSub"></div></div>
+    <div class="card tile"><div class="label">最近一次讀取</div><span class="tile-ico sky" aria-hidden="true"><svg class="ico"><use href="#i-camera"/></svg></span><div class="value is-status" id="tLast">–</div><div class="sub" id="tLastSub"></div></div>
   </section>
 
   <section class="card" style="margin-bottom:16px" aria-labelledby="billTitle" id="billCard" hidden>
-    <h2 id="billTitle">瓦斯費（估算）</h2>
+    <h2 id="billTitle"><span class="h-ico sun" aria-hidden="true"><svg class="ico"><use href="#i-coin"/></svg></span>瓦斯費（估算）</h2>
     <p class="caveat" id="billCaveat"></p>
     <div class="bill">
       <div><div class="label">每立方公尺</div><div class="big" id="bPrice">–</div><div class="sub" id="bPriceSub"></div></div>
@@ -612,13 +625,13 @@
   <section class="card" style="margin-bottom:16px" aria-labelledby="schedTitle">
     <div class="sched">
       <div>
-        <h2 id="schedTitle">排程與 Discord 回報</h2>
+        <h2 id="schedTitle"><span class="h-ico" aria-hidden="true"><svg class="ico"><use href="#i-clock"/></svg></span>排程與 Discord 回報</h2>
         <div class="sched-rows">
-          <div class="sched-row"><span class="ico" aria-hidden="true">🕛</span>
+          <div class="sched-row"><span class="row-ico" aria-hidden="true"><svg class="ico"><use href="#i-clock"/></svg></span>
             <div><div class="main" id="sDaily">–</div><div class="sub" id="sDailySub"></div></div></div>
-          <div class="sched-row"><span class="ico" aria-hidden="true">📤</span>
+          <div class="sched-row"><span class="row-ico sun" aria-hidden="true"><svg class="ico"><use href="#i-upload"/></svg></span>
             <div><div class="main" id="sSubmit">–</div><div class="sub" id="sSubmitSub"></div></div></div>
-          <div class="sched-row"><span class="ico" aria-hidden="true">📨</span>
+          <div class="sched-row"><span class="row-ico sky" aria-hidden="true"><svg class="ico"><use href="#i-send"/></svg></span>
             <div><div class="main" id="sWeekly">–</div><div class="sub" id="sWeeklySub"></div></div></div>
         </div>
       </div>
@@ -656,19 +669,19 @@
 
   <section class="grid2">
     <div class="card">
-      <h2>每日用量（m³）</h2>
+      <h2><span class="h-ico" aria-hidden="true"><svg class="ico"><use href="#i-bars"/></svg></span>每日用量（m³）</h2>
       <p class="caveat">當天最後一筆成功讀數，減掉前一天的最後一筆（讀得到小數時精確到 0.01 m³）。一天只有一筆時和以前一樣。漏記的日子會平均分攤，懸停可看細節。</p>
       <div class="chart" id="usageChart"></div>
     </div>
     <div class="card snapshot">
-      <h2>最新截圖</h2>
+      <h2><span class="h-ico sky" aria-hidden="true"><svg class="ico"><use href="#i-camera"/></svg></span>最新截圖</h2>
       <p class="caveat" id="snapCaption">每次讀取都會更新</p>
       <a href="/latest.jpg" target="_blank"><img id="snap" alt="瓦斯表最新截圖" src="/latest.jpg" onerror="this.closest('a').outerHTML='<div class=&quot;empty&quot;>還沒有截圖</div>'"></a>
     </div>
   </section>
 
   <section class="card" style="margin-bottom:16px">
-    <h2>度數走勢（m³）</h2>
+    <h2><span class="h-ico" aria-hidden="true"><svg class="ico"><use href="#i-trend"/></svg></span>度數走勢（m³）</h2>
     <div class="seg" id="trendRange" role="group" aria-label="走勢範圍">
       <button type="button" data-range="14d" aria-pressed="true">兩週</button>
       <button type="button" data-range="30d">一個月</button>
@@ -684,7 +697,7 @@
   </section>
 
   <section class="card" style="margin-bottom:16px" id="decCard" hidden>
-    <h2>小數辨識</h2>
+    <h2><span class="h-ico coral" aria-hidden="true"><svg class="ico"><use href="#i-search"/></svg></span>小數辨識</h2>
     <p class="caveat">小數點後的紅色數字（只讀前兩位）。還沒學過的數字會顯示 ?：看下面放大圖，輸入看到的數字按「教它」，學過 0～9 就會自己認。</p>
     <div class="dec">
       <div>
@@ -708,24 +721,24 @@
   </section>
 
   <section class="card" style="margin-bottom:16px" aria-labelledby="htgasTitle" id="htgasCard" hidden>
-    <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:2px">
-      <h2 id="htgasTitle" style="margin:0;flex:1 1 auto">欣泰瓦斯帳單歷史</h2>
+    <div class="card-head">
+      <h2 id="htgasTitle"><span class="h-ico sun" aria-hidden="true"><svg class="ico"><use href="#i-receipt"/></svg></span>欣泰瓦斯帳單歷史</h2>
       <button class="btn" id="htgasSubmit" type="button" title="把最新成功讀到的度數送到欣泰自報度數網站">立即上傳</button>
       <button class="btn" id="htgasSync" type="button" title="到欣泰網站查一次最新帳單">立即更新</button>
     </div>
     <p class="caveat" id="htgasCaveat"></p>
-    <div style="overflow-x:auto">
+    <div class="table-scroll">
       <table class="rec" id="htgasTable">
         <thead><tr><th>收據年月</th><th class="num">指針度數</th><th class="num">計費度數</th><th class="num">總金額</th><th>狀態</th></tr></thead>
         <tbody id="htgasBody"></tbody>
       </table>
     </div>
-    <div class="sub" id="htgasSubmitStatus" style="margin-top:8px"></div>
-    <div class="sub" id="htgasStatus" style="margin-top:4px"></div>
+    <div class="muted" id="htgasSubmitStatus" style="margin-top:12px"></div>
+    <div class="muted" id="htgasStatus" style="margin-top:4px"></div>
   </section>
 
   <section class="card">
-    <h2>讀數紀錄</h2>
+    <h2><span class="h-ico" aria-hidden="true"><svg class="ico"><use href="#i-list"/></svg></span>讀數紀錄</h2>
     <p class="caveat">最近 400 筆。「可疑」是比上一筆成功讀數倒退，或增加比每小時上限還快：不算進用量，也不會拿去自報。按「編輯」可改正度數、改狀態或刪掉。</p>
     <div class="toolbar">
       <button class="btn" type="button" id="scanBtn">掃描倒退／暴增</button>
@@ -827,12 +840,13 @@ function drawUsage() {
   const { ticks, hi } = niceTicks(0, Math.max(1, ...data.map((d) => d.per_day)), 4);
   const y = (v) => m.t + ih - (v / hi) * ih;
   const band = iw / data.length;
-  const bw = Math.min(24, Math.max(2, band - 2));
+  const bw = Math.min(30, Math.max(2, band - 2));
   const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, height: H, role: "img",
     "aria-label": `每日用量直條圖，共 ${data.length} 天，最近一天 ${data.at(-1).per_day} m³` }, box);
 
   for (const t of ticks) {
-    el("line", { x1: m.l, x2: W - m.r, y1: y(t), y2: y(t), stroke: t === 0 ? "var(--axis)" : "var(--grid)", "stroke-width": 1 }, svg);
+    el("line", { x1: m.l, x2: W - m.r, y1: y(t), y2: y(t), stroke: t === 0 ? "var(--axis)" : "var(--grid)", "stroke-width": 1,
+      "stroke-dasharray": t === 0 ? "" : "2 5", "stroke-linecap": "round" }, svg);
     el("text", { x: m.l - 8, y: y(t) + 4, "text-anchor": "end" }, svg).textContent = t;
   }
   const every = Math.ceil(data.length / Math.max(1, Math.floor(iw / 48)));
@@ -840,7 +854,7 @@ function drawUsage() {
     const cx = m.l + band * i + band / 2;
     const x0 = cx - bw / 2, top = y(d.per_day), base = y(0);
     if (d.per_day > 0) {
-      const r = Math.min(4, bw / 2, base - top);
+      const r = Math.min(9, bw / 2, base - top);
       el("path", { d: `M${x0},${base} V${top + r} Q${x0},${top} ${x0 + r},${top} H${x0 + bw - r} Q${x0 + bw},${top} ${x0 + bw},${top + r} V${base} Z`,
         fill: "var(--series-1)", opacity: d.gap_days > 1 ? 0.55 : 1 }, svg);
     }
@@ -872,7 +886,7 @@ function drawReading() {
     box.innerHTML = '<div class="empty">這個範圍還沒有成功的讀數或帳單抄表</div>';
     return;
   }
-  const W = box.clientWidth, H = 240, m = { t: 20, r: 56, b: 26, l: 48 };
+  const W = box.clientWidth, H = 240, m = { t: 20, r: 64, b: 26, l: 48 };
   const iw = W - m.l - m.r, ih = H - m.t - m.b;
   const vals = [...data, ...bills].map((d) => d.reading);
   const { ticks, lo, hi } = niceTicks(Math.min(...vals), Math.max(...vals), 4);
@@ -885,7 +899,8 @@ function drawReading() {
     "aria-label": `度數走勢，攝影機 ${data.length} 點、帳單 ${bills.length} 點` }, box);
 
   for (const t of ticks) {
-    el("line", { x1: m.l, x2: W - m.r, y1: y(t), y2: y(t), stroke: "var(--grid)", "stroke-width": 1 }, svg);
+    el("line", { x1: m.l, x2: W - m.r, y1: y(t), y2: y(t), stroke: "var(--grid)", "stroke-width": 1,
+      "stroke-dasharray": "2 5", "stroke-linecap": "round" }, svg);
     el("text", { x: m.l - 8, y: y(t) + 4, "text-anchor": "end" }, svg).textContent = t.toLocaleString();
   }
   let lastLabeled = -Infinity;
@@ -903,7 +918,7 @@ function drawReading() {
   const line = (pts, color, dash) => {
     if (pts.length < 2) return;
     const p = pts.map((d) => `${x(d)},${y(d.reading)}`).join(" ");
-    el("polyline", { points: p, fill: "none", stroke: color, "stroke-width": 2,
+    el("polyline", { points: p, fill: "none", stroke: color, "stroke-width": 2.5,
       "stroke-linejoin": "round", "stroke-linecap": "round", "stroke-dasharray": dash || "" }, svg);
   };
   if (data.length > 1) {
@@ -912,8 +927,9 @@ function drawReading() {
   }
   line(data, "var(--series-1)", "");
   line(bills, "var(--series-2)", "5 4");
-  data.forEach((d) => {
-    el("circle", { cx: x(d), cy: y(d.reading), r: 3, fill: "var(--series-1)", stroke: "var(--surface-1)", "stroke-width": 1 }, svg);
+  const dots = data.length <= 40 ? data : data.slice(-1);  // 每小時一點時逐點畫會糊成一條粗線，只標最新一點
+  dots.forEach((d) => {
+    el("circle", { cx: x(d), cy: y(d.reading), r: 4.5, fill: "var(--series-1)", stroke: "var(--surface-1)", "stroke-width": 2 }, svg);
   });
   bills.forEach((d) => {
     const s = 4.5;
@@ -921,9 +937,10 @@ function drawReading() {
       fill: "var(--surface-1)", stroke: "var(--series-2)", "stroke-width": 2 }, svg);
   });
   const last = span.at(-1);
-  el("text", { x: Math.min(x(last) + 8, W - m.r), y: y(last.reading) + 4, class: "value-label" }, svg).textContent = last.display || last.reading;
+  el("text", { x: x(last) + 11, y: y(last.reading) + 4, class: "value-label" }, svg).textContent = last.display || last.reading;
 
-  const cross = el("line", { y1: m.t, y2: m.t + ih, stroke: "var(--axis)", "stroke-width": 1, visibility: "hidden" }, svg);
+  const cross = el("line", { y1: m.t, y2: m.t + ih, stroke: "var(--axis)", "stroke-width": 1, "stroke-dasharray": "3 4", visibility: "hidden" }, svg);
+  const hoverDot = el("circle", { r: 5.5, stroke: "var(--surface-1)", "stroke-width": 2, visibility: "hidden" }, svg);
   const tip = tooltip(box);
   const hit = el("rect", { x: m.l, y: m.t, width: iw, height: ih, fill: "transparent" }, svg);
   const tipHtml = (d) => {
@@ -940,9 +957,12 @@ function drawReading() {
     const mx = (ev.clientX - r.left) * (W / r.width);
     const d = span.reduce((a, b) => (Math.abs(x(b) - mx) < Math.abs(x(a) - mx) ? b : a));
     cross.setAttribute("x1", x(d)); cross.setAttribute("x2", x(d)); cross.setAttribute("visibility", "visible");
+    const isBill = d.source === "bill" || d.source === "manual";
+    hoverDot.setAttribute("cx", x(d)); hoverDot.setAttribute("cy", y(d.reading));
+    hoverDot.setAttribute("fill", isBill ? "var(--series-2)" : "var(--series-1)"); hoverDot.setAttribute("visibility", "visible");
     tip.show(tipHtml(d), x(d) * (r.width / W), y(d.reading) * (r.height / H));
   });
-  hit.addEventListener("mouseleave", () => { cross.setAttribute("visibility", "hidden"); tip.hide(); });
+  hit.addEventListener("mouseleave", () => { cross.setAttribute("visibility", "hidden"); hoverDot.setAttribute("visibility", "hidden"); tip.hide(); });
 }
 
 function alignText(r) {
@@ -975,7 +995,7 @@ function render() {
     const dot = disp.indexOf(".");
     const intPart = dot >= 0 ? disp.slice(0, dot) : disp;
     const decPart = dot >= 0 ? disp.slice(dot) : "";
-    $("tLatest").innerHTML = `${esc(intPart)}${decPart ? `<span class="dec">${esc(decPart)}</span>` : ""}<small>m³</small>`;
+    $("tLatest").innerHTML = `${esc(intPart)}${decPart ? `<span class="frac">${esc(decPart)}</span>` : ""}<small>m³</small>`;
     $("tLatestSub").textContent = "讀取於 " + fmtTime(s.latest.time)
       + (s.pending ? `・有 ${s.pending} 筆待確認` : "")
       + (s.suspect ? `・有 ${s.suspect} 筆可疑` : "");
@@ -1057,7 +1077,7 @@ function renderHtgas() {
   }
   const phoneLine = h.configured_submit
     ? `電話 ${esc(h.user_phone_masked)}（可自動自報度數）`
-    : "<span style=\"color:var(--warning)\">尚未設 HTGAS_USER_PHONE，自動自報度數會略過</span>";
+    : "<span class=\"warn-text\">尚未設 HTGAS_USER_PHONE，自動自報度數會略過</span>";
   $("htgasCaveat").innerHTML = `用戶 <code>${esc(h.user_no_masked)}</code>・${esc(h.user_name_masked)}・${phoneLine}<br>資料來源：<a href="${esc(h.query_url)}" target="_blank" rel="noopener">帳單查詢頁</a>、<a href="${esc(h.submit_url)}" target="_blank" rel="noopener">自報度數頁</a>（每天參考時間過後自動查一次帳單；抄表日前 3 天到後 2 天，中午過後第一筆成功讀數每天試一次，網站尚未開放就略過，成功才停）`;
   $("htgasSubmit").disabled = !h.configured_submit;
   if (!h.bills.length) {
@@ -1085,11 +1105,11 @@ function renderHtgas() {
   if (ls.time) {
     const ok = Number(ls.ok) === 1;
     const icon = ok ? "✓" : "✗";
-    const color = ok ? "var(--good)" : "var(--critical)";
+    const color = ok ? "var(--good-ink)" : "var(--critical-ink)";
     const period = ls.period ? `${ls.period}・` : "手動・";
     const addr = ls.address_shown ? `・地址 ${esc(ls.address_shown)}` : "";
     const note = ls.note ? `・${esc(ls.note)}` : (ls.error ? `・${esc(ls.error)}` : "");
-    $("htgasSubmitStatus").innerHTML = `<span style="color:${color}">${icon} 最近一次自報度數：</span>${period}${fmtWhen(ls.time)}・度數 ${ls.reading} m³${addr}${note}`;
+    $("htgasSubmitStatus").innerHTML = `<b style="color:${color}">${icon} 最近一次自報度數：</b>${period}${fmtWhen(ls.time)}・度數 ${ls.reading} m³${addr}${note}`;
   } else {
     $("htgasSubmitStatus").textContent = "還沒自報過度數。";
   }
@@ -1511,7 +1531,7 @@ $("htgasSubmit").addEventListener("click", async () => {
 function renderThemeBtn() {
   const dark = document.documentElement.dataset.theme !== "light";
   const b = document.getElementById("themeBtn");
-  b.textContent = dark ? "☀️ 日間" : "🌙 夜色";
+  b.innerHTML = `<svg class="ico" aria-hidden="true"><use href="#i-${dark ? "sun" : "moon"}"/></svg>${dark ? "日間" : "夜色"}`;
   b.setAttribute("aria-label", dark ? "切換成日間模式" : "切換成夜色模式");
 }
 document.getElementById("themeBtn").addEventListener("click", () => {
@@ -1521,6 +1541,15 @@ document.getElementById("themeBtn").addEventListener("click", () => {
   renderThemeBtn();
 });
 renderThemeBtn();
+
+// ---------- 訊息泡泡：有新訊息就從底部浮出來；結尾是「…」的（還在進行）不自動收 ----------
+let toastTimer;
+new MutationObserver(() => {
+  clearTimeout(toastTimer);
+  const text = $("toast").textContent.trim();
+  $("toast").classList.toggle("show", Boolean(text));
+  if (text && !text.endsWith("…")) toastTimer = setTimeout(() => $("toast").classList.remove("show"), 7000);
+}).observe($("toast"), { childList: true, characterData: true, subtree: true });
 
 let resizeTimer;
 window.addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => DATA && render(), 150); });
