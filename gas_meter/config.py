@@ -52,6 +52,15 @@ class CheckSettings:
 
 
 @dataclass(frozen=True)
+class OcrSettings:
+    """[ocr] 本地 Tesseract 交叉檢查。沒有這個區段時用這裡的預設（整數開、小數關）。"""
+    enabled: bool = True
+    decimals: bool = False          # 暗紅小數輪盤實測認不穩，預設不拿 OCR 改小數
+    min_confidence: float = 70.0    # 單字信心（0–100）。日間整數 1536 實測約 72–99
+    scale: int = 4                  # 放大倍數；格子太小時會再往上加，最多 8
+
+
+@dataclass(frozen=True)
 class LearnSettings:
     """[learn] 自動學新數字（見 learn.py）。"""
     enabled: bool = True
@@ -73,6 +82,7 @@ class Config:
     decimal: DecimalLayout | None
     check: CheckSettings
     learn: LearnSettings
+    ocr: OcrSettings
     min_score: float
     min_margin: float
     relaxed_min_score: float
@@ -90,6 +100,27 @@ def load_section(name: str, path: Path = CONFIG_PATH) -> dict:
 def _project_path(p: str) -> Path:
     path = Path(p)
     return path if path.is_absolute() else PROJECT_DIR / path
+
+
+def _coerce(sample, value):
+    if isinstance(sample, bool):
+        if isinstance(value, str):
+            return value.strip().lower() in ("1", "true", "yes", "on")
+        return bool(value)
+    return type(sample)(value)
+
+
+def _ocr_settings(d: dict | None) -> OcrSettings:
+    """沒有 [ocr]、或只寫了其中幾個鍵，其餘用預設。NAS 舊設定檔不必先合併。"""
+    base = OcrSettings()
+    if not d:
+        return base
+    kwargs = {}
+    for key in OcrSettings.__dataclass_fields__:
+        if key not in d:
+            continue
+        kwargs[key] = _coerce(getattr(base, key), d[key])
+    return OcrSettings(**{**{k: getattr(base, k) for k in OcrSettings.__dataclass_fields__}, **kwargs})
 
 
 def _decimal_layout(d: dict) -> DecimalLayout | None:
@@ -128,6 +159,7 @@ def load_config(path: Path = CONFIG_PATH, need_camera: bool = True) -> Config:
                                if k in CheckSettings.__dataclass_fields__}),
         learn=LearnSettings(**{k: type(getattr(LearnSettings, k))(v) for k, v in raw.get("learn", {}).items()
                                if k in LearnSettings.__dataclass_fields__}),
+        ocr=_ocr_settings(raw.get("ocr")),
         layout=DigitLayout(
             centers_x=tuple(int(x) for x in m["digit_centers_x"]),
             top=int(m["digit_top"]),

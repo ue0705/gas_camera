@@ -1,4 +1,4 @@
-"""讀一次度數：截圖 → 整數比對（有 ? 時自動推算、學新數字）→ 小數比對 → 合理性檢查 → 記錄。
+"""讀一次度數：截圖 → 整數比對（並行本機 OCR；有 ? 且 OCR 沒補上時自動推算、學新數字）→ 小數比對 → 合理性檢查 → 記錄。
 命令列、排程、儀表板共用。"""
 
 import logging
@@ -17,6 +17,7 @@ from .capture import CaptureError, full_path, grab_frame, with_stream
 from .config import Config
 from .decimals import DecimalReading, decimal_templates, read_decimals, save_cells
 from .digits import Reading, Templates, load_gray, oriented, read_digits, resolve_consecutive
+from .ocr import apply_integer_rescue, cross_check_decimals, cross_check_integers, integer_band
 from .storage import Record, all_records, append_record, last_ok_record, records_after, set_status
 
 log = logging.getLogger("gas_bot")
@@ -192,6 +193,30 @@ def _take_reading(cfg: Config, image: Path | None, save: bool, retries: int | No
                                   cfg.min_score, cfg.min_margin, cfg.relaxed_min_score, cfg.relaxed_min_margin)
     text = reading.text(cfg.min_score, cfg.min_margin, cfg.relaxed_min_score, cfg.relaxed_min_margin)
     value = reading.value(cfg.min_score, cfg.min_margin, cfg.relaxed_min_score, cfg.relaxed_min_margin)
+    # 樣本比對和本地 OCR 並行。對齊失敗時格子不在數字上，不讓 OCR 用錯的窗去補。
+    ocr_note = ""
+    if cfg.ocr.enabled and aligned.reason not in ("low_score", "max_shift"):
+        recon = cross_check_integers(
+            reading, integer_band(oriented(work, reading), layout), cfg.ocr,
+            cfg.min_score, cfg.min_margin, cfg.relaxed_min_score, cfg.relaxed_min_margin)
+        if recon.action == "conflict":
+            saved = keep(image, "unknown")
+            problem = recon.note
+            unknown = stamp(Record(ts, None, "unknown_digit", problem, str(saved)))
+            unknown.digits_detail = digits_detail_json(reading)
+            record(unknown)
+            log.warning("OCR 交叉檢查：%s", problem)
+            return Outcome("unknown_digit", now, text=text, last=last, image=saved, reading=reading,
+                           problem=problem, note=problem, align=aligned)
+        if recon.action == "rescue":
+            reading = apply_integer_rescue(reading, recon)
+            text = reading.text(cfg.min_score, cfg.min_margin, cfg.relaxed_min_score, cfg.relaxed_min_margin)
+            value = reading.value(cfg.min_score, cfg.min_margin, cfg.relaxed_min_score, cfg.relaxed_min_margin)
+            ocr_note = recon.note
+            log.info("OCR 交叉檢查：%s", recon.note)
+        elif recon.action == "agree":
+            ocr_note = recon.note
+            log.info("OCR 交叉檢查：%s", recon.note)
     history = all_records(cfg.data_dir)
     caps = check.caps_from(history, cfg.check)
     inferred: learn.Inference | None = None
@@ -222,8 +247,13 @@ def _take_reading(cfg: Config, image: Path | None, save: bool, retries: int | No
         return Outcome("unknown_digit", now, text=text, last=last, image=saved, reading=reading,
                        problem=f"有數字不確定：{text}{hint}", align=aligned)
 
-    # 3. 小數（只保留從左邊開始有把握的位數）
+    # 3. 小數（只保留從左邊開始有把握的位數）。OCR 小數預設關。
     dec = _decimal_part(cfg, image, reading, decimal_layout, decimal_image)
+    if dec is not None and cfg.ocr.enabled and cfg.ocr.decimals and aligned.reason not in ("low_score", "max_shift"):
+        dec, dec_ocr_note = cross_check_decimals(dec, cfg.ocr)
+        if dec_ocr_note:
+            ocr_note = f"{ocr_note}；{dec_ocr_note}" if ocr_note else dec_ocr_note
+            log.info("OCR 交叉檢查：%s", dec_ocr_note)
     stored_value, decimals = decimal_storage(value, dec)
     cells = ""
     if dec is not None and save:
@@ -237,7 +267,8 @@ def _take_reading(cfg: Config, image: Path | None, save: bool, retries: int | No
     new.status = verdict.status
     # 本來會存成 ok，但比上一筆倒退或增加太快 → 可疑。不自動學模板。
     suspect_reason = sanity.guard(new, last)
-    score = f"min score {min(m.score for m in reading.matches):.2f}"
+    template_scores = [m.score for m in reading.matches if getattr(m, "source", "") != "ocr"]
+    score = f"min score {min(template_scores):.2f}" if template_scores else ""
     dec_note = f"小數 {dec.text}" if dec else ""
     learn_note = ""
     if inferred is not None:
@@ -253,7 +284,7 @@ def _take_reading(cfg: Config, image: Path | None, save: bool, retries: int | No
     if aligned.applied and aligned.dx is not None and (aligned.dx or aligned.dy or abs((aligned.scale or 1) - 1) > 0.01):
         kind = "單應" if aligned.method == "homography" else "模板"
         align_note = f"對齊 {aligned.dx:+d},{aligned.dy:+d} ×{aligned.scale or 1:.2f} {kind}（{aligned.score:.2f}）"
-    note = "；".join(x for x in (verdict.reason, learn_note, score, dec_note, align_note) if x)
+    note = "；".join(x for x in (verdict.reason, ocr_note, learn_note, score, dec_note, align_note) if x)
     if note:
         new.note = f"{new.note}；{note}" if new.note else note
     new.digits_detail = digits_detail_json(reading)
@@ -288,9 +319,9 @@ def _take_reading(cfg: Config, image: Path | None, save: bool, retries: int | No
 
     ok = new.status == "ok"
     problem = "" if ok else (suspect_reason or verdict.reason)
+    shown = "；".join(x for x in ((verdict.reason if ok else problem), ocr_note) if x)
     out = Outcome(new.status, now, value, text, last, Path(new.image) if new.image else image,
-                  problem, reading, new.decimals, dec,
-                  verdict.reason if ok else problem, rec_id, aligned)
+                  problem, reading, new.decimals, dec, shown, rec_id, aligned)
     return out
 
 
@@ -309,7 +340,14 @@ def decimal_storage(integer: int, dec) -> tuple[float | None, str]:
 def digits_detail_json(reading: Reading) -> str:
     """每一位的辨識結果，存進 readings.digits_detail。"""
     import json
-    return json.dumps([
-        {"pos": i + 1, "digit": m.digit, "score": round(float(m.score), 4)}
-        for i, m in enumerate(reading.matches)
-    ], ensure_ascii=False)
+    items = []
+    for i, m in enumerate(reading.matches):
+        item = {"pos": i + 1, "digit": m.digit, "score": round(float(m.score), 4)}
+        source = getattr(m, "source", "") or ""
+        if source == "ocr":
+            item["source"] = "ocr"
+            conf = float(getattr(m, "ocr_confidence", 0.0) or 0.0)
+            if conf:
+                item["ocr_confidence"] = round(conf, 1)
+        items.append(item)
+    return json.dumps(items, ensure_ascii=False)

@@ -20,8 +20,9 @@ ENV TZ=Asia/Taipei \
     PATH=/app/.venv/bin:$PATH
 
 # ffmpeg：從攝影機截圖；tzdata：中午 12:00 要用台灣時間；libgomp1：ddddocr 的 onnxruntime 需要
+# tesseract-ocr：整數度數的本地 OCR 交叉檢查（eng 語料，CPU，離線）
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ffmpeg tzdata ca-certificates libglib2.0-0 libgomp1 \
+ && apt-get install -y --no-install-recommends ffmpeg tzdata ca-certificates libglib2.0-0 libgomp1 tesseract-ocr \
  && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app

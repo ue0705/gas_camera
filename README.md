@@ -6,7 +6,7 @@
 
 用一台對著瓦斯表的 TP-Link Tapo C100 攝影機，自動讀出瓦斯表度數：
 每小時自動記錄、抄表日前 3 天到後 2 天（預設雙月 17–22 日）中午過後把度數送到欣泰自報度數網站（網站尚未開放就當天略過，每期成功一次）、每週一發一次 Discord 週報，並有網頁儀表板可以隨時看。
-辨識完全在本機用 OpenCV 樣本比對，**不使用任何 AI / OCR API**。
+辨識在本機完成：OpenCV 樣本比對為主，Tesseract 做離線交叉檢查，**不使用任何雲端 AI / OCR API**。
 
 ## 為什麼要做這個？
 
@@ -96,7 +96,8 @@
    存原始解析度（小數用）與 1280x720（整數用）各一張。
 2. **對齊**：可存白天、夜視各一張參考（`set-align-ref --when day` 或 `night`；舊的 `align_ref.png` 仍可用）。每次先把畫面轉灰階、拉對比，再用特徵點單應對到分數最高的那張；對不到就先做亮度均衡和黑白反相，再退回多尺度模板比對。沒有參考圖就跳過。
 3. **整數**：4 位各切一個固定格子，和 `templates/0~9` 的樣本比對。比對前格子和樣本都做同樣的對比拉齊。某一位沒有整數樣本時，改用同一數字的小數樣本。分數要到 0.95，或者至少 0.85 且和第二名差 0.20 以上。滾輪轉到一半、上緣留著上一個數字時，用格子中段來比；若只剩下相鄰兩個數字分不出來，再用上一筆讀數（不能變少）選定。畫面上下顛倒會自動轉正。
-   有 `?` 時用上一筆確認讀數推算：範圍內只有一個度數對得上（或距離上次很近）就採用，並把那格存成 `auto_` 樣本；轉到一半的滾輪不學。
+   同一條整數窗會再送進本機 Tesseract（`[ocr]`，預設開）。兩邊一致會在讀數備註寫「模板與 OCR 一致」；模板有 `?` 而 OCR 有把握時由 OCR 補上（備註寫「OCR 協助」），仍要通過合理性檢查。兩邊有把握但數字不同就整筆不採用。OCR 沒把握時維持樣本比對。
+   有 `?`、而且 OCR 也沒補上時，用上一筆確認讀數推算：範圍內只有一個度數對得上（或距離上次很近）就採用，並把那格存成 `auto_` 樣本；轉到一半的滾輪不學。OCR 補上的位數不會自動學成樣本。
 4. **小數**：從原始解析度切出紅色小數格、放大、局部對比增強（CLAHE），和 `templates/decimal/0~9` 比對；只保留有把握的位數。
 5. **檢查**：和上一筆確認讀數比較；不合理的標成「待確認」，超過 `max_increase` 的判定誤讀。
 6. **記錄**：寫進 `data/gas.db`。只有確認過的讀數會拿來算用量和回報。
@@ -190,7 +191,7 @@ docs/              arc42 架構文件、維運手冊
 
 ## 版本
 
-版本號在 `pyproject.toml` 與 `gas_meter/__init__.py`（目前 0.17.0），儀表板標題旁會顯示版本與建置時間。變更紀錄見 [docs/CHANGELOG.md](docs/CHANGELOG.md)。
+版本號在 `pyproject.toml` 與 `gas_meter/__init__.py`（目前 0.18.0），儀表板標題旁會顯示版本與建置時間。變更紀錄見 [docs/CHANGELOG.md](docs/CHANGELOG.md)。
 
 ---
 
@@ -253,7 +254,7 @@ something you can actually manage.
 
 ## How it is built
 
-Recognition runs entirely on-device with OpenCV template matching: **no AI or OCR API, no per-request cost**.
+Recognition runs on-device: OpenCV template matching, cross-checked by a local Tesseract install. **No cloud AI or OCR API, no per-request cost**.
 It runs 24/7 in Docker on a QNAP NAS at home; a Mac is used only for development.
 
 The photos at the top show the real installation, the camera's view and the live dashboard. The dashboard and docs

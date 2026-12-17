@@ -151,6 +151,8 @@ ssh qnap-gas 'PATH=/share/CACHEDEV12_DATA/.qpkg/container-station/bin:$PATH dock
 
 `deploy.sh` 不會覆蓋 NAS 的 `config/config.toml`。程式新增了 `config.toml` 區段（例如 0.3.0 的 `[decimal]`、`[check]`、`[camera] frames`，0.4.0 的 `[billing]`，0.13.0 的 `[schedule] interval_min` / `failure_alert_after` / `capture_budget_sec`，以及 2026-12-14 的格子座標）時：
 
+0.18.0 的 `[ocr]` 例外：沒有這個區段也會用程式預設（整數交叉檢查開、小數關、信心 70）。要改門檻再合併，不合併也能跑。
+
 1. 把 NAS 的設定拿下來：`ssh qnap-gas 'cat /share/Container/gas-meter/config/config.toml' > /tmp/nas.toml`
 2. 把專案 `config.toml` 的新區段合併進去（保留 NAS 上的 `[report]` 等既有設定），用 `tomllib` 確認能解析。
 3. 傳回去並備份：`ssh qnap-gas 'cd /share/Container/gas-meter/config && cp config.toml config.toml.bak && cat > config.toml' < /tmp/nas.toml`

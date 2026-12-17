@@ -35,6 +35,8 @@ class DecimalReading:
         m = self.matches[i]
         if m.digit is None:
             return False
+        if m.source == "ocr":
+            return True
         if m.resolved and m.score >= self.layout.relaxed_min_score:
             return True
         return score_ok(m.score, m.margin, self.layout.min_score, self.layout.min_margin,

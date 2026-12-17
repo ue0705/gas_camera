@@ -2,7 +2,7 @@
 
 | 目標 / 問題 | 策略 | 細節 |
 |---|---|---|
-| 零費用辨識 | **逐位樣本比對**（OpenCV `matchTemplate`），不用 OCR / AI | 攝影機固定 → 每一位數字的格子位置固定；用實際截圖切下的樣本比對，光線字型都一致。見 [ADR-1](09_architecture_decisions.md#adr-1-用逐位樣本比對不用-ocr--ai) |
+| 零費用辨識 | **逐位樣本比對**（OpenCV `matchTemplate`）為主，本機 Tesseract 交叉檢查 | 格子位置固定，用實際截圖的樣本比對。同一條整數窗再送進離線 Tesseract：一致就提高把握，模板有 `?` 時才由 OCR 補，兩邊打架就不採用。不呼叫雲端。見 [ADR-1](09_architecture_decisions.md#adr-1-用逐位樣本比對不用-ocr--ai)、[ADR-12](09_architecture_decisions.md#adr-12-本機-tesseract-交叉檢查) |
 | 不亂報 | **門檻 + 合理性檢查** | 分數不夠 → `?`；不合理 → 「待確認」，之後用前後讀數共識或人工確認。見 [8.4](08_crosscutting_concepts.md#84-讀數合理性檢查) |
 | 小數看不清 | **多張中位數 + 原始解析度 + CLAHE** | 8 張 1080p 畫面取中位數去雜訊，從原始解析度切小數格、放大後做局部對比增強 |
 | 攝影機不穩 | **stream1 優先、stream2 備援 + 重試** | 每輪先試 stream1，逾時才試 stream2；排程失敗每 5 分鐘重試，最多 6 次 |
