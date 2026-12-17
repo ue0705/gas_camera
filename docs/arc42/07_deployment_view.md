@@ -31,7 +31,7 @@ flowchart TB
 
 | 項目 | 設定 |
 |---|---|
-| 映像檔 | 兩階段建置：builder 用 uv 安裝套件；runtime 是 `python:3.12-slim` + ffmpeg + tzdata + cloudflared（約 925 MB） |
+| 映像檔 | 兩階段建置：builder 用 uv 安裝套件；runtime 是 `python:3.12-slim` + ffmpeg + tzdata + tesseract-ocr（本機整數 OCR） |
 | 建置位置 | 在 NAS 上建置（`docker compose up -d --build`），所以不受 Mac 是 ARM 影響 |
 | 啟動指令 | `docker-entrypoint.sh` → 沒有 `config/config.toml` 就複製預設值 → `python -m gas_meter bot` |
 | Port | `8788:8788`（儀表板）。LINE Webhook 的 8765 只在容器內，透過 cloudflared 出去 |

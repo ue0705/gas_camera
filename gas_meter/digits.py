@@ -132,6 +132,8 @@ class DigitMatch:
     second_digit: int | None = None
     fallback: bool = False   # 這一位是用另一組（小數/整數）樣本認的
     resolved: bool = False   # 相鄰數字分不出來時，用上一筆讀數選定
+    source: str = ""         # "ocr" 表示這一位是本地 OCR 補上的，不是樣本比對
+    ocr_confidence: float = 0.0
 
     @property
     def margin(self) -> float:
@@ -148,6 +150,8 @@ class Reading:
         m = self.matches[i]
         if m.digit is None:
             return False
+        if m.source == "ocr":
+            return True
         if m.resolved and m.score >= relaxed_score:
             return True
         return score_ok(m.score, m.margin, min_score, min_margin, relaxed_score, relaxed_margin)
@@ -171,6 +175,8 @@ class Reading:
             tag = "後備" if m.fallback else ""
             if m.resolved:
                 tag += "承接"
+            if m.source == "ocr":
+                tag += "OCR"
             parts.append(f"[{i + 1}] {m.digit if m.digit is not None else '-'} "
                          f"({m.score:.2f}, 差{m.margin:+.2f}){tag}")
         return "  ".join(parts)

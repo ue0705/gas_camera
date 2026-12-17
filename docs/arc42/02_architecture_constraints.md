@@ -17,7 +17,7 @@
 
 | 限制 | 說明 |
 |---|---|
-| 不花 AI token | 屋主明確不用 Claude / 雲端 OCR API → 只能用本機影像處理（OpenCV 樣本比對） |
+| 不花 AI token | 屋主明確不用 Claude / 雲端 OCR API → 本機影像處理（OpenCV 樣本比對 + 容器裡的 Tesseract） |
 | LINE 免費方案 | 每月 200 則推播（push），用完不能加購、也不會扣款，只會發送失敗。回覆（reply）不計入。推播給群組時每個成員各算一則 |
 | 不用 macOS 專屬功能 | 正式環境是 Linux 容器，不能用 Apple Vision OCR |
 

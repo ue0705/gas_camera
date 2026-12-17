@@ -18,6 +18,7 @@
 | 格子（cell） | 一位數字在畫面上的固定矩形範圍 |
 | 搜尋範圍（search_margin） | 格子往外多比對的像素，容許攝影機稍微偏移 |
 | 分數（score） | 樣本比對的相關係數，1.0 = 完全一樣 |
+| OCR 交叉檢查 | 本機 Tesseract 再讀一次整數窗，和樣本比對對過。不是雲端 API |
 | 差距（margin） | 最像的數字和第二像的數字的分數差 |
 | CLAHE | Contrast Limited Adaptive Histogram Equalization，局部對比增強，讓低對比的小數浮出來 |
 | 中位數合成 | 多張畫面每個像素取中位數，去掉雜訊 |

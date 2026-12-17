@@ -14,6 +14,7 @@ flowchart TB
         reading[reading<br/>讀一次度數]
         cap[capture<br/>截圖]
         dig[digits<br/>整數比對]
+        ocr[ocr<br/>本機 Tesseract]
         dec[decimals<br/>小數比對]
         chk[check<br/>合理性檢查]
         bil[billing<br/>氣費估算]
@@ -34,6 +35,7 @@ flowchart TB
     dash --> reading
     reading --> cap
     reading --> dig
+    reading --> ocr
     reading --> dec
     reading --> chk
     reading --> sto
@@ -53,6 +55,7 @@ flowchart TB
 | `config.py` | 讀 `config.toml` + `.env`；儀表板改設定時只改指定的鍵、保留註解 | `load_config()`、`load_section()`、`update_config()` |
 | `capture.py` | ffmpeg 從 RTSP 抓多張畫面 → 中位數合成 → 存原始解析度與 1280x720 兩張；串流備援與重試 | `grab_frame(urls, out, timeout, retries, frames)`、`full_path()` |
 | `digits.py` | 整數：切格子、和 `templates/0~9` 比對、自動判斷畫面是否上下顛倒 | `read_digits()`、`Templates`、`Reading` |
+| `ocr.py` | 對齊後的整數窗送進本機 Tesseract，和樣本比對逐位對過。小數預設不跑 | `cross_check_integers()`、`reconcile_integer()`、`preprocess_counter()` |
 | `decimals.py` | 小數：從原始解析度切格子、放大、CLAHE 增強、和 `templates/decimal/0~9` 比對；存增強圖供教學 | `read_decimals()`、`save_cells()` |
 | `learn.py` | 整數有 `?` 時用上一筆確認讀數推算度數、檢查字是否在格子中間、自動存 `auto_` 樣本；誤讀時刪掉 | `infer()`、`teach()`、`forget()` |
 | `check.py` | 合理性檢查：依歷史用量算上限、判定 ok / pending / rejected、用後續讀數證實或推翻待確認讀數 | `caps_from()`、`judge()`、`resolve()` |
@@ -71,7 +74,9 @@ flowchart TB
 flowchart LR
     A[截圖<br/>capture.grab_frame] -->|失敗| F1[capture_failed]
     A --> B[整數比對<br/>digits.read_digits]
-    B -->|有 ?| F2[unknown_digit<br/>截圖存 data/unknown]
+    B --> O[本機 OCR<br/>ocr.cross_check_integers]
+    O -->|兩邊打架| F2
+    B -->|有 ? 且 OCR 沒補上| F2[unknown_digit<br/>截圖存 data/unknown]
     B --> C[小數比對<br/>decimals.read_decimals]
     C --> D[合理性檢查<br/>check.judge]
     D -->|超過 max_increase| F3[rejected]

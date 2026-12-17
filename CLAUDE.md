@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-瓦斯小幫手：Tapo C100 攝影機讀瓦斯表度數（OpenCV 樣本比對，不用 AI / OCR API）＋ 每小時排程 ＋ 網頁儀表板 ＋ Discord 週報 ＋ 欣泰自報度數。
+瓦斯小幫手：Tapo C100 攝影機讀瓦斯表度數（OpenCV 樣本比對，本機 Tesseract 交叉檢查，不用雲端 AI / OCR API）＋ 每小時排程 ＋ 網頁儀表板 ＋ Discord 週報 ＋ 欣泰自報度數。
 正式環境在 QNAP NAS 的 Docker（`ssh qnap-gas`），Mac 只用來開發。
 
 - 開發、部署、維運的步驟與規則：`.claude/skills/gas-meter/SKILL.md`（動手前先讀）

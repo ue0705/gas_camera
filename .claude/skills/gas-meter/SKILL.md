@@ -32,7 +32,7 @@ description: 瓦斯小幫手專案（Tapo 攝影機讀瓦斯表 + Discord 週報
 
 ## 改程式的流程
 
-1. 改 `gas_meter/`。所有讀數都走 `reading.take_reading()`；狀態有 `ok / pending / suspect / misaligned / rejected / unknown_digit / capture_failed`。`suspect` 是倒退或增加過快，不算用量、不拿去自報。`misaligned` 是對齊參考對不上、整數也讀不出來，會重試，Discord 當天只提醒一次。
+1. 改 `gas_meter/`。所有讀數都走 `reading.take_reading()`；狀態有 `ok / pending / suspect / misaligned / rejected / unknown_digit / capture_failed`。`suspect` 是倒退或增加過快，不算用量、不拿去自報。`misaligned` 是對齊參考對不上、整數也讀不出來，會重試，Discord 當天只提醒一次。整數在樣本比對之後會跑本機 Tesseract（`ocr.py`、`[ocr]`，沒有這個區段也用預設）。兩邊一致或 OCR 補上 `?` 會寫進讀數備註；兩邊有把握但不同則整筆 `unknown_digit`，不採用。小數 OCR 預設關。OCR 補上的位數不要自動學成樣本。
 2. 驗證：
    - 語法：`uv run python -m py_compile gas_meter/*.py`
    - 辨識：`uv run python -m gas_meter --image <截圖> --no-save`
