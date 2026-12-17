@@ -56,7 +56,8 @@ class OcrSettings:
     """[ocr] 本地 Tesseract 交叉檢查。沒有這個區段時用這裡的預設（整數開、小數關）。"""
     enabled: bool = True
     decimals: bool = False          # 暗紅小數輪盤實測認不穩，預設不拿 OCR 改小數
-    min_confidence: float = 70.0    # 單字信心（0–100）。日間整數 1536 實測約 72–99
+    min_confidence: float = 70.0    # 單字信心（0–100）。到了才算讀到這一位，可以補模板的 ?
+    veto_confidence: float = 90.0   # 四位都要到這個才可否決模板。沒到只寫備註，讀數照舊
     scale: int = 4                  # 放大倍數；格子太小時會再往上加，最多 8
 
 
