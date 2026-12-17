@@ -1,5 +1,10 @@
 # 變更紀錄
 
+## 0.19.1 — 2026-12-17
+
+- 儀表板「目前度數」改成 Weather app 式的 hero 區：橫跨整行，數字放大到 clamp(64, 11.5vw, 120) px，用 SF Pro Display + tight tracking，整數粗體、小數部分改用 light（300）＋次要色，背景加 Apple Weather 風的淡藍徑向漸層。
+- 其他 3 個小 tile 改成第二排的 1/3 分欄。
+
 ## 0.19.0 — 2026-12-17
 
 - 儀表板重做成 Apple 風樣式：systemBackground 色票、藥丸按鈕、iOS 分段控制、SF Pro 字體與數字 tracking、18 px 圓角卡片、hairline 分隔、backdrop-filter 的 tooltip。功能和欄位沒動。

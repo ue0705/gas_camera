@@ -121,26 +121,69 @@
     margin: 0 0 14px;
   }
 
-  /* ---------- 摘要 Tiles ---------- */
-  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; margin-bottom: 16px; }
+  /* ---------- 摘要 Tiles（Weather app 式 hero + 3 小 tile） ---------- */
+  .tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
+  @media (max-width: 720px) { .tiles { grid-template-columns: 1fr; } }
+
   .tile .label {
     color: var(--text-secondary); font-size: 12px; font-weight: 500;
     letter-spacing: .02em; text-transform: uppercase;
   }
   .tile .value {
-    font-size: 34px; font-weight: 600; letter-spacing: -0.022em; line-height: 1.1;
+    font-size: 30px; font-weight: 600; letter-spacing: -0.022em; line-height: 1.1;
     margin-top: 6px; font-variant-numeric: tabular-nums;
   }
   .tile .value small {
-    font-size: 15px; font-weight: 500; letter-spacing: 0;
+    font-size: 14px; font-weight: 500; letter-spacing: 0;
     color: var(--text-secondary); margin-left: 5px;
   }
-  .tile.hero .value {
-    font-size: 56px; line-height: 1.02; letter-spacing: -0.027em; font-weight: 600;
-  }
-  .tile.hero .value small { font-size: 18px; margin-left: 8px; }
   .tile .sub {
     color: var(--text-secondary); font-size: 13px; margin-top: 6px; line-height: 1.4;
+  }
+
+  /* ---------- Hero：Weather app 風 ---------- */
+  .tile.hero {
+    grid-column: 1 / -1;
+    padding: 32px 36px 28px;
+    background:
+      radial-gradient(ellipse 80% 60% at 20% 0%, rgba(0, 113, 227, .10), transparent 60%),
+      linear-gradient(180deg, #ffffff 0%, #f3f6fb 100%);
+    position: relative; overflow: hidden;
+  }
+  :root[data-theme="dark"] .tile.hero {
+    background:
+      radial-gradient(ellipse 90% 70% at 20% 0%, rgba(10, 132, 255, .18), transparent 60%),
+      linear-gradient(180deg, #1c1c1e 0%, #121a2a 100%);
+  }
+  .tile.hero .label {
+    font-size: 11px; letter-spacing: .08em;
+  }
+  .tile.hero .value {
+    font-family: "SF Pro Display", -apple-system, BlinkMacSystemFont, "PingFang TC", system-ui, sans-serif;
+    font-size: clamp(64px, 11.5vw, 120px);
+    font-weight: 600;
+    letter-spacing: -0.045em;
+    line-height: 0.96;
+    margin-top: 10px;
+    font-variant-numeric: tabular-nums;
+    display: flex; align-items: baseline; flex-wrap: wrap; gap: 0;
+  }
+  .tile.hero .value .dec {
+    font-weight: 300;
+    color: var(--text-secondary);
+    letter-spacing: -0.035em;
+  }
+  .tile.hero .value small {
+    font-size: clamp(16px, 1.8vw, 22px);
+    font-weight: 500;
+    color: var(--text-secondary);
+    margin-left: 12px;
+    letter-spacing: 0;
+    align-self: flex-end;
+    margin-bottom: clamp(6px, 1vw, 14px);
+  }
+  .tile.hero .sub {
+    font-size: 14px; margin-top: 10px;
   }
 
   /* ---------- 版面 ---------- */
@@ -791,7 +834,11 @@ function render() {
   $("updated").textContent = "更新於 " + fmtTime(DATA.generated);
   $("build").textContent = `v${DATA.version}・` + (DATA.build_time ? `build ${DATA.build_time}` : "本機執行");
   if (s.latest) {
-    $("tLatest").innerHTML = `${esc(s.latest.display)}<small>m³</small>`;
+    const disp = String(s.latest.display);
+    const dot = disp.indexOf(".");
+    const intPart = dot >= 0 ? disp.slice(0, dot) : disp;
+    const decPart = dot >= 0 ? disp.slice(dot) : "";
+    $("tLatest").innerHTML = `${esc(intPart)}${decPart ? `<span class="dec">${esc(decPart)}</span>` : ""}<small>m³</small>`;
     $("tLatestSub").textContent = "讀取於 " + fmtTime(s.latest.time)
       + (s.pending ? `・有 ${s.pending} 筆待確認` : "")
       + (s.suspect ? `・有 ${s.suspect} 筆可疑` : "");
