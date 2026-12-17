@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>瓦斯表儀表板</title>
+<title>瓦斯小幫手｜家庭數位孿生・瓦斯篇</title>
 <script>
   // 日間 / 夜色：預設夜色，選過就記在這台裝置（儀表板和執行紀錄共用）
   document.documentElement.dataset.theme = localStorage.getItem("gas-theme") === "light" ? "light" : "dark";
@@ -158,6 +158,7 @@
     margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px;
   }
   header h1 .build { font-family: var(--font-body); font-size: 12px; font-weight: 400; letter-spacing: 0; color: var(--text-secondary); white-space: nowrap; }
+  .subtitle { font-family: var(--font-round); font-size: 13.5px; font-weight: 600; letter-spacing: .04em; color: var(--accent); margin-top: 3px; }
   .quick { display: flex; flex-wrap: wrap; gap: 2px 16px; margin-top: 3px; font-size: 13px; }
   .quick a { color: var(--accent); font-weight: 500; text-decoration: none; border-bottom: 1.5px solid transparent; }
   .quick a:hover { border-bottom-color: currentColor; }
@@ -503,6 +504,7 @@
       </svg>
       <div>
         <h1>瓦斯小幫手 <span class="build" id="build"></span></h1>
+        <div class="subtitle">家庭數位孿生 Digital Twin・瓦斯篇</div>
         <nav class="quick" aria-label="相關連結">
           <a href="https://www.htgas.com.tw/officialweb/OFFICIALWEB/MntGrcs_UserInput_Q.aspx" target="_blank" rel="noopener" title="欣泰石油氣自報度數">自報度數 ↗</a>
           <a href="https://www.htgas.com.tw/officialweb/OFFICIALWEB/UserQueryQ.aspx" target="_blank" rel="noopener" title="欣泰石油氣帳單查詢">帳單資訊 ↗</a>

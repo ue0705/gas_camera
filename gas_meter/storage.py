@@ -134,10 +134,17 @@ class Record:
         return None if self.reading is None else float(self.reading)
 
     def decimals_unknown(self) -> bool:
-        """小數沒讀全：欄位裡有 ?，或備註寫了「小數 ??」。這種讀數的 value 不該是 .0。"""
+        """小數沒讀全：欄位裡有 ?，或備註寫了「小數 ??」。這種讀數的 value 不該是 .0。
+
+        手動修正過（`edited_at` 不空）之後只看目前的 `decimals`：備註裡留的「小數 ??」是辨識當下
+        寫的、手動修正時刻意保留下來，不代表現在的狀態，否則「目前度數」和讀數紀錄的 `display`
+        會永遠卡在 `1536.??`。
+        """
         dec = self.decimals or ""
         if "?" in dec:
             return True
+        if self.edited_at:
+            return False
         note = self.note or ""
         return "小數 ?" in note or "小數??" in note
 

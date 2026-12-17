@@ -42,6 +42,25 @@ class StorageTests(unittest.TestCase):
         self.assertEqual(known.display, "1533.46")
         self.assertEqual(known.resolution, 0.01)
 
+    def test_edited_record_ignores_stale_unknown_note(self):
+        # 原本辨識讀成 1533.??，手動修正成 1533.27：
+        # 備註裡的「小數 ??」是辨識時留的，手動修正後不該再讓 display 顯示 1533.??
+        edited = rec("2026-12-11T18:18:00", 1533, 1533.27, decimals="27",
+                     note="小數 ??；已手動修正（原 1533.??）",
+                     edited_at="2026-12-17T23:05:00")
+        self.assertFalse(edited.decimals_unknown())
+        self.assertEqual(edited.display, "1533.27")
+        self.assertEqual(edited.number, 1533.27)
+        # 手動修正但沒填小數（只確認整數）時，顯示整數而不是 1533.??
+        int_only = rec("2026-12-11T18:18:00", 1533, 1533.0, decimals="",
+                       note="小數 ??；已手動修正（原 1533.??）",
+                       edited_at="2026-12-17T23:05:00")
+        self.assertFalse(int_only.decimals_unknown())
+        self.assertEqual(int_only.display, "1533")
+        # 還沒修正過的就照舊：備註有「小數 ??」就當成不明
+        raw = rec("2026-12-11T18:18:00", 1533, None, decimals="??", note="小數 ??")
+        self.assertTrue(raw.decimals_unknown())
+
     def test_append_and_migrate_keep_null_value(self):
         with tempfile.TemporaryDirectory() as tmp:
             data = Path(tmp)

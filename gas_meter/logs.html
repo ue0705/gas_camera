@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>執行紀錄・瓦斯表</title>
+<title>執行紀錄｜瓦斯小幫手・家庭數位孿生</title>
 <script>
   // 日間 / 夜色：預設夜色，選過就記在這台裝置（儀表板和執行紀錄共用）
   document.documentElement.dataset.theme = localStorage.getItem("gas-theme") === "light" ? "light" : "dark";
@@ -52,6 +52,7 @@
   .brand { display: flex; align-items: center; gap: 14px; flex: 1 1 240px; min-width: 0; }
   .logo { width: 50px; height: 50px; flex: none; filter: drop-shadow(0 6px 8px rgba(44, 106, 77, .22)); }
   h1 { font-family: var(--font-round); font-size: 25px; font-weight: 700; letter-spacing: .03em; line-height: 1.2; margin: 0; }
+  .subtitle { font-family: var(--font-round); font-size: 13.5px; font-weight: 600; letter-spacing: .04em; color: var(--accent); margin-top: 3px; }
   .btn {
     font-family: var(--font-round); font-size: 14px; font-weight: 600; letter-spacing: .02em; line-height: 1.2;
     border: 1.5px solid var(--border-strong); border-radius: 999px; padding: 8px 16px; min-height: 38px;
@@ -100,7 +101,10 @@
         <path d="M13.500 34.500c5-9 10.500-14.500 18-18.500" fill="none" stroke="var(--button-bg)" stroke-width="2.200" stroke-linecap="round"/>
         <path d="M31 23.500c3.200 3.400 5.500 6.100 5.500 9.300a5.500 5.500 0 0 1-11 0c0-2.300 1.200-4 2.600-5.500.3 1.500 1 2.300 1.900 2.400.7-2 .4-4.100 1-6.200z" fill="var(--sun)" stroke="var(--button-bg)" stroke-width="1.600" stroke-linejoin="round"/>
       </svg>
-      <h1>執行紀錄</h1>
+      <div>
+        <h1>執行紀錄</h1>
+        <div class="subtitle">家庭數位孿生 Digital Twin・瓦斯篇</div>
+      </div>
     </div>
     <input type="search" id="q" placeholder="篩選，例如 排程、Discord、欣泰、失敗" aria-label="篩選紀錄">
     <label><input type="checkbox" id="auto" checked> 每 5 秒自動更新</label>
