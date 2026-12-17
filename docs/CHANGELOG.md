@@ -1,5 +1,12 @@
 # 變更紀錄
 
+## 0.20.0 — 2026-12-17
+
+- 儀表板換成工業控制室風格：鋼鐵深藍灰底、琥珀警示色、示波器青色折線、方形邊框、1 px hairline、頂部琥珀警示條、面板左上角切角標記、脈動的 LIVE LED、方形琥珀分段控制。
+- 字型全面改用 ui-monospace（SF Mono / Consolas）當技術讀數字，body 用 Inter / IBM Plex Sans fallback 到系統 sans。
+- 所有數值、按鈕、chip、badge、legend 都 UPPERCASE 加 tracking；LED 狀態點加 box-shadow 光暈；頁面背景加 32 px 細網格紋（像控制盤霧面金屬）。
+- HTML 結構沒動（除了舊 `.card::before` 角落切角對 hero 先隱藏）；功能全部保留。
+
 ## 0.19.1 — 2026-12-17
 
 - 儀表板「目前度數」改成 Weather app 式的 hero 區：橫跨整行，數字放大到 clamp(64, 11.5vw, 120) px，用 SF Pro Display + tight tracking，整數粗體、小數部分改用 light（300）＋次要色，背景加 Apple Weather 風的淡藍徑向漸層。
