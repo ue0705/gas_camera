@@ -145,6 +145,83 @@ class ReconcileTests(unittest.TestCase):
         self.assertEqual(got.action, "conflict")
         self.assertIn("第 2 位", got.note)
 
+    def test_partial_ocr_does_not_veto_template(self):
+        """夜視實測：模板 1536，OCR 只讀到 1?56 / 18?6，不能把整筆丟掉。"""
+        template = [(1, True), (5, True), (3, True), (6, True)]
+        cases = (
+            [OcrDigit(1, 94), OcrDigit(None, 0), OcrDigit(5, 96), OcrDigit(6, 91)],
+            [OcrDigit(1, 99), OcrDigit(8, 94), OcrDigit(None, 0), OcrDigit(6, 90)],
+        )
+        for ocr in cases:
+            got = reconcile_integer(template, ocr)
+            shown = "".join(str(d.digit) if d.digit is not None else "?" for d in ocr)
+            self.assertEqual(got.action, "template", shown)
+            self.assertEqual(got.digits, (1, 5, 3, 6), shown)
+            self.assertFalse(any(got.filled), shown)
+            self.assertIn(shown, got.note, shown)
+            self.assertIn("沒讀完整", got.note, shown)
+            self.assertIn("不否決", got.note, shown)
+            self.assertNotIn("不採用", got.note, shown)
+
+    def test_partial_ocr_does_not_fill_a_template_gap(self):
+        # 缺一格時對位會漂（5 落到 3 的位置）。有 ? 就不補，也不否決。
+        template = [(1, True), (5, True), (None, False), (6, True)]
+        ocr = [OcrDigit(1, 99), OcrDigit(None, 0), OcrDigit(5, 96), OcrDigit(6, 91)]
+        got = reconcile_integer(template, ocr)
+        self.assertEqual(got.action, "template")
+        self.assertEqual(got.digits, (1, 5, None, 6))
+        self.assertFalse(any(got.filled))
+        self.assertNotIn("不採用", got.note)
+
+    def test_low_confidence_disagreement_keeps_template(self):
+        template = [(1, True), (5, True), (3, True), (6, True)]
+        ocr = [OcrDigit(1, 99), OcrDigit(8, 94), OcrDigit(3, 96), OcrDigit(6, 85)]
+        got = reconcile_integer(template, ocr, veto_confidence=90)
+        self.assertEqual(got.action, "template")
+        self.assertEqual(got.digits, (1, 5, 3, 6))
+        self.assertIn("1836", got.note)
+        self.assertIn("第 2 位", got.note)
+        self.assertIn("信心不足", got.note)
+        self.assertIn("維持模板", got.note)
+        self.assertNotIn("不採用", got.note)
+        self.assertFalse(any(got.filled))
+
+    def test_disagreement_at_veto_confidence_still_rejects(self):
+        template = [(1, True), (5, True), (3, True), (6, True)]
+        ocr = [OcrDigit(1, 90), OcrDigit(8, 90), OcrDigit(3, 90), OcrDigit(6, 90)]
+        got = reconcile_integer(template, ocr, veto_confidence=90)
+        self.assertEqual(got.action, "conflict")
+        self.assertIn("不採用", got.note)
+
+    def test_agreement_and_rescue_do_not_need_veto_confidence(self):
+        template = [(1, True), (5, True), (3, True), (6, True)]
+        ocr = [OcrDigit(1, 99), OcrDigit(5, 75), OcrDigit(3, 75), OcrDigit(6, 75)]
+        got = reconcile_integer(template, ocr, veto_confidence=90)
+        self.assertEqual(got.action, "agree")
+        self.assertIn("模板與 OCR 一致", got.note)
+
+        gaps = [(1, True), (5, True), (None, False), (None, False)]
+        got = reconcile_integer(gaps, ocr, veto_confidence=90)
+        self.assertEqual(got.action, "rescue")
+        self.assertEqual(got.digits, (1, 5, 3, 6))
+
+    def test_cross_check_uses_settings_veto_confidence(self):
+        reading = _reading([_confident(1), _confident(5), _confident(3), _confident(6)])
+
+        def fake(_band, n, _settings):
+            from gas_meter.ocr import OcrLine
+            return OcrLine((OcrDigit(1, 99), OcrDigit(8, 99), OcrDigit(3, 99), OcrDigit(6, 80)), "1836")
+
+        kept = cross_check_integers(
+            reading, np.zeros((20, 80), np.uint8), OcrSettings(veto_confidence=90),
+            MIN_SCORE, MIN_MARGIN, RELAXED_SCORE, RELAXED_MARGIN, recognize=fake)
+        self.assertEqual(kept.action, "template")
+        self.assertNotIn("不採用", kept.note)
+        rejected = cross_check_integers(
+            reading, np.zeros((20, 80), np.uint8), OcrSettings(veto_confidence=70),
+            MIN_SCORE, MIN_MARGIN, RELAXED_SCORE, RELAXED_MARGIN, recognize=fake)
+        self.assertEqual(rejected.action, "conflict")
+
     def test_incomplete_ocr_does_not_guess_the_gap(self):
         template = [(1, True), (None, False), (3, True), (None, False)]
         ocr = [OcrDigit(1, 99), OcrDigit(None, 0), OcrDigit(3, 96), OcrDigit(6, 91)]
@@ -287,6 +364,7 @@ templates_dir = "templates"
         self.assertTrue(cfg.ocr.enabled)
         self.assertFalse(cfg.ocr.decimals)
         self.assertEqual(cfg.ocr.min_confidence, 70.0)
+        self.assertEqual(cfg.ocr.veto_confidence, 90.0)
         self.assertEqual(cfg.ocr.scale, 4)
 
     def test_partial_section_keeps_other_defaults(self):
@@ -294,6 +372,7 @@ templates_dir = "templates"
         self.assertFalse(cfg.ocr.enabled)
         self.assertFalse(cfg.ocr.decimals)
         self.assertEqual(cfg.ocr.min_confidence, 80.0)
+        self.assertEqual(cfg.ocr.veto_confidence, 90.0)
         self.assertEqual(cfg.ocr.scale, 4)
 
 
@@ -312,6 +391,20 @@ class EngineTests(unittest.TestCase):
             line = recognize_counter(img, 4, settings)
             self.assertEqual([d.digit for d in line.digits], [1, 5, 3, 6], name)
             self.assertTrue(all(d.confidence >= settings.min_confidence for d in line.digits), line)
+
+    def test_nas_night_ir_and_day_bands_read_1536(self):
+        """NAS 格子切出的整數窗：夜視紅外與日間彩色都要讀成 1536。
+
+        digit_centers_x = [565, 591, 617, 643]，y = 426..449，half_width = 10，再外擴 3 px。
+        """
+        settings = OcrSettings()
+        for name in ("night_20261216_integer.png", "day_20261217_nas_integer.png"):
+            img = cv2.imread(str(FIXTURES / name), cv2.IMREAD_GRAYSCALE)
+            self.assertIsNotNone(img, name)
+            line = recognize_counter(img, 4, settings)
+            self.assertEqual([d.digit for d in line.digits], [1, 5, 3, 6], (name, line))
+            self.assertTrue(all(d.confidence >= settings.min_confidence for d in line.digits), line)
+            self.assertNotIn("?", "".join(str(d.digit) if d.digit is not None else "?" for d in line.digits))
 
     def test_blank_band_is_not_a_number(self):
         img = np.full((40, 140), 18, np.uint8)

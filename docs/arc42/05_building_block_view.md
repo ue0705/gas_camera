@@ -75,7 +75,7 @@ flowchart LR
     A[截圖<br/>capture.grab_frame] -->|失敗| F1[capture_failed]
     A --> B[整數比對<br/>digits.read_digits]
     B --> O[本機 OCR<br/>ocr.cross_check_integers]
-    O -->|兩邊打架| F2
+    O -->|OCR 四位高信心且不同| F2
     B -->|有 ? 且 OCR 沒補上| F2[unknown_digit<br/>截圖存 data/unknown]
     B --> C[小數比對<br/>decimals.read_decimals]
     C --> D[合理性檢查<br/>check.judge]

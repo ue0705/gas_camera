@@ -212,9 +212,8 @@ def _take_reading(cfg: Config, image: Path | None, save: bool, retries: int | No
             reading = apply_integer_rescue(reading, recon)
             text = reading.text(cfg.min_score, cfg.min_margin, cfg.relaxed_min_score, cfg.relaxed_min_margin)
             value = reading.value(cfg.min_score, cfg.min_margin, cfg.relaxed_min_score, cfg.relaxed_min_margin)
-            ocr_note = recon.note
-            log.info("OCR 交叉檢查：%s", recon.note)
-        elif recon.action == "agree":
+        # agree、rescue，以及「OCR 沒讀完整 / 信心不足」都不否決，備註照寫。
+        if recon.note:
             ocr_note = recon.note
             log.info("OCR 交叉檢查：%s", recon.note)
     history = all_records(cfg.data_dir)

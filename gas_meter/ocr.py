@@ -2,8 +2,13 @@
 
 整數是黑底白字的機械輪盤。把對齊後的整數窗切成一條、反相、放大、二值化，
 再用 Tesseract（數字白名單、關掉字典）讀，取每個字的信心。
+整條先用單行模式：夜視紅外在單字模式會把 5 的缺口黏成 8，日間會把 3 切成兩個字。
+單行沒湊滿每一位，才退回單字模式（放大裁切的整數窗仍是單字模式才讀得準）。
 小數是暗紅底暗紅字，同一套在 2026-12-17 的日間畫面和既有小數樣本上都不可靠，
 所以 `[ocr] decimals` 預設關閉；打開之後才會拿來補或核對小數。
+
+OCR 有任何 `?`，或四位沒有都達到否決信心，不能拿來否決模板。
+兩邊都有高信心但數字不同，這筆才不採用。
 
 完全離線。容器裡要有 `tesseract-ocr`（eng）和 `tesserocr`。
 找不到引擎時這次略過，樣本比對照舊。
@@ -143,15 +148,15 @@ def assign_symbols(symbols: list[OcrSymbol], n: int, content_x0: int, content_x1
     return tuple(out)
 
 
-def _tesseract_symbols(image: np.ndarray) -> list[OcrSymbol]:
+def _tesseract_symbols(image: np.ndarray, psm) -> list[OcrSymbol]:
     data = tessdata_dir()
     if data is None:
         raise RuntimeError("找不到 Tesseract 語料（eng.traineddata）")
     from PIL import Image
-    from tesserocr import OEM, PSM, PyTessBaseAPI, RIL
+    from tesserocr import OEM, PyTessBaseAPI, RIL
 
     pil = Image.fromarray(image)
-    with PyTessBaseAPI(path=data, oem=OEM.LSTM_ONLY, psm=PSM.SINGLE_WORD, lang="eng") as api:
+    with PyTessBaseAPI(path=data, oem=OEM.LSTM_ONLY, psm=psm, lang="eng") as api:
         api.SetVariable("tessedit_char_whitelist", "0123456789")
         api.SetVariable("load_system_dawg", "0")
         api.SetVariable("load_freq_dawg", "0")
@@ -188,8 +193,33 @@ def _engine_missing(message: str) -> None:
         _warned = True
 
 
+def _line_from(prepared: Prepared, symbols: list[OcrSymbol], n: int, min_confidence: float) -> OcrLine:
+    h, w = prepared.image.shape[:2]
+    digits = assign_symbols(symbols, n, prepared.border, w - prepared.border, min_confidence)
+    raw = "".join(s.char for s in symbols)
+    return OcrLine(digits, raw)
+
+
+def _complete(line: OcrLine) -> bool:
+    return bool(line.digits) and all(d.digit is not None for d in line.digits)
+
+
+def _symbols(image: np.ndarray, psm) -> list[OcrSymbol] | None:
+    try:
+        return _tesseract_symbols(image, psm)
+    except Exception as exc:
+        log.warning("OCR 這次沒讀成：%s", exc)
+        return None
+
+
 def recognize_counter(gray: np.ndarray, n: int, settings: OcrSettings) -> OcrLine:
-    """讀一條整數窗。引擎不在或畫面沒有筆畫時，每一位都是不確定。"""
+    """讀一條整數窗。引擎不在或畫面沒有筆畫時，每一位都是不確定。
+
+    兩位以上先用單行模式（PSM 7）。2026-12-16 夜視整數窗在單字模式（PSM 8）
+    把 5 讀成 8；2026-12-17 日間則多切出一個 5，對位後中間變成 `?`。
+    單行湊滿 n 位就用。湊不滿（放大後的整數樣本、單格小數）再試單字模式。
+    逐格單字幾乎認不出機械輪盤，所以不對每一位各跑一次。
+    """
     if n <= 0:
         return OcrLine((), "")
     prepared = preprocess_counter(gray, settings.scale)
@@ -201,18 +231,21 @@ def recognize_counter(gray: np.ndarray, n: int, settings: OcrSettings) -> OcrLin
         return OcrLine(_empty_digits(n), "")
     try:
         import tesserocr  # noqa: F401
+        from tesserocr import PSM
     except ImportError:
         _engine_missing("沒有安裝 tesserocr")
         return OcrLine(_empty_digits(n), "")
-    try:
-        symbols = _tesseract_symbols(prepared.image)
-    except Exception as exc:
-        log.warning("OCR 這次沒讀成：%s", exc)
-        return OcrLine(_empty_digits(n), "")
-    h, w = prepared.image.shape[:2]
-    digits = assign_symbols(symbols, n, prepared.border, w - prepared.border, settings.min_confidence)
-    raw = "".join(s.char for s in symbols)
-    return OcrLine(digits, raw)
+    modes = (PSM.SINGLE_LINE, PSM.SINGLE_WORD) if n >= 2 else (PSM.SINGLE_WORD,)
+    best = OcrLine(_empty_digits(n), "")
+    for psm in modes:
+        symbols = _symbols(prepared.image, psm)
+        if symbols is None:
+            continue
+        line = _line_from(prepared, symbols, n, settings.min_confidence)
+        if _complete(line):
+            return line
+        best = line
+    return best
 
 
 def recognize_one(gray: np.ndarray, settings: OcrSettings) -> OcrDigit:
@@ -226,13 +259,15 @@ def _text(digits: list[int | None], known: list[bool]) -> str:
 
 
 def reconcile_integer(template: list[tuple[int | None, bool]],
-                      ocr: list[OcrDigit]) -> Reconciliation:
+                      ocr: list[OcrDigit],
+                      veto_confidence: float = 90.0) -> Reconciliation:
     """模板 (數字, 有沒有把握) 和 OCR 逐位對過。
 
     - 兩邊都有把握且相同 → agree
-    - 模板不確定、OCR 有把握、而且沒有跟模板有把握的位數打架 → rescue
-    - OCR 沒幫上忙 → template（呼叫端維持原本的樣本比對）
-    - 同一位兩邊都有把握但數字不同 → conflict，這筆整數不採用
+    - 模板不確定、OCR 四位都讀到、而且沒有跟模板有把握的位數打架 → rescue
+    - OCR 有 `?`，或沒有四位都達到 veto_confidence → 不可靠，不否決、也不拿來補。
+      跟模板打架時把差異寫進備註，呼叫端仍用樣本比對
+    - OCR 四位都達到 veto_confidence，且同一位和模板不同 → conflict，這筆整數不採用
     """
     n = len(template)
     if len(ocr) != n:
@@ -243,23 +278,36 @@ def reconcile_integer(template: list[tuple[int | None, bool]],
     o_digits = [d.digit for d in ocr]
     o_known = [d.digit is not None for d in ocr]
     confidences = tuple(d.confidence for d in ocr)
+    kept = Reconciliation("template", tuple(t_digits), tuple(False for _ in range(n)), confidences, "")
     conflicts = [i for i in range(n) if t_known[i] and o_known[i] and t_digits[i] != o_digits[i]]
+    ocr_complete = all(o_known)
+    # 缺任何一位時那一格信心是 0，進不了「四位都夠高」。
+    ocr_sure = ocr_complete and all(c >= veto_confidence for c in confidences)
     if conflicts:
         where = "、".join(str(i + 1) for i in conflicts)
-        note = (f"模板 {_text(t_digits, t_known)} 與 OCR {_text(o_digits, o_known)} 不一致"
-                f"（第 {where} 位），這筆不採用")
-        return Reconciliation("conflict", tuple(t_digits), tuple(False for _ in range(n)), confidences, note)
-    if all(t_known) and all(o_known):
+        tmpl_text = _text(t_digits, t_known)
+        ocr_text = _text(o_digits, o_known)
+        if ocr_sure:
+            note = f"模板 {tmpl_text} 與 OCR {ocr_text} 不一致（第 {where} 位），這筆不採用"
+            return Reconciliation("conflict", tuple(t_digits), tuple(False for _ in range(n)), confidences, note)
+        if not ocr_complete:
+            note = f"OCR 沒讀完整（{ocr_text}），不否決模板 {tmpl_text}"
+        else:
+            note = (f"模板 {tmpl_text} 與 OCR {ocr_text} 不一致（第 {where} 位），"
+                    f"OCR 信心不足，維持模板")
+        return replace(kept, note=note)
+    if all(t_known) and ocr_complete:
         return Reconciliation("agree", tuple(t_digits), tuple(False for _ in range(n)), confidences,
                               "模板與 OCR 一致")
+    # 有 ? 的 OCR 對位不可靠（夜視會把 5 落到 3 的格子），不用來補模板的空位。
     gaps = [i for i in range(n) if not t_known[i]]
-    if gaps and all(o_known[i] for i in gaps):
+    if ocr_complete and gaps and all(o_known[i] for i in gaps):
         filled_digits = [t_digits[i] if t_known[i] else o_digits[i] for i in range(n)]
         filled = tuple(not t_known[i] for i in range(n))
         note = (f"OCR 協助補上不確定的位數（模板 {_text(t_digits, t_known)}，"
                 f"OCR {_text(o_digits, o_known)}）")
         return Reconciliation("rescue", tuple(filled_digits), filled, confidences, note)
-    return Reconciliation("template", tuple(t_digits), tuple(False for _ in range(n)), confidences, "")
+    return kept
 
 
 def template_pairs(reading: Reading, min_score: float, min_margin: float,
@@ -287,7 +335,7 @@ def cross_check_integers(reading: Reading, band: np.ndarray, settings: OcrSettin
         log.warning("OCR 交叉檢查失敗", exc_info=True)
         line = OcrLine(_empty_digits(n), "")
     pairs = template_pairs(reading, min_score, min_margin, relaxed_score, relaxed_margin)
-    return reconcile_integer(pairs, list(line.digits))
+    return reconcile_integer(pairs, list(line.digits), veto_confidence=settings.veto_confidence)
 
 
 def apply_integer_rescue(reading: Reading, recon: Reconciliation) -> Reading:
