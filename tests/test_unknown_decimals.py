@@ -2,6 +2,7 @@
 
 import tempfile
 import unittest
+from datetime import date
 from pathlib import Path
 
 from gas_meter.dashboard import daily_points
@@ -41,6 +42,39 @@ class StorageTests(unittest.TestCase):
         known = rec("2026-12-11T12:00:00", 1533, 1533.46, decimals="46")
         self.assertEqual(known.display, "1533.46")
         self.assertEqual(known.resolution, 0.01)
+
+    def test_last_ok_record_skips_partial_decimals(self):
+        # 舊版把 1536.?0 存成 status=ok；last_ok_record 不該拿它當「上次成功讀數」，
+        # 否則新讀數都和 1536.0 比，會一直被判成倒退。
+        from gas_meter.storage import last_ok_record
+        with tempfile.TemporaryDirectory() as tmp:
+            data = Path(tmp)
+            append_record(data, rec("2026-12-17T15:00:00", 1536, 1536.27, decimals="27"))
+            append_record(data, rec("2026-12-17T16:00:00", 1536, None, decimals="?0",
+                                    status="ok", note="min score 0.98"))
+            append_record(data, rec("2026-12-17T17:00:00", 1536, None, decimals="??",
+                                    status="ok", note="min score 0.97"))
+            last = last_ok_record(data)
+            self.assertEqual(last.display, "1536.27")
+            self.assertEqual(last.time, "2026-12-17T15:00:00")
+
+    def test_summary_and_trend_skip_partial_decimals(self):
+        # 防禦性檢查：舊資料 status=ok decimals='?0' 不該變成 hero 的「目前度數」，
+        # 不該出現在圖表、每日用量裡；之後讀取完整，才又更新。
+        from gas_meter.dashboard import summary, trend_for_range
+        full = rec("2026-12-17T15:00:00", 1536, 1536.27, decimals="27")
+        partial = rec("2026-12-17T16:00:00", 1536, None, decimals="?0", status="ok")
+        later_full = rec("2026-12-18T03:00:00", 1537, 1537.05, decimals="05")
+        s = summary([full, partial], daily_points([full, partial]))
+        self.assertEqual(s["latest"]["display"], "1536.27")
+        # 之後又讀到完整的讀數，latest 要跟上
+        s2 = summary([full, partial, later_full], daily_points([full, partial, later_full]))
+        self.assertEqual(s2["latest"]["display"], "1537.05")
+        # last_attempt 是最新那筆嘗試，不論狀態
+        self.assertEqual(s["last_attempt"]["time"], "2026-12-17T16:00:00")
+        # 走勢只有兩個完整點，不含 partial
+        pts, _ = trend_for_range([full, partial, later_full], "14d", date(2026, 12, 18))
+        self.assertEqual([p["display"] for p in pts], ["1536.27", "1537.05"])
 
     def test_edited_record_ignores_stale_unknown_note(self):
         # 原本辨識讀成 1533.??，手動修正成 1533.27：
@@ -156,9 +190,10 @@ class CleanupTests(unittest.TestCase):
             self.assertEqual(get_record(data, other).value, 1533.0)
             self.assertEqual(get_record(data, real).value, 1533.46)
             self.assertEqual(fixed.number, 1533.0)
-            # 同一天取最後一筆：小數不明時用量用整數，不用假的 .0 去和 1533.46 比大小
+            # 小數讀不全時連那筆都跳過（不拿「只有整數」的 1533.0 去和 1533.46 比）：
+            # 當天只剩真的完整讀數 1533.46 代表當日。
             points = daily_points([get_record(data, real), fixed])
-            self.assertEqual([p.reading for p in points], [1533.0])
+            self.assertEqual([p.reading for p in points], [1533.46])
 
 
 class CmdReadTests(unittest.TestCase):

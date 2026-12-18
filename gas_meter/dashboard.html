@@ -998,9 +998,16 @@ function render() {
     const intPart = dot >= 0 ? disp.slice(0, dot) : disp;
     const decPart = dot >= 0 ? disp.slice(dot) : "";
     $("tLatest").innerHTML = `${esc(intPart)}${decPart ? `<span class="frac">${esc(decPart)}</span>` : ""}<small>m³</small>`;
-    $("tLatestSub").textContent = "讀取於 " + fmtTime(s.latest.time)
-      + (s.pending ? `・有 ${s.pending} 筆待確認` : "")
-      + (s.suspect ? `・有 ${s.suspect} 筆可疑` : "");
+    // 預設「讀取於 HH:MM」；若最新一筆嘗試更新但辨識不完整，改標「上次正確讀取 X・最新一次 Y 辨識需確認，沿用上次」
+    let sub;
+    if (s.last_attempt && s.last_attempt.time > s.latest.time && s.last_attempt.status !== "ok") {
+      sub = `上次正確讀取 ${fmtTime(s.latest.time)}・最新一次 ${fmtTime(s.last_attempt.time)} 辨識需確認，沿用上次`;
+    } else {
+      sub = "讀取於 " + fmtTime(s.latest.time);
+    }
+    if (s.pending) sub += `・有 ${s.pending} 筆待確認`;
+    if (s.suspect) sub += `・有 ${s.suspect} 筆可疑`;
+    $("tLatestSub").textContent = sub;
   }
   const usageTile = (id, u, emptyText) => {
     if (u) {

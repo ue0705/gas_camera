@@ -38,13 +38,14 @@ class DailyPoint:
 
 
 def daily_points(records: list[Record]) -> list[DailyPoint]:
-    """每天取最後一筆成功讀數。每日用量 = 當天最後一筆 − 前一天最後一筆。
+    """每天取最後一筆完整成功讀數。每日用量 = 當天最後一筆 − 前一天最後一筆。
 
-    一天只有一筆（舊的中午讀數）時，結果和以前一樣。
+    一天只有一筆（舊的中午讀數）時，結果和以前一樣。小數沒讀全（1536.?0）不算：
+    拿 1536.0 比 1536.46 會變倒退；新版讀數管線已經不會存成 ok，這裡再過濾一次擋舊資料。
     """
     by_day: dict[date, Record] = {}
     for r in records:
-        if r.status != "ok" or r.number is None:
+        if r.status != "ok" or r.number is None or r.decimals_unknown():
             continue
         day = datetime.fromisoformat(r.time).date()
         cur = by_day.get(day)
@@ -89,7 +90,7 @@ def trend_for_range(records: list[Record], range_key: str = "14d", today: date |
     start = today - timedelta(days=days - 1)
     ok = []
     for r in records:
-        if r.status != "ok" or r.number is None or r.source == "manual":
+        if r.status != "ok" or r.number is None or r.source == "manual" or r.decimals_unknown():
             continue
         t = datetime.fromisoformat(r.time)
         if start <= t.date() <= today:
@@ -211,7 +212,9 @@ MAX_BASE_GAP_DAYS = 3  # 近 7 天 / 本月的起點讀數最多可以早幾天
 
 
 def summary(records: list[Record], points: list[DailyPoint], price: float | None = None) -> dict:
-    ok = [r for r in records if r.status == "ok"]
+    # 小數沒讀全（1536.?0）不算完整成功：hero 沿用上次正確讀數、不出現「?」。舊版 reading.py
+    # 存成 ok 的 partial 讀數也要在這擋掉。
+    ok = [r for r in records if r.status == "ok" and not r.decimals_unknown()]
     latest_ok = ok[-1] if ok else None
     last_any = records[-1] if records else None
     today = date.today()
