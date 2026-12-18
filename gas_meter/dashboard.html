@@ -871,8 +871,10 @@ function drawUsage() {
     if (i === last || (i % every === 0 && last - i >= every * 0.8)) {  // 最後一個標籤固定顯示，太靠近的就略過
       el("text", { x: cx, y: H - 6, "text-anchor": "middle" }, svg).textContent = fmtDay(d.day);
     }
-    if (i === data.length - 1) {
-      el("text", { x: cx, y: top - 6, "text-anchor": "middle", class: "value-label" }, svg).textContent = d.per_day;
+    // 金額標在柱子上方（度數看左邊刻度就好）。太窄時只標能放得下的那幾根，以最後一天為基準
+    const labelEvery = Math.max(1, Math.ceil(42 / band));
+    if (d.cost != null && d.per_day > 0 && (last - i) % labelEvery === 0) {
+      el("text", { x: cx, y: top - 6, "text-anchor": "middle", class: "value-label" }, svg).textContent = money(d.cost);
     }
     const hit = el("rect", { x: m.l + band * i, y: m.t, width: band, height: ih, fill: "transparent" }, svg);
     const tip = tooltip(box);
