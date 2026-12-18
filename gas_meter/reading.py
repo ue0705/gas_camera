@@ -256,7 +256,9 @@ def _take_reading(cfg: Config, image: Path | None, save: bool, retries: int | No
     stored_value, decimals = decimal_storage(value, dec)
     cells = ""
     if dec is not None and save:
-        cells = save_cells(dec, cfg.data_dir / "decimal_cells", f"{now:%Y%m%d_%H%M%S}")
+        int_band = integer_band(oriented(work, reading), layout)
+        cells = save_cells(dec, cfg.data_dir / "decimal_cells", f"{now:%Y%m%d_%H%M%S}",
+                           integer_band=int_band)
 
     # 4. 合理性檢查（和上一筆確認過的讀數比，依過去用量算出合理範圍）
     new = Record(ts, value, "", value=stored_value, decimals=decimals, cells=cells)

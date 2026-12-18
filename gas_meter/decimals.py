@@ -99,13 +99,23 @@ def read_decimals(full_bgr: np.ndarray, layout: DecimalLayout, templates: Templa
     return DecimalReading(matches, cells, search, layout)
 
 
-def save_cells(reading: DecimalReading, folder: Path, stem: str, keep: int = 300) -> str:
-    """存每一格的增強圖（教數字時用來建立樣本）和一張放大預覽圖。回傳檔名前綴。"""
+def save_cells(reading: DecimalReading, folder: Path, stem: str, keep: int = 300,
+               integer_band: np.ndarray | None = None) -> str:
+    """存每一格的增強圖（教數字時用來建立樣本）和一張放大預覽圖。回傳檔名前綴。
+
+    integer_band：有給的話就當整數段附在小數段左邊，讓儀表板上一眼看到完整的數字（整數位讀錯時）。
+    """
     folder.mkdir(parents=True, exist_ok=True)
     for i, c in enumerate(reading.cells):
         cv2.imwrite(str(folder / f"{stem}_d{i + 1}.png"), c)
     gap = np.full((CELL_H, 4), 255, np.uint8)
     strip = np.hstack([x for c in reading.cells for x in (c, gap)][:-1])
+    if integer_band is not None and integer_band.size:
+        h, w = integer_band.shape[:2]
+        scaled = cv2.resize(integer_band, (max(1, int(round(w * CELL_H / h))), CELL_H),
+                            interpolation=cv2.INTER_AREA)
+        sep = np.full((CELL_H, 10), 230, np.uint8)
+        strip = np.hstack([scaled, sep, strip])
     cv2.imwrite(str(folder / f"{stem}.png"), cv2.resize(strip, None, fx=3, fy=3, interpolation=cv2.INTER_NEAREST))
     previews = sorted(p for p in folder.glob("*.png") if "_d" not in p.stem)
     for old in previews[:-keep]:
