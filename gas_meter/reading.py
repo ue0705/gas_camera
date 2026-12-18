@@ -15,7 +15,7 @@ import numpy as np
 from . import check, learn, sanity
 from .capture import CaptureError, full_path, grab_frame, with_stream
 from .config import Config
-from .decimals import DecimalReading, decimal_templates, read_decimals, save_cells
+from .decimals import DecimalReading, counter_crop, decimal_templates, read_decimals, save_cells
 from .digits import Reading, Templates, load_gray, oriented, read_digits, resolve_consecutive
 from .ocr import apply_integer_rescue, cross_check_decimals, cross_check_integers, integer_band
 from .storage import Record, all_records, append_record, last_ok_record, records_after, set_status
@@ -256,9 +256,9 @@ def _take_reading(cfg: Config, image: Path | None, save: bool, retries: int | No
     stored_value, decimals = decimal_storage(value, dec)
     cells = ""
     if dec is not None and save:
-        int_band = integer_band(oriented(work, reading), layout)
+        strip = counter_crop(oriented(work, reading), layout, decimal_layout)
         cells = save_cells(dec, cfg.data_dir / "decimal_cells", f"{now:%Y%m%d_%H%M%S}",
-                           integer_band=int_band)
+                           strip_override=strip)
 
     # 4. 合理性檢查（和上一筆確認過的讀數比，依過去用量算出合理範圍）
     new = Record(ts, value, "", value=stored_value, decimals=decimals, cells=cells)
