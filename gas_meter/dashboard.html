@@ -394,6 +394,13 @@
   thead th:first-child { border-radius: 12px 0 0 12px; } thead th:last-child { border-radius: 0 12px 12px 0; }
   tbody tr:last-child td { border-bottom: none; }
   td.num { font-family: var(--font-round); font-variant-numeric: tabular-nums; font-weight: 700; white-space: nowrap; }
+  .num-cell { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+  .num-val { font-weight: 700; }
+  .cells-thumb {
+    width: 180px; max-width: 100%; height: auto; display: block;
+    border-radius: 6px; background: #000;
+    border: 1px solid var(--hairline);
+  }
   td a { color: var(--accent); font-weight: 500; text-decoration: none; }
   td a:hover { text-decoration: underline; }
   #rows td:not(.muted) { white-space: nowrap; }  /* 只有備註欄折行，時間、來源、按鈕都排成一列 */
@@ -748,7 +755,7 @@
     </div>
     <div class="table-scroll">
       <table>
-        <thead><tr><th>時間</th><th>度數</th><th>狀態</th><th>來源</th><th>備註</th><th>截圖</th><th></th></tr></thead>
+        <thead><tr><th>時間</th><th>度數</th><th>狀態</th><th>來源</th><th>備註</th><th></th></tr></thead>
         <tbody id="rows"></tbody>
       </table>
     </div>
@@ -1028,11 +1035,16 @@ function render() {
   const shown = onlySuspect ? DATA.records.filter((r) => r.status === "suspect") : DATA.records;
   $("rows").innerHTML = shown.map((r) => `<tr class="${r.status === "pending" ? "pending" : ""} ${r.status === "suspect" ? "suspect" : ""}">
       <td>${fmtTime(r.time)}</td>
-      <td class="num">${esc(r.display) || "–"}${r.edited_at ? ` <span class="badge" title="原 ${esc(r.orig_display)}">已手動修正</span>` : ""}</td>
+      <td class="num">
+        <div class="num-cell">
+          <span class="num-val">${esc(r.display) || "–"}</span>
+          ${r.cells ? `<img class="cells-thumb" src="/cells/${encodeURIComponent(r.cells)}.png" alt="小數格辨識圖" loading="lazy">` : ""}
+          ${r.edited_at ? `<span class="badge" title="原 ${esc(r.orig_display)}">已手動修正</span>` : ""}
+        </div>
+      </td>
       <td>${statusHtml(r.status)}</td>
       <td>${esc(SOURCE[r.source] || r.source)}</td>
       <td class="muted">${esc(rowNote(r))}</td>
-      <td>${r.image ? `<a href="/shot/${encodeURIComponent(r.image)}" target="_blank">查看</a>` : ""}</td>
       <td>${rowActions(r)}</td>
     </tr>`).join("");
   renderDecimal();

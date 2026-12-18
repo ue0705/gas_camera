@@ -99,19 +99,52 @@ def read_decimals(full_bgr: np.ndarray, layout: DecimalLayout, templates: Templa
     return DecimalReading(matches, cells, search, layout)
 
 
-def save_cells(reading: DecimalReading, folder: Path, stem: str, keep: int = 300) -> str:
-    """存每一格的增強圖（教數字時用來建立樣本）和一張放大預覽圖。回傳檔名前綴。"""
+def save_cells(reading: DecimalReading, folder: Path, stem: str, keep: int = 300,
+               strip_override: np.ndarray | None = None) -> str:
+    """存每一格的增強圖（教數字時用來建立樣本）和一張放大預覽圖。回傳檔名前綴。
+
+    strip_override：有給的話，{stem}.png 就寫這張（通常是攝影機原始的整排數字切出來），
+    儀表板讀數紀錄 thumb 直接看到 1 5 3 6 5 1 ? 完整機械輪，不是切散的增強格。
+    沒給就 fallback 到用小數格拼接（舊行為）。
+    """
     folder.mkdir(parents=True, exist_ok=True)
     for i, c in enumerate(reading.cells):
         cv2.imwrite(str(folder / f"{stem}_d{i + 1}.png"), c)
-    gap = np.full((CELL_H, 4), 255, np.uint8)
-    strip = np.hstack([x for c in reading.cells for x in (c, gap)][:-1])
-    cv2.imwrite(str(folder / f"{stem}.png"), cv2.resize(strip, None, fx=3, fy=3, interpolation=cv2.INTER_NEAREST))
+    if strip_override is not None and strip_override.size:
+        preview = strip_override
+    else:
+        gap = np.full((CELL_H, 4), 255, np.uint8)
+        preview = np.hstack([x for c in reading.cells for x in (c, gap)][:-1])
+    # 放大到至少 120px 高，讓儀表板縮圖清楚
+    scale = max(1.0, 120 / preview.shape[0])
+    cv2.imwrite(str(folder / f"{stem}.png"),
+                cv2.resize(preview, None, fx=scale, fy=scale, interpolation=cv2.INTER_NEAREST))
     previews = sorted(p for p in folder.glob("*.png") if "_d" not in p.stem)
     for old in previews[:-keep]:
         for f in folder.glob(old.stem + "*.png"):
             f.unlink(missing_ok=True)
     return stem
+
+
+def counter_crop(gray: np.ndarray, digit_layout, decimal_layout, pad: int = 4) -> np.ndarray:
+    """從對齊後的灰階畫面切出整排機械輪（整數 + 小數），一張完整的像素圖。給人眼看用。"""
+    boxes = []
+    if digit_layout.centers_x:
+        x0 = min(cx - digit_layout.half_width for cx in digit_layout.centers_x)
+        x1 = max(cx + digit_layout.half_width + 1 for cx in digit_layout.centers_x)
+        boxes.append((x0, digit_layout.top, x1, digit_layout.bottom))
+    if decimal_layout and decimal_layout.centers_x:
+        x0 = min(cx - decimal_layout.half_width for cx in decimal_layout.centers_x)
+        x1 = max(cx + decimal_layout.half_width + 1 for cx in decimal_layout.centers_x)
+        boxes.append((x0, decimal_layout.top, x1, decimal_layout.bottom))
+    if not boxes or gray.size == 0:
+        return gray[:0, :0]
+    x0 = min(b[0] for b in boxes) - pad
+    y0 = min(b[1] for b in boxes) - pad
+    x1 = max(b[2] for b in boxes) + pad
+    y1 = max(b[3] for b in boxes) + pad
+    h, w = gray.shape[:2]
+    return gray[max(0, int(y0)):min(int(y1), h), max(0, int(x0)):min(int(x1), w)]
 
 
 def decimal_templates(templates_dir: Path) -> Templates:
