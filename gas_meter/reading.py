@@ -264,6 +264,13 @@ def _take_reading(cfg: Config, image: Path | None, save: bool, retries: int | No
     if verdict.drop_decimals:
         new.decimals, new.value = "", float(value)
     new.status = verdict.status
+    # 小數讀不全（例如 `?0` / `??`）不當成 ok：圖表會倒退（1536.46 → 1536.0 → 1536.52）、
+    # hero 的度數會出現「?」字樣。改存 unknown_digit，hero 沿用上次完整讀數、圖表略過這一點，
+    # 使用者之後再按「編輯」補上正確小數。
+    if new.status == "ok" and new.decimals and "?" in new.decimals:
+        new.status = "unknown_digit"
+        carried = f"小數 {new.decimals} 讀不全，沿用上次正確讀數"
+        new.note = f"{new.note}；{carried}" if new.note else carried
     # 本來會存成 ok，但比上一筆倒退或增加太快 → 可疑。不自動學模板。
     suspect_reason = sanity.guard(new, last)
     template_scores = [m.score for m in reading.matches if getattr(m, "source", "") != "ocr"]
@@ -289,8 +296,9 @@ def _take_reading(cfg: Config, image: Path | None, save: bool, retries: int | No
     new.digits_detail = digits_detail_json(reading)
     stamp(new)
 
-    if new.status in ("rejected", "pending", "suspect") and not new.image:
-        folder = {"rejected": "rejected", "pending": "pending", "suspect": "suspect"}[new.status]
+    if new.status in ("rejected", "pending", "suspect", "unknown_digit") and not new.image:
+        folder = {"rejected": "rejected", "pending": "pending", "suspect": "suspect",
+                  "unknown_digit": "unknown"}[new.status]
         new.image = str(keep(image, folder))
     if suspect_reason:
         log.warning("讀數標成可疑：%s（%s）", new.display, suspect_reason)

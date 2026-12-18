@@ -34,9 +34,9 @@ class TrendRangeTests(unittest.TestCase):
         series, caption = trend_for_range(records, "14d", TODAY)
         times = [p["time"] for p in series]
         self.assertNotIn("2026-11-01T12:00:00", times)
-        self.assertEqual(times, ["2026-12-11T12:00:00", "2026-12-11T13:00:00", "2026-12-11T16:00:00"])
-        self.assertEqual(series[-1]["reading"], 1533.0)
-        self.assertEqual(series[-1]["display"], "1533.??")
+        # 小數沒讀全（16:00 的 decimals="??"）不進走勢圖：拿整數 1533.0 和 100 一起畫
+        # 會變倒退鋸齒，hero 也會出現「?」。
+        self.assertEqual(times, ["2026-12-11T12:00:00", "2026-12-11T13:00:00"])
         self.assertIn("兩週", caption)
 
     def test_month_keeps_points_until_the_cap_then_buckets_three_hours(self):
