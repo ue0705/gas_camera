@@ -32,7 +32,7 @@ description: 瓦斯小幫手專案（Tapo 攝影機讀瓦斯表 + Discord 週報
 
 ## 改程式的流程
 
-1. 改 `gas_meter/`。所有讀數都走 `reading.take_reading()`；狀態有 `ok / pending / suspect / misaligned / rejected / unknown_digit / capture_failed`。`suspect` 是倒退或增加過快，不算用量、不拿去自報。`misaligned` 是對齊參考對不上、整數也讀不出來，會重試，Discord 當天只提醒一次。整數在樣本比對之後會跑本機 Tesseract（`ocr.py`、`[ocr]`，沒有這個區段也用預設）。兩邊一致，或 OCR 四位都讀到且補上模板的 `?`，會寫進讀數備註。OCR 有 `?`，或四位沒有都達到 `veto_confidence`（預設 90），不否決模板，只在有差異時寫備註。四位信心都夠又不同才整筆 `unknown_digit`。小數 OCR 預設關。OCR 補上的位數不要自動學成樣本。
+1. 改 `gas_meter/`。所有讀數都走 `reading.take_reading()`；狀態有 `ok / pending / suspect / misaligned / rejected / unknown_digit / capture_failed`。`suspect` 是倒退或增加過快，不算用量、不拿去自報。`misaligned` 是對齊參考對不上、整數也讀不出來，會重試，Discord 當天只提醒一次。`[ocr]` 開著時（0.24.2 起設定檔預設關），整數在樣本比對之後會跑本機 Tesseract（`ocr.py`）。兩邊一致，或 OCR 四位都讀到且補上模板的 `?`，會寫進讀數備註。OCR 有 `?`，或四位沒有都達到 `veto_confidence`（預設 90），不否決模板，只在有差異時寫備註。四位信心都夠又不同才整筆 `unknown_digit`。小數 OCR 預設關。OCR 補上的位數不要自動學成樣本。
 2. 驗證：
    - 語法：`uv run python -m py_compile gas_meter/*.py`
    - 辨識：`uv run python -m gas_meter --image <截圖> --no-save`
@@ -67,7 +67,7 @@ description: 瓦斯小幫手專案（Tapo 攝影機讀瓦斯表 + Discord 週報
 ## 重要常數與位置
 
 - 座標系：1280x720（`[meter]`、`[decimal]`）；小數從原始解析度切（stream1 = 倍率 1.5）。
-- 整數門檻 `min_score 0.95 / min_margin 0.04`；小數 `0.85 / 0.05`。
+- 整數門檻 `min_score 0.85 / min_margin 0.02`；小數 `0.80 / 0.05`（0.24.2）。`[ocr]` 預設關。門檻只擋「真的不像」，讀錯靠合理性檢查把關，不要再把門檻調高或加 OCR 來補。
 - 合理性檢查 `[check]`：前 14 天每天上限 5 度；之後 p90 × 2.5，平日 / 週末分開。每天先收成最接近中午的一筆再算每日用量。不滿 24 小時照實際時數，另外至少留 1 度給煮飯洗澡，不把每個小時放大成一整天。`max_increase` 50 以上一定是誤讀。
 - 抄表日 / 自報度數日：`[htgas.submit]`，預設雙月 20 日。計費期間（`billing.period_bounds`）也讀這個設定。
 - Discord：`weekly.py`、`[weekly]`，每週一參考時間（預設 12:00）之後發一次；Webhook 在 `.env` 的 `DISCORD_WEBHOOK_URL`（機密）；`notices` 表防重複。連續讀數失敗另有一天一則的提醒（`failure_alert_after`）。儀表板「立即截圖 + Discord」會截圖再發；「週報 / 月報（純 DB）」只讀資料庫（`/api/discord-report`）。
