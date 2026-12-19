@@ -1133,10 +1133,10 @@ function renderHtgas() {
     $("htgasStatus").textContent = "";
     return;
   }
-  const phoneLine = h.configured_submit
-    ? `電話 ${esc(h.user_phone_masked)}（可自動自報度數）`
+  const submitLine = h.configured_submit
+    ? "可自動自報度數 ✓"
     : "<span class=\"warn-text\">尚未設 HTGAS_USER_PHONE，自動自報度數會略過</span>";
-  $("htgasCaveat").innerHTML = `用戶 <code>${esc(h.user_no_masked)}</code>・${esc(h.user_name_masked)}・${phoneLine}<br>資料來源：<a href="${esc(h.query_url)}" target="_blank" rel="noopener">帳單查詢頁</a>、<a href="${esc(h.submit_url)}" target="_blank" rel="noopener">自報度數頁</a>（每天參考時間過後自動查一次帳單；抄表日前 3 天到後 2 天，中午過後第一筆成功讀數每天試一次，網站尚未開放就略過，成功才停）`;
+  $("htgasCaveat").innerHTML = `欣泰帳號已設定 ✓・${submitLine}<br>資料來源：<a href="${esc(h.query_url)}" target="_blank" rel="noopener">帳單查詢頁</a>、<a href="${esc(h.submit_url)}" target="_blank" rel="noopener">自報度數頁</a>（每天參考時間過後自動查一次帳單；抄表日前 3 天到後 2 天，中午過後第一筆成功讀數每天試一次，網站尚未開放就略過，成功才停）`;
   $("htgasSubmit").disabled = !h.configured_submit;
   const hasBills = h.bills && h.bills.length > 0;
   $("htgasControls").hidden = !hasBills;
