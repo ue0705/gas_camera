@@ -372,6 +372,11 @@
   .legend span { display: inline-flex; align-items: center; gap: 7px; }
   .swatch { width: 20px; height: 0; border-top: 3px solid var(--series-1); border-radius: 3px; display: inline-block; }
   .swatch.bill { border-top: 3px dashed var(--series-2); }
+  .swatch.bar1 { width: 14px; height: 14px; border: none; border-radius: 3px; background: var(--series-1); }
+  .swatch.line2 { border-top: 3px solid var(--series-2); }
+  .htgas-controls { display: flex; flex-wrap: wrap; gap: 10px; margin: 10px 0 0; align-items: center; }
+  .htgas-controls .seg { margin: 0; flex: 0 0 auto; width: auto; }
+  .htgas-controls .seg button { padding: 7px 16px; flex: 0 0 auto; }
   .snapshot img {
     width: 100%; display: block; aspect-ratio: 16/9; object-fit: cover;
     border-radius: 16px; border: 1px solid var(--border); background: var(--surface-2);
@@ -736,7 +741,23 @@
       <button class="btn" id="htgasSync" type="button" title="到欣泰網站查一次最新帳單">立即更新</button>
     </div>
     <p class="caveat" id="htgasCaveat"></p>
-    <div class="table-scroll">
+    <div class="htgas-controls" id="htgasControls" hidden>
+      <div class="seg" id="htgasView" role="group" aria-label="顯示方式">
+        <button type="button" data-view="chart" aria-pressed="true">圖表</button>
+        <button type="button" data-view="table" aria-pressed="false">列表</button>
+      </div>
+      <div class="seg" id="htgasRange" role="group" aria-label="顯示範圍">
+        <button type="button" data-range="1y" aria-pressed="false">一年</button>
+        <button type="button" data-range="2y" aria-pressed="true">兩年</button>
+        <button type="button" data-range="all" aria-pressed="false">全部</button>
+      </div>
+    </div>
+    <p class="legend" id="htgasLegend" hidden>
+      <span><i class="swatch bar1"></i>計費度數（m³，左軸）</span>
+      <span><i class="swatch line2"></i>總金額（NT$，右軸）</span>
+    </p>
+    <div class="chart" id="htgasChart" hidden></div>
+    <div class="table-scroll" id="htgasTableBox" hidden>
       <table class="rec" id="htgasTable">
         <thead><tr><th>收據年月</th><th class="num">指針度數</th><th class="num">計費度數</th><th class="num">總金額</th><th>狀態</th></tr></thead>
         <tbody id="htgasBody"></tbody>
@@ -1087,6 +1108,20 @@ $("trendRange").addEventListener("click", (e) => {
   loadTrend(b.dataset.range);
 });
 
+$("htgasView").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-view]");
+  if (!b) return;
+  HTGAS_UI.view = b.dataset.view;
+  document.querySelectorAll("#htgasView button").forEach((x) => x.setAttribute("aria-pressed", String(x.dataset.view === HTGAS_UI.view)));
+  renderHtgasView();
+});
+$("htgasRange").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-range]");
+  if (!b) return;
+  HTGAS_UI.range = b.dataset.range;
+  document.querySelectorAll("#htgasRange button").forEach((x) => x.setAttribute("aria-pressed", String(x.dataset.range === HTGAS_UI.range)));
+  renderHtgasView();
+});
 function renderHtgas() {
   const h = DATA.htgas;
   if (!h || !h.enabled) { $("htgasCard").hidden = true; return; }
@@ -1103,20 +1138,15 @@ function renderHtgas() {
     : "<span class=\"warn-text\">尚未設 HTGAS_USER_PHONE，自動自報度數會略過</span>";
   $("htgasCaveat").innerHTML = `用戶 <code>${esc(h.user_no_masked)}</code>・${esc(h.user_name_masked)}・${phoneLine}<br>資料來源：<a href="${esc(h.query_url)}" target="_blank" rel="noopener">帳單查詢頁</a>、<a href="${esc(h.submit_url)}" target="_blank" rel="noopener">自報度數頁</a>（每天參考時間過後自動查一次帳單；抄表日前 3 天到後 2 天，中午過後第一筆成功讀數每天試一次，網站尚未開放就略過，成功才停）`;
   $("htgasSubmit").disabled = !h.configured_submit;
-  if (!h.bills.length) {
+  const hasBills = h.bills && h.bills.length > 0;
+  $("htgasControls").hidden = !hasBills;
+  if (!hasBills) {
+    $("htgasLegend").hidden = true;
+    $("htgasChart").hidden = true;
+    $("htgasTableBox").hidden = false;
     $("htgasBody").innerHTML = `<tr><td colspan="5" class="muted">還沒抓到帳單。每天參考時間過後會更新。</td></tr>`;
   } else {
-    $("htgasBody").innerHTML = h.bills.map((b) => {
-      const y = b.ym.slice(0, 4), m = +b.ym.slice(4, 6);
-      const paid = b.status && b.status.includes("已繳");
-      return `<tr>
-        <td>${y}/${m}</td>
-        <td class="num">${b.pointer}</td>
-        <td class="num">${b.usage}</td>
-        <td class="num">${money(b.amount)}</td>
-        <td><span style="color:${paid ? "var(--ok,#4caf50)" : "var(--warn,#e58a00)"}">${esc(b.status)}</span></td>
-      </tr>`;
-    }).join("");
+    renderHtgasView();
   }
   const parts = [];
   if (h.last_ok_at) parts.push(`帳單歷史最近成功：${fmtWhen(h.last_ok_at)}（驗證碼第 ${h.captcha_tries} 次過關）`);
@@ -1136,6 +1166,128 @@ function renderHtgas() {
   } else {
     $("htgasSubmitStatus").textContent = "還沒自報過度數。";
   }
+}
+
+const HTGAS_UI = { view: "chart", range: "2y" };
+
+function htgasFilteredBills() {
+  const bills = (DATA.htgas && DATA.htgas.bills) || [];
+  if (!bills.length) return [];
+  const sorted = bills.slice().sort((a, b) => a.ym.localeCompare(b.ym));
+  if (HTGAS_UI.range === "all") return sorted;
+  const months = HTGAS_UI.range === "1y" ? 12 : 24;
+  const latest = sorted.at(-1).ym;
+  const ly = +latest.slice(0, 4), lm = +latest.slice(4, 6);
+  const cutoff = new Date(ly, lm - 1 - (months - 1), 1);
+  return sorted.filter((b) => {
+    const y = +b.ym.slice(0, 4), m = +b.ym.slice(4, 6);
+    return new Date(y, m - 1, 1) >= cutoff;
+  });
+}
+
+function renderHtgasView() {
+  const bills = htgasFilteredBills();
+  const chartMode = HTGAS_UI.view === "chart";
+  $("htgasChart").hidden = !chartMode;
+  $("htgasLegend").hidden = !chartMode;
+  $("htgasTableBox").hidden = chartMode;
+  if (chartMode) drawHtgasChart(bills);
+  else renderHtgasTable(bills);
+}
+
+function renderHtgasTable(bills) {
+  if (!bills.length) {
+    $("htgasBody").innerHTML = `<tr><td colspan="5" class="muted">目前範圍內沒有帳單。</td></tr>`;
+    return;
+  }
+  const rows = bills.slice().reverse();  // 新的在上面
+  $("htgasBody").innerHTML = rows.map((b) => {
+    const y = b.ym.slice(0, 4), m = +b.ym.slice(4, 6);
+    const paid = b.status && b.status.includes("已繳");
+    return `<tr>
+      <td>${y}/${m}</td>
+      <td class="num">${b.pointer}</td>
+      <td class="num">${b.usage}</td>
+      <td class="num">${money(b.amount)}</td>
+      <td><span style="color:${paid ? "var(--ok,#4caf50)" : "var(--warn,#e58a00)"}">${esc(b.status)}</span></td>
+    </tr>`;
+  }).join("");
+}
+
+function drawHtgasChart(bills) {
+  const box = $("htgasChart");
+  box.innerHTML = "";
+  if (!bills.length) {
+    box.innerHTML = '<div class="empty">目前範圍內沒有帳單。</div>';
+    return;
+  }
+  const W = box.clientWidth, H = 260, m = { t: 20, r: 48, b: 34, l: 44 };
+  const iw = W - m.l - m.r, ih = H - m.t - m.b;
+  const maxUsage = Math.max(1, ...bills.map((b) => b.usage || 0));
+  const maxAmount = Math.max(1, ...bills.map((b) => b.amount || 0));
+  const { ticks: ticksL, hi: hiL } = niceTicks(0, maxUsage, 4);
+  const { ticks: ticksR, hi: hiR } = niceTicks(0, maxAmount, 4);
+  const yL = (v) => m.t + ih - (v / hiL) * ih;
+  const yR = (v) => m.t + ih - (v / hiR) * ih;
+  const band = iw / bills.length;
+  const bw = Math.min(42, Math.max(6, band - 10));
+
+  const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, height: H, role: "img",
+    "aria-label": `欣泰瓦斯帳單，共 ${bills.length} 期，計費度數（柱）與總金額（線）` }, box);
+
+  for (const t of ticksL) {
+    el("line", { x1: m.l, x2: W - m.r, y1: yL(t), y2: yL(t),
+      stroke: t === 0 ? "var(--axis)" : "var(--grid)", "stroke-width": 1,
+      "stroke-dasharray": t === 0 ? "" : "2 5", "stroke-linecap": "round" }, svg);
+    el("text", { x: m.l - 8, y: yL(t) + 4, "text-anchor": "end" }, svg).textContent = t;
+  }
+  for (const t of ticksR) {
+    el("text", { x: W - m.r + 8, y: yR(t) + 4, "text-anchor": "start" }, svg).textContent = money(t);
+  }
+
+  const last = bills.length - 1;
+  const xEvery = Math.ceil(bills.length / Math.max(1, Math.floor(iw / 56)));
+  const linePts = [];
+
+  bills.forEach((b, i) => {
+    const cx = m.l + band * i + band / 2;
+    const x0 = cx - bw / 2, top = yL(b.usage || 0), base = yL(0);
+    if ((b.usage || 0) > 0) {
+      const r = Math.min(8, bw / 2, base - top);
+      el("path", {
+        d: `M${x0},${base} V${top + r} Q${x0},${top} ${x0 + r},${top} H${x0 + bw - r} Q${x0 + bw},${top} ${x0 + bw},${top + r} V${base} Z`,
+        fill: "var(--series-1)",
+      }, svg);
+    }
+    linePts.push({ cx, cy: yR(b.amount || 0), b });
+    const y4 = b.ym.slice(0, 4), m4 = +b.ym.slice(4, 6);
+    if (i === last || (i % xEvery === 0 && last - i >= xEvery * 0.8)) {
+      el("text", { x: cx, y: H - 6, "text-anchor": "middle" }, svg).textContent = `${y4.slice(2)}/${String(m4).padStart(2, "0")}`;
+    }
+  });
+
+  // 總金額折線
+  if (linePts.length > 1) {
+    const d = linePts.map((p, i) => `${i ? "L" : "M"}${p.cx},${p.cy}`).join(" ");
+    el("path", { d, fill: "none", stroke: "var(--series-2)", "stroke-width": 2,
+      "stroke-linejoin": "round", "stroke-linecap": "round" }, svg);
+  }
+  for (const p of linePts) {
+    el("circle", { cx: p.cx, cy: p.cy, r: 4,
+      fill: "var(--series-2)", stroke: "var(--surface-1)", "stroke-width": 1.5 }, svg);
+  }
+
+  // hover 命中區
+  bills.forEach((b, i) => {
+    const cx = m.l + band * i + band / 2;
+    const hit = el("rect", { x: m.l + band * i, y: m.t, width: band, height: ih, fill: "transparent" }, svg);
+    const tip = tooltip(box);
+    const y4 = b.ym.slice(0, 4), m4 = +b.ym.slice(4, 6);
+    const paid = b.status && b.status.includes("已繳");
+    const html = `<b>${y4}/${m4}</b><br>指針度數 ${b.pointer} m³<br>計費度數 ${b.usage} m³<br>總金額 ${money(b.amount)}<br><span class="muted">${esc(b.status || "")}</span>`;
+    hit.addEventListener("mousemove", () => tip.show(html, cx, Math.min(yL(b.usage || 0), yR(b.amount || 0))));
+    hit.addEventListener("mouseleave", () => tip.hide());
+  });
 }
 
 function renderBilling() {
