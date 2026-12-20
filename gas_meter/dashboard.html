@@ -454,7 +454,8 @@
   /* ---------- 小數辨識 ---------- */
   .dec { display: grid; grid-template-columns: auto 1fr; gap: 24px; align-items: start; }
   @media (max-width: 700px) { .dec { grid-template-columns: 1fr; } }
-  .dec img { image-rendering: pixelated; height: 120px; display: block; border-radius: 14px; border: 1px solid var(--border); background: var(--surface-2); }
+  .dec-cells { display: flex; gap: 6px; }
+  .dec-cells img { image-rendering: pixelated; height: 120px; display: block; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-2); }
   .dec .read { font-family: var(--font-round); font-size: 28px; font-weight: 700; font-variant-numeric: tabular-nums; margin: 2px 0; }
   .dec input { font-family: var(--font-round); font-size: 20px; font-weight: 700; width: 100px; letter-spacing: 4px; text-align: center; }
   .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
@@ -715,7 +716,7 @@
     <p class="caveat">小數點後的紅色數字（只讀前兩位）。還沒學過的數字會顯示 ?：看下面放大圖，輸入看到的數字按「教它」，學過 0～9 就會自己認。</p>
     <div class="dec">
       <div>
-        <img id="decImg" alt="最近一次的小數格放大圖">
+        <div class="dec-cells" id="decImgs"></div>
         <div class="note" id="decWhen"></div>
       </div>
       <div>
@@ -1452,12 +1453,15 @@ function renderDecimal() {
   $("decInput").maxLength = d.read_digits;
   const l = d.latest;
   if (!l) {
-    $("decImg").removeAttribute("src"); $("decRead").textContent = "–";
+    $("decImgs").innerHTML = ""; $("decRead").textContent = "–";
     $("decReadSub").textContent = "下次讀取後就會出現小數格的放大圖"; $("decForm").hidden = true;
     return;
   }
   $("decForm").hidden = false;
-  $("decImg").src = `/cells/${encodeURIComponent(l.cells)}.png?t=${encodeURIComponent(l.time)}`;
+  // 每一位小數各一張增強對比圖（_d1.png、_d2.png…），不是讀數紀錄表那張原始攝影機整排圖
+  $("decImgs").innerHTML = Array.from({ length: d.read_digits }, (_, i) =>
+    `<img alt="小數第 ${i + 1} 位放大圖" src="/cells/${encodeURIComponent(l.cells)}_d${i + 1}.png?t=${encodeURIComponent(l.time)}">`
+  ).join("");
   $("decWhen").textContent = `${fmtTime(l.time)} 的讀數・已增強對比`;
   const shown = l.reading == null ? "–" : `${l.reading}.${(l.decimals || "").padEnd(d.read_digits, "?")}`;
   $("decRead").textContent = shown;
