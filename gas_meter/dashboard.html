@@ -454,7 +454,14 @@
   /* ---------- 小數辨識 ---------- */
   .dec { display: grid; grid-template-columns: auto 1fr; gap: 24px; align-items: start; }
   @media (max-width: 700px) { .dec { grid-template-columns: 1fr; } }
-  .dec img { image-rendering: pixelated; height: 120px; display: block; border-radius: 14px; border: 1px solid var(--border); background: var(--surface-2); }
+  /* min-width: 0 讓這個格子能縮到比圖片本身窄：不然 grid 的 auto 欄位會照圖片原始寬度撐開，
+     把旁邊的內容擠到很窄（整排機械輪的照片是長條形，原始寬度遠超過手機螢幕）。
+     圖片改成用寬度去限制大小（最大 440px，也不超過容器寬度），高度跟著等比例縮小，不再固定高度放大寬度。 */
+  .dec-visual { min-width: 0; }
+  .dec-visual img {
+    image-rendering: pixelated; display: block; width: min(440px, 100%); height: auto;
+    border-radius: 10px; border: 1px solid var(--border); background: var(--surface-2);
+  }
   .dec .read { font-family: var(--font-round); font-size: 28px; font-weight: 700; font-variant-numeric: tabular-nums; margin: 2px 0; }
   .dec input { font-family: var(--font-round); font-size: 20px; font-weight: 700; width: 100px; letter-spacing: 4px; text-align: center; }
   .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
@@ -714,8 +721,8 @@
     <h2><span class="h-ico coral" aria-hidden="true"><svg class="ico"><use href="#i-search"/></svg></span>小數辨識</h2>
     <p class="caveat">小數點後的紅色數字（只讀前兩位）。還沒學過的數字會顯示 ?：看下面放大圖，輸入看到的數字按「教它」，學過 0～9 就會自己認。</p>
     <div class="dec">
-      <div>
-        <img id="decImg" alt="最近一次的小數格放大圖">
+      <div class="dec-visual">
+        <img id="decImg" alt="最近一次的整排機械輪放大圖">
         <div class="note" id="decWhen"></div>
       </div>
       <div>
@@ -1457,8 +1464,9 @@ function renderDecimal() {
     return;
   }
   $("decForm").hidden = false;
+  // 整數+小數整排機械輪，跟讀數紀錄表 thumb 同一張圖（攝影機原始像素，不切開）
   $("decImg").src = `/cells/${encodeURIComponent(l.cells)}.png?t=${encodeURIComponent(l.time)}`;
-  $("decWhen").textContent = `${fmtTime(l.time)} 的讀數・已增強對比`;
+  $("decWhen").textContent = `${fmtTime(l.time)} 的讀數`;
   const shown = l.reading == null ? "–" : `${l.reading}.${(l.decimals || "").padEnd(d.read_digits, "?")}`;
   $("decRead").textContent = shown;
   $("decReadSub").textContent = l.decimals.length >= d.read_digits ? "小數都認得 ✓（如果認錯了，一樣可以輸入正確的數字）"
