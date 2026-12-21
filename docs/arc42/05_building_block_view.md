@@ -66,7 +66,7 @@ flowchart TB
 | `weekly.py` | Discord 週報：整理今天和前 7 天的每日度數、用量、估計氣費；中午失敗也發並提醒；每週只發一次 | `WeeklyReporter.on_scheduled_reading()`、`send_db_report()`、`send_reading()`、`build_message()`、`send_discord()` |
 | `htgas.py` | 欣泰石油氣：查帳單歷史（`run_sync`，一天一次）；自動自報度數（`submit_reading` / `run_submit`，雙月 20 日中午讀表成功後觸發）；ddddocr 認驗證碼、送出前比對 `HTGAS_USER_ADDR_CONTAINS` | `run_sync()`、`run_submit()`、`submit_reading()`、`is_submit_day()`、`load_settings()`、`load_submit_day_settings()` |
 | `app.py` | 啟動入口。排程讀完後由 `handle_scheduled_run` 決定副作用：週報每週一次、帳單每天一次、自報度數每期一次。時段被略過不算讀數失敗 | `run_app()`、`handle_scheduled_run()` |
-| `dashboard.py` + `dashboard.html` + `logs.html` + `portal.html` | 儀表板 API 與單頁網頁（純 HTML/SVG/JS，沒有前端框架）；`/` 是外殼頁（左側選單 + iframe，收合成手機上方橫向 tab），實際儀表板內容在 `/dashboard`；選單的電表／水表連結來自 `config.toml` 的 `[portal]` | `create_dashboard()`、`build_payload()` |
+| `dashboard.py` + `dashboard.html` + `logs.html` + `portal.html` | 儀表板 API 與單頁網頁（純 HTML/SVG/JS，沒有前端框架）；`/` 是外殼頁（左側選單 + iframe，收合成手機上方橫向 tab），實際儀表板內容在 `/dashboard`；選單的其他連結來自 `config.toml` 的 `[[portal.links]]` 清單 | `create_dashboard()`、`build_payload()` |
 
 ## 5.3 第二層：`reading.take_reading()` 內部
 

@@ -17,7 +17,7 @@ from gas_meter.align import (
     save_reference, shift_layout,
 )
 from gas_meter.digits import _resize_to_template
-from gas_meter.config import DigitLayout, load_config
+from gas_meter.config import CONFIG_PATH, DigitLayout, load_config, load_section
 from gas_meter.dashboard import create_dashboard
 from gas_meter.storage import Record, all_records, append_record, latest_slot_reading
 
@@ -287,7 +287,23 @@ class GuardStorageTests(unittest.TestCase):
             self.assertIn("/dashboard", root)
             self.assertNotIn("目前度數", root)  # 外殼頁本身不含儀表板內容，是 iframe 載入的
             links = client.get("/api/portal").get_json()
-            self.assertEqual(links, {"electric_url": "", "water_url": ""})  # repo 預設留空
+            self.assertEqual(links, {"links": []})  # repo 預設沒設任何連結
+
+    def test_portal_links_hide_blank_urls(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            data = Path(tmp)
+            toml_path = data / "config.toml"
+            toml_path.write_text(
+                CONFIG_PATH.read_text(encoding="utf-8") + '\n'
+                '[[portal.links]]\nlabel = "電表"\nemoji = "⚡"\nurl = "http://127.0.0.1:8789"\n\n'
+                '[[portal.links]]\nlabel = "水表"\nurl = ""\n',
+                encoding="utf-8",
+            )
+            cfg = replace(load_config(toml_path, need_camera=False), data_dir=data, templates_dir=data / "templates")
+            client = create_dashboard(cfg).test_client()
+            with patch("gas_meter.dashboard.load_section", lambda name: load_section(name, toml_path)):
+                links = client.get("/api/portal").get_json()["links"]
+            self.assertEqual(links, [{"label": "電表", "emoji": "⚡", "url": "http://127.0.0.1:8789"}])
 
 
 if __name__ == "__main__":

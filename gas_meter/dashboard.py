@@ -494,12 +494,13 @@ def create_dashboard(cfg: Config, services: Services | None = None) -> Flask:
 
     @app.get("/api/portal")
     def portal_links():
-        """其他小幫手（電表、水表）的網址，沒設定就不顯示那個選單項目。"""
-        p = load_section("portal")
-        return jsonify({
-            "electric_url": str(p.get("electric_url", "")).strip(),
-            "water_url": str(p.get("water_url", "")).strip(),
-        })
+        """入口頁側邊選單：家裡其他小幫手（電表、水表…）。url 留空的不列出。"""
+        links = load_section("portal").get("links", [])
+        out = [{"label": str(l.get("label", "")).strip(),
+                "emoji": str(l.get("emoji", "")).strip(),
+                "url": str(l.get("url", "")).strip()}
+               for l in links if str(l.get("url", "")).strip()]
+        return jsonify({"links": out})
 
     @app.get("/api/data")
     def data():

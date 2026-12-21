@@ -98,8 +98,6 @@
   <nav class="side" id="nav">
     <div class="brand">家用小幫手</div>
     <button type="button" data-src="/dashboard" class="active"><span class="emoji">🔥</span>瓦斯</button>
-    <button type="button" id="btnElectric" data-src="" hidden><span class="emoji">⚡</span>電表</button>
-    <button type="button" id="btnWater" data-src="" hidden><span class="emoji">💧</span>水表</button>
   </nav>
   <main class="view"><iframe id="frame" src="/dashboard" title="瓦斯小幫手"></iframe></main>
 </div>
@@ -116,15 +114,12 @@
   });
 
   fetch("/api/portal").then((r) => r.json()).then((cfg) => {
-    if (cfg.electric_url) {
-      const b = document.getElementById("btnElectric");
-      b.dataset.src = cfg.electric_url;
-      b.hidden = false;
-    }
-    if (cfg.water_url) {
-      const b = document.getElementById("btnWater");
-      b.dataset.src = cfg.water_url;
-      b.hidden = false;
+    for (const link of cfg.links || []) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.dataset.src = link.url;
+      btn.innerHTML = `<span class="emoji">${link.emoji || "🔗"}</span>${link.label || link.url}`;
+      nav.appendChild(btn);
     }
   }).catch(() => {});
 </script>
