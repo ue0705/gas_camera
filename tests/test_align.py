@@ -274,9 +274,20 @@ class GuardStorageTests(unittest.TestCase):
             self.assertAlmostEqual(rec["align_scale"], 0.85, places=2)
             self.assertEqual(rec["align_method"], "homography")
             self.assertEqual(rec["align_inliers"], 20)
-            page = client.get("/").get_data(as_text=True)
+            page = client.get("/dashboard").get_data(as_text=True)
             self.assertIn("沒對齊", page)
             self.assertIn("alignText", page)
+
+    def test_root_serves_portal_shell_and_links_come_from_config(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            data = Path(tmp)
+            cfg = replace(load_config(need_camera=False), data_dir=data, templates_dir=data / "templates")
+            client = create_dashboard(cfg).test_client()
+            root = client.get("/").get_data(as_text=True)
+            self.assertIn("/dashboard", root)
+            self.assertNotIn("目前度數", root)  # 外殼頁本身不含儀表板內容，是 iframe 載入的
+            links = client.get("/api/portal").get_json()
+            self.assertEqual(links, {"electric_url": "", "water_url": ""})  # repo 預設留空
 
 
 if __name__ == "__main__":

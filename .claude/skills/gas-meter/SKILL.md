@@ -15,7 +15,7 @@ description: 瓦斯小幫手專案（Tapo 攝影機讀瓦斯表 + Discord 週報
 | SSH | `ssh qnap-gas`（port 2201、金鑰 `~/.ssh/qnap_gas`、使用者 admin）；非互動指令加 `-o BatchMode=yes` |
 | NAS 的 docker | `/share/CACHEDEV12_DATA/.qpkg/container-station/bin/docker`（不在 PATH） |
 | NAS 沒有 scp / sftp | 傳檔用 `ssh qnap-gas 'cat > 檔案' < 本機檔`，或 `tar | ssh` |
-| 儀表板 / API | `http://192.168.51.230:8788`（`/api/data`、`/api/read-now`、`/api/logs?lines=N`、`/api/settings`、`/api/htgas/sync`、`/api/htgas/submit`） |
+| 儀表板 / API | `http://192.168.51.230:8788`（`/` 是外殼頁 + 左側選單、`/dashboard` 才是瓦斯儀表板本身；`/api/data`、`/api/read-now`、`/api/logs?lines=N`、`/api/settings`、`/api/htgas/sync`、`/api/htgas/submit`、`/api/portal`） |
 | 攝影機 | Tapo C100 `192.168.51.42`，RTSP 帳密在 `.env` 的 `RTSP_URL` |
 | 開發機 | Mac mini（ARM），`uv run python …`（系統 python 沒有 tomllib） |
 
@@ -39,7 +39,7 @@ description: 瓦斯小幫手專案（Tapo 攝影機讀瓦斯表 + Discord 週報
    - 合理性檢查是純函式（`check.judge()` / `check.resolve()`），用假的 `Record` 跑情境
    - 網頁：本機起測試儀表板，用瀏覽器看（日間 / 夜色兩種都要看、手機寬度）
    - 自報度數：`uv run python -m gas_meter submit <整數> --dry-run`，會跑到欣泰地址檢查就停（不會真的送）
-   - 只改 `dashboard.html` / `logs.html` 時不用重建容器：網頁每次請求都重讀檔案，用 `docker exec -i gas-meter sh -c 'cat > /app/gas_meter/<檔名>'` 換掉（NAS 專案資料夾的 `gas_meter/` 也要一起更新）
+   - 只改 `dashboard.html` / `logs.html` / `portal.html` 時不用重建容器：網頁每次請求都重讀檔案，用 `docker exec -i gas-meter sh -c 'cat > /app/gas_meter/<檔名>'` 換掉（NAS 專案資料夾的 `gas_meter/` 也要一起更新）
 3. 有功能變動：`pyproject.toml` 與 `gas_meter/__init__.py` 的版本一起加，`uv lock`。
 4. 需要的話更新 NAS 設定（規則 4）。
 5. `./deploy.sh`（會自動清掉 gas-meter 的舊 `<none>` 映像檔（用 compose 標籤過濾，不要用不帶 filter 的 `docker image prune`，NAS 上還有其他專案），再 `docker builder prune -f` 清建置快取；一般約 40 秒，首次或改了 Dockerfile 前段約 5 分鐘），然後確認：

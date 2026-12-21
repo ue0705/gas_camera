@@ -26,6 +26,7 @@ from .storage import (Record, all_htgas_bills, all_records, htgas_sync_status, g
 log = logging.getLogger("gas_bot")
 HTML = Path(__file__).with_name("dashboard.html")
 LOGS_HTML = Path(__file__).with_name("logs.html")
+PORTAL_HTML = Path(__file__).with_name("portal.html")
 
 
 @dataclass
@@ -484,7 +485,21 @@ def create_dashboard(cfg: Config, services: Services | None = None) -> Flask:
 
     @app.get("/")
     def index():
+        """入口：左側選單＋iframe 的外殼頁，預設載入瓦斯表本身（/dashboard）。"""
+        return Response(PORTAL_HTML.read_text(encoding="utf-8"), mimetype="text/html")
+
+    @app.get("/dashboard")
+    def dashboard_page():
         return Response(HTML.read_text(encoding="utf-8"), mimetype="text/html")
+
+    @app.get("/api/portal")
+    def portal_links():
+        """其他小幫手（電表、水表）的網址，沒設定就不顯示那個選單項目。"""
+        p = load_section("portal")
+        return jsonify({
+            "electric_url": str(p.get("electric_url", "")).strip(),
+            "water_url": str(p.get("water_url", "")).strip(),
+        })
 
     @app.get("/api/data")
     def data():
