@@ -1,5 +1,9 @@
 # 變更紀錄
 
+## 0.25.2 — 2026-12-21
+
+入口頁的連結加 `new_tab` 選項：某些頁面用跨來源 cookie 登入（例如 TeslaMate 背後的 Grafana，`SameSite=Lax`），嵌進 iframe 會卡在登入畫面——這不是那個網站擋嵌入，是瀏覽器對所有跨來源 iframe 的通用規則（不帶第三方 cookie），改設定解決不了。`new_tab = true` 的項目改成點了直接開新分頁，不嵌 iframe，登入狀態照常。
+
 ## 0.25.1 — 2026-12-21
 
 入口頁側邊選單改成可擴充清單，不再寫死「電表／水表」兩個：`[portal]` 的 `electric_url`/`water_url` 改成 `[[portal.links]]`（`label`、`emoji`、`url`），要加新的小幫手（例如 TeslaMate）只要在 config.toml 多加一段，不用改程式。url 留空或整段不寫就不顯示。

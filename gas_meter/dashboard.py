@@ -498,7 +498,8 @@ def create_dashboard(cfg: Config, services: Services | None = None) -> Flask:
         links = load_section("portal").get("links", [])
         out = [{"label": str(l.get("label", "")).strip(),
                 "emoji": str(l.get("emoji", "")).strip(),
-                "url": str(l.get("url", "")).strip()}
+                "url": str(l.get("url", "")).strip(),
+                "new_tab": bool(l.get("new_tab", False))}
                for l in links if str(l.get("url", "")).strip()]
         return jsonify({"links": out})
 

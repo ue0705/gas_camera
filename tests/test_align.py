@@ -296,14 +296,18 @@ class GuardStorageTests(unittest.TestCase):
             toml_path.write_text(
                 CONFIG_PATH.read_text(encoding="utf-8") + '\n'
                 '[[portal.links]]\nlabel = "電表"\nemoji = "⚡"\nurl = "http://127.0.0.1:8789"\n\n'
-                '[[portal.links]]\nlabel = "水表"\nurl = ""\n',
+                '[[portal.links]]\nlabel = "水表"\nurl = ""\n\n'
+                '[[portal.links]]\nlabel = "TeslaMate"\nurl = "http://127.0.0.1:4001"\nnew_tab = true\n',
                 encoding="utf-8",
             )
             cfg = replace(load_config(toml_path, need_camera=False), data_dir=data, templates_dir=data / "templates")
             client = create_dashboard(cfg).test_client()
             with patch("gas_meter.dashboard.load_section", lambda name: load_section(name, toml_path)):
                 links = client.get("/api/portal").get_json()["links"]
-            self.assertEqual(links, [{"label": "電表", "emoji": "⚡", "url": "http://127.0.0.1:8789"}])
+            self.assertEqual(links, [
+                {"label": "電表", "emoji": "⚡", "url": "http://127.0.0.1:8789", "new_tab": False},
+                {"label": "TeslaMate", "emoji": "", "url": "http://127.0.0.1:4001", "new_tab": True},
+            ])
 
 
 if __name__ == "__main__":

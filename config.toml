@@ -167,6 +167,7 @@ port = 8788
 # 入口頁（/）左側選單，把家裡其他小幫手的網頁拉進 iframe（瓦斯自己固定第一個，不用設定）。
 # url 留空就不顯示那一項；要加新的小幫手，照樣式多加一個 [[portal.links]] 就好。
 # 真實網址不要留在 public repo 裡，只在 NAS 的 config/config.toml 填。
+# new_tab = true 可以不嵌 iframe、改成點了開新分頁（有些頁面用跨來源 cookie 登入，嵌 iframe 會卡登入畫面，例如 Grafana）。
 # [[portal.links]]
 # label = "電表"
 # emoji = "⚡"
