@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>家用小幫手</title>
+<script>
+  document.documentElement.dataset.theme = localStorage.getItem("gas-theme") === "light" ? "light" : "dark";
+</script>
+<style>
+  :root {
+    color-scheme: light;
+    --page: #f6f2e6;
+    --surface-1: #fffdf7;
+    --surface-2: #f3efe1;
+    --text-primary: #1f3a2c;
+    --text-secondary: #5a6f61;
+    --border: #e4decb;
+    --accent: #2c6a4d;
+    --accent-wash: rgba(44, 106, 77, .10);
+    --font-body: -apple-system, BlinkMacSystemFont, "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", "Segoe UI", system-ui, sans-serif;
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --page: #0d1914;
+    --surface-1: #15261f;
+    --surface-2: #1b3028;
+    --text-primary: #e9f1e4;
+    --text-secondary: #9cb4a5;
+    --border: #27413a;
+    --accent: #7ad6a0;
+    --accent-wash: rgba(122, 214, 160, .14);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    font-family: var(--font-body);
+    background: var(--page);
+    color: var(--text-primary);
+  }
+  .shell { display: flex; height: 100vh; }
+  nav.side {
+    flex: 0 0 180px;
+    background: var(--surface-1);
+    border-right: 1px solid var(--border);
+    padding: 16px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  nav.side .brand {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--text-secondary);
+    padding: 4px 10px 12px;
+  }
+  nav.side button {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    border: none;
+    background: transparent;
+    color: var(--text-primary);
+    font-size: 14px;
+    font-weight: 600;
+    padding: 10px 10px;
+    border-radius: 10px;
+    cursor: pointer;
+    text-align: left;
+  }
+  nav.side button[hidden] { display: none; }
+  nav.side button .emoji { font-size: 16px; }
+  nav.side button:hover { background: var(--accent-wash); }
+  nav.side button.active { background: var(--accent-wash); color: var(--accent); }
+  main.view { flex: 1; min-width: 0; }
+  main.view iframe { width: 100%; height: 100%; border: 0; display: block; }
+  @media (max-width: 700px) {
+    .shell { flex-direction: column; }
+    nav.side {
+      flex: 0 0 auto;
+      flex-direction: row;
+      align-items: center;
+      overflow-x: auto;
+      border-right: none;
+      border-bottom: 1px solid var(--border);
+      padding: 8px 10px;
+      gap: 6px;
+    }
+    nav.side .brand { display: none; }
+    nav.side button { width: auto; white-space: nowrap; padding: 8px 12px; }
+    main.view { flex: 1 1 auto; min-height: 0; }
+  }
+</style>
+</head>
+<body>
+<div class="shell">
+  <nav class="side" id="nav">
+    <div class="brand">家用小幫手</div>
+    <button type="button" data-src="/dashboard" class="active"><span class="emoji">🔥</span>瓦斯</button>
+    <button type="button" id="btnElectric" data-src="" hidden><span class="emoji">⚡</span>電表</button>
+    <button type="button" id="btnWater" data-src="" hidden><span class="emoji">💧</span>水表</button>
+  </nav>
+  <main class="view"><iframe id="frame" src="/dashboard" title="瓦斯小幫手"></iframe></main>
+</div>
+<script>
+  const nav = document.getElementById("nav");
+  const frame = document.getElementById("frame");
+
+  nav.addEventListener("click", (e) => {
+    const btn = e.target.closest("button[data-src]");
+    if (!btn || !btn.dataset.src) return;
+    nav.querySelectorAll("button").forEach((b) => b.classList.remove("active"));
+    btn.classList.add("active");
+    frame.src = btn.dataset.src;
+  });
+
+  fetch("/api/portal").then((r) => r.json()).then((cfg) => {
+    if (cfg.electric_url) {
+      const b = document.getElementById("btnElectric");
+      b.dataset.src = cfg.electric_url;
+      b.hidden = false;
+    }
+    if (cfg.water_url) {
+      const b = document.getElementById("btnWater");
+      b.dataset.src = cfg.water_url;
+      b.hidden = false;
+    }
+  }).catch(() => {});
+</script>
+</body>
+</html>

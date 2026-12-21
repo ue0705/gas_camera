@@ -163,6 +163,12 @@ enabled = true
 host = "0.0.0.0"
 port = 8788
 
+[portal]
+# 入口頁（/）左側選單，把同一台機器上其他小幫手的網頁拉進 iframe。留空就不顯示那個選單項目。
+# 這兩個網址不要留在 public repo 裡，只在 NAS 的 config/config.toml 填真實位址。
+electric_url = ""  # 電表，例如 "http://192.168.x.x:8789"
+water_url = ""     # 水表，例如 "http://192.168.x.x:8790"
+
 [storage]
 data_dir = "data"            # 讀數紀錄、最新截圖、無法辨識的截圖
 templates_dir = "templates"  # 0~9 的數字樣本圖（用 label 指令建立）

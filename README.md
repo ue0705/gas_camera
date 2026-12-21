@@ -81,6 +81,7 @@
 | 欣泰帳單歷史 | 每天參考時間（預設 12:00）過後查一次[帳單查詢頁](https://www.htgas.com.tw/officialweb/OFFICIALWEB/UserQueryQ.aspx)，儀表板顯示每期度數、金額、繳費狀態 |
 | Discord 週報 | 每週一參考時間過後發一次：今天和前 7 天的每日度數、用量、估計瓦斯費。每週只發一次 |
 | 儀表板 | 目前度數、7 天 / 本月用量、每日用量圖、走勢圖（兩週到一年，含帳單抄表的指針度數）、讀數紀錄、最新截圖、欣泰帳單歷史、執行紀錄；預設夜色，右上角可切換日間 |
+| 入口頁（`/`） | 左側選單（手機收合成上方橫向 tab）+ iframe，可把家裡其他同類型小幫手（電表、水表）的網頁拉進同一個畫面；網址設在 `config.toml` 的 `[portal]`，沒設定就不顯示；瓦斯儀表板本身在 `/dashboard` |
 | 儀表板按鈕 | 「立即讀取一次」、「立即截圖 + Discord 回報」、「立即上傳到欣泰」（dry-run 先檢查地址，確認後才真送）、「立即更新帳單歷史」、Discord 週報 / 月報（純 DB） |
 | 線上設定 | 儀表板改排程時間、瓦斯單價、基本費，馬上生效 |
 | 小數 | 讀小數點後兩位（看不清楚的位數不猜，顯示 `1533.??`，不當成 `.0`），在儀表板教新數字 |
@@ -154,7 +155,7 @@ gas_meter/
   weekly.py        Discord 週報
   htgas.py         欣泰石油氣：帳單歷史查詢 + 自動自報度數（驗證碼用 ddddocr）
   app.py           啟動入口：排程 + 儀表板 + Discord + 欣泰
-  dashboard.py     儀表板 API（dashboard.html / logs.html 是網頁）
+  dashboard.py     儀表板 API（dashboard.html / logs.html / portal.html 是網頁）
   config.py        設定檔讀寫
 templates/         數字樣本（0~9、decimal/0~9）
 config.toml        所有參數（有註解）
@@ -182,6 +183,7 @@ docs/              arc42 架構文件、維運手冊
 | `[htgas.submit]` | 自動自報度數：開關、月份、日期（預設雙月 20 日） |
 | `[billing]` | 瓦斯公司、每度單價、基本費、幾個月一期、官方說明連結（單價和基本費也能在儀表板改） |
 | `[dashboard]` | 儀表板 host / port（8788） |
+| `[portal]` | 入口頁左側選單要拉進來的其他小幫手網址（`electric_url`、`water_url`）；留空就不顯示 |
 | `[storage]` | 資料與樣本資料夾 |
 
 `.env`：`RTSP_URL`、`DISCORD_WEBHOOK_URL`（Discord 通知）、`HTGAS_USER_NO`（9 碼）、`HTGAS_USER_NAME`（戶名）、`HTGAS_USER_PHONE`（自報度數必填）、`HTGAS_USER_ADDR_CONTAINS`（地址片段，建議設，自動自報前比對欣泰回的地址必須包含它）。
@@ -353,7 +355,7 @@ gas_meter/
   weekly.py        weekly Discord summary
   htgas.py         Hsin-Tai gas: bill history + auto self-report (ddddocr CAPTCHA)
   app.py           entry point: schedule + dashboard + Discord + Hsin-Tai
-  dashboard.py     dashboard API (dashboard.html / logs.html are the pages)
+  dashboard.py     dashboard API (dashboard.html / logs.html / portal.html are the pages)
   config.py        reads and writes config.toml
 templates/         digit samples (0~9, decimal/0~9)
 config.toml        all settings, commented
