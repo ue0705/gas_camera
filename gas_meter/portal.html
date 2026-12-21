@@ -71,6 +71,7 @@
   }
   nav.side button[hidden] { display: none; }
   nav.side button .emoji { font-size: 16px; }
+  nav.side button .ext { color: var(--text-secondary); font-size: 12px; }
   nav.side button:hover { background: var(--accent-wash); }
   nav.side button.active { background: var(--accent-wash); color: var(--accent); }
   main.view { flex: 1; min-width: 0; }
@@ -108,6 +109,10 @@
   nav.addEventListener("click", (e) => {
     const btn = e.target.closest("button[data-src]");
     if (!btn || !btn.dataset.src) return;
+    if (btn.dataset.newTab) {
+      window.open(btn.dataset.src, "_blank", "noopener");
+      return;
+    }
     nav.querySelectorAll("button").forEach((b) => b.classList.remove("active"));
     btn.classList.add("active");
     frame.src = btn.dataset.src;
@@ -118,7 +123,10 @@
       const btn = document.createElement("button");
       btn.type = "button";
       btn.dataset.src = link.url;
-      btn.innerHTML = `<span class="emoji">${link.emoji || "🔗"}</span>${link.label || link.url}`;
+      // 有些頁面（例如用 SameSite cookie 登入的 Grafana）嵌進 iframe 會卡登入畫面，只能開新分頁
+      const ext = link.new_tab ? ' <span class="ext">↗</span>' : "";
+      if (link.new_tab) btn.dataset.newTab = "1";
+      btn.innerHTML = `<span class="emoji">${link.emoji || "🔗"}</span>${link.label || link.url}${ext}`;
       nav.appendChild(btn);
     }
   }).catch(() => {});
