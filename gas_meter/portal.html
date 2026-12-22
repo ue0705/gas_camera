@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>家用小幫手</title>
+<title>家庭數位孿生計劃</title>
 <script>
   document.documentElement.dataset.theme = localStorage.getItem("gas-theme") === "light" ? "light" : "dark";
 </script>
@@ -49,9 +49,10 @@
     gap: 4px;
   }
   nav.side .brand {
-    font-size: 13px;
+    font-size: 15px;
     font-weight: 700;
-    color: var(--text-secondary);
+    letter-spacing: .04em;
+    color: var(--accent);
     padding: 4px 10px 12px;
   }
   nav.side button {
@@ -97,7 +98,7 @@
 <body>
 <div class="shell">
   <nav class="side" id="nav">
-    <div class="brand">家用小幫手</div>
+    <div class="brand">家庭數位孿生計劃</div>
     <button type="button" data-src="/dashboard" class="active"><span class="emoji">🔥</span>瓦斯</button>
   </nav>
   <main class="view"><iframe id="frame" src="/dashboard" title="瓦斯小幫手"></iframe></main>

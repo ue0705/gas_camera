@@ -183,7 +183,7 @@ docs/              arc42 架構文件、維運手冊
 | `[htgas.submit]` | 自動自報度數：開關、月份、日期（預設雙月 20 日） |
 | `[billing]` | 瓦斯公司、每度單價、基本費、幾個月一期、官方說明連結（單價和基本費也能在儀表板改） |
 | `[dashboard]` | 儀表板 host / port（8788） |
-| `[portal]` | 入口頁左側選單要拉進來的其他小幫手，`[[portal.links]]` 清單（`label`、`emoji`、`url`、`new_tab`）；要加新的就多加一段，url 留空或不寫就不顯示；`new_tab = true` 改成開新分頁（不嵌 iframe），給用跨來源 cookie 登入、嵌了會卡登入畫面的頁面用 |
+| `[portal]` | 入口頁左側選單要拉進來的其他小幫手，`[[portal.links]]` 清單（`label`、`emoji`、`url`、`new_tab`）；要加新的就多加一段，url 留空或不寫就不顯示；`new_tab = true` 改成開新分頁（不嵌 iframe），給不准被別的網頁嵌入（X-Frame-Options／CSP frame-ancestors）又改不了設定的頁面用 |
 | `[storage]` | 資料與樣本資料夾 |
 
 `.env`：`RTSP_URL`、`DISCORD_WEBHOOK_URL`（Discord 通知）、`HTGAS_USER_NO`（9 碼）、`HTGAS_USER_NAME`（戶名）、`HTGAS_USER_PHONE`（自報度數必填）、`HTGAS_USER_ADDR_CONTAINS`（地址片段，建議設，自動自報前比對欣泰回的地址必須包含它）。

@@ -153,12 +153,17 @@
   header { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 18px; margin-bottom: 20px; }
   .brand { display: flex; align-items: center; gap: 14px; flex: 1 1 340px; min-width: 0; }
   .logo { width: 50px; height: 50px; flex: none; filter: drop-shadow(0 6px 8px rgba(44, 106, 77, .22)); }
+  /* 主題（家庭數位孿生）放最上面最大，瓦斯小幫手是底下的分篇 */
   header h1 {
-    font-family: var(--font-round); font-size: 25px; font-weight: 700; letter-spacing: .03em; line-height: 1.2;
+    font-family: var(--font-round); font-size: 30px; font-weight: 700; letter-spacing: .05em; line-height: 1.15;
     margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px;
   }
-  header h1 .build { font-family: var(--font-body); font-size: 12px; font-weight: 400; letter-spacing: 0; color: var(--text-secondary); white-space: nowrap; }
-  .subtitle { font-family: var(--font-round); font-size: 13.5px; font-weight: 600; letter-spacing: .04em; color: var(--accent); margin-top: 3px; }
+  header h1 .en { font-size: 15px; font-weight: 600; letter-spacing: .06em; color: var(--accent); }
+  .subtitle {
+    font-family: var(--font-round); font-size: 16px; font-weight: 700; letter-spacing: .03em; color: var(--text-primary);
+    margin-top: 4px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px;
+  }
+  .subtitle .build { font-family: var(--font-body); font-size: 12px; font-weight: 400; letter-spacing: 0; color: var(--text-secondary); white-space: nowrap; }
   .quick { display: flex; flex-wrap: wrap; gap: 2px 16px; margin-top: 3px; font-size: 13px; }
   .quick a { color: var(--accent); font-weight: 500; text-decoration: none; border-bottom: 1.5px solid transparent; }
   .quick a:hover { border-bottom-color: currentColor; }
@@ -522,8 +527,8 @@
         <path d="M31 23.500c3.200 3.400 5.500 6.100 5.500 9.300a5.500 5.500 0 0 1-11 0c0-2.300 1.200-4 2.600-5.500.3 1.500 1 2.300 1.900 2.400.7-2 .4-4.100 1-6.200z" fill="var(--sun)" stroke="var(--button-bg)" stroke-width="1.600" stroke-linejoin="round"/>
       </svg>
       <div>
-        <h1>瓦斯小幫手 <span class="build" id="build"></span></h1>
-        <div class="subtitle">家庭數位孿生 Digital Twin・瓦斯篇</div>
+        <h1>家庭數位孿生 <span class="en">Digital Twin</span></h1>
+        <div class="subtitle">瓦斯篇・瓦斯小幫手 <span class="build" id="build"></span></div>
         <nav class="quick" aria-label="相關連結">
           <a href="https://www.htgas.com.tw/officialweb/OFFICIALWEB/MntGrcs_UserInput_Q.aspx" target="_blank" rel="noopener" title="欣泰石油氣自報度數">自報度數 ↗</a>
           <a href="https://www.htgas.com.tw/officialweb/OFFICIALWEB/UserQueryQ.aspx" target="_blank" rel="noopener" title="欣泰石油氣帳單查詢">帳單資訊 ↗</a>
