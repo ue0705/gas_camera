@@ -1,5 +1,11 @@
 # 變更紀錄
 
+## 0.25.3 — 2026-12-22
+
+- 儀表板頁首改成以「家庭數位孿生 Digital Twin」當主題：放最上面、字放大；「瓦斯篇・瓦斯小幫手」和版本號移到下一行當分篇。
+- 入口頁左側選單標題從「家用小幫手」改成「家庭數位孿生計劃」，字放大、改用主色。
+- 更正 0.25.2 的說法：TeslaMate 嵌不進 iframe 的真正原因不是 cookie，是 TeslaMate 本體送出 `frame-ancestors 'self'`。已在它前面的 Caddy 用 `header_down` 加上允許 8788 嵌入，改回嵌 iframe；`new_tab` 選項保留給真的改不了設定的頁面。
+
 ## 0.25.2 — 2026-12-21
 
 入口頁的連結加 `new_tab` 選項：某些頁面用跨來源 cookie 登入（例如 TeslaMate 背後的 Grafana，`SameSite=Lax`），嵌進 iframe 會卡在登入畫面——這不是那個網站擋嵌入，是瀏覽器對所有跨來源 iframe 的通用規則（不帶第三方 cookie），改設定解決不了。`new_tab = true` 的項目改成點了直接開新分頁，不嵌 iframe，登入狀態照常。
