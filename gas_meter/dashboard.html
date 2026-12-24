@@ -452,6 +452,8 @@
   .mini:hover { border-color: var(--leaf); background: var(--sage); color: var(--accent); }
   .mini:disabled { opacity: .5; cursor: default; }
   .toolbar { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; margin: 4px 0 12px; }
+  .toolbar .seg { margin: 0; flex: 0 0 auto; }
+  .toolbar .seg button { padding: 7px 16px; flex: 0 0 auto; }
   .toolbar label { display: flex; gap: 7px; align-items: center; font-size: 14px; }
   .card-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
   .card-head h2 { flex: 1 1 auto; margin: 0; }
@@ -781,8 +783,13 @@
 
   <section class="card">
     <h2><span class="h-ico" aria-hidden="true"><svg class="ico"><use href="#i-list"/></svg></span>讀數紀錄</h2>
-    <p class="caveat">最近 400 筆。「可疑」是比上一筆成功讀數倒退，或增加比每小時上限還快：不算進用量，也不會拿去自報。按「編輯」可改正度數、改狀態或刪掉。</p>
+    <p class="caveat"><span id="rowsCaption">最近 50 筆</span>。「可疑」是比上一筆成功讀數倒退，或增加比每小時上限還快：不算進用量，也不會拿去自報。按「編輯」可改正度數、改狀態或刪掉。</p>
     <div class="toolbar">
+      <div class="seg" id="rowsLimit" role="group" aria-label="顯示筆數">
+        <button type="button" data-limit="50" aria-pressed="true">50 筆</button>
+        <button type="button" data-limit="100" aria-pressed="false">100 筆</button>
+        <button type="button" data-limit="400" aria-pressed="false">400 筆</button>
+      </div>
       <button class="btn" type="button" id="scanBtn">掃描倒退／暴增</button>
       <label class="check"><input type="checkbox" id="onlySuspect"> 只顯示可疑</label>
     </div>
@@ -1066,8 +1073,30 @@ function render() {
     $("tLast").innerHTML = statusHtml(s.last_attempt.status);
     $("tLastSub").textContent = `${fmtTime(s.last_attempt.time)}・${SOURCE[s.last_attempt.source] || s.last_attempt.source || "—"}`;
   }
-  const onlySuspect = $("onlySuspect") && $("onlySuspect").checked;
-  const shown = onlySuspect ? DATA.records.filter((r) => r.status === "suspect") : DATA.records;
+  renderRows();
+  renderDecimal();
+  renderBilling();
+  renderHtgas();
+  drawUsage();
+  if (DATA.trend_caption) $("trendCaption").textContent = DATA.trend_caption;
+  renderTrendButtons();
+  drawReading();
+}
+
+const ROWS_KEY = "gas-rows-limit";
+function rowsLimit() {
+  const saved = Number(localStorage.getItem(ROWS_KEY));
+  return [50, 100, 400].includes(saved) ? saved : 50;
+}
+function renderRows() {
+  const limit = rowsLimit();
+  const onlySuspect = $("onlySuspect").checked;
+  // 先篩可疑再取筆數，較舊的可疑紀錄才不會因為選 50 筆就看不到
+  const shown = (onlySuspect ? DATA.records.filter((r) => r.status === "suspect") : DATA.records).slice(0, limit);
+  $("rowsCaption").textContent = onlySuspect ? `可疑紀錄 ${shown.length} 筆` : `最近 ${shown.length} 筆`;
+  document.querySelectorAll("#rowsLimit button").forEach((b) => {
+    b.setAttribute("aria-pressed", String(Number(b.dataset.limit) === limit));
+  });
   $("rows").innerHTML = shown.map((r) => `<tr class="${r.status === "pending" ? "pending" : ""} ${r.status === "suspect" ? "suspect" : ""}">
       <td>${fmtTime(r.time)}</td>
       <td class="num">
@@ -1082,13 +1111,6 @@ function render() {
       <td class="muted">${esc(rowNote(r))}</td>
       <td>${rowActions(r)}</td>
     </tr>`).join("");
-  renderDecimal();
-  renderBilling();
-  renderHtgas();
-  drawUsage();
-  if (DATA.trend_caption) $("trendCaption").textContent = DATA.trend_caption;
-  renderTrendButtons();
-  drawReading();
 }
 
 const TREND_KEY = "gas-trend-range";
@@ -1379,7 +1401,13 @@ $("rows").addEventListener("click", async (e) => {
   await load();
 });
 
-$("onlySuspect").addEventListener("change", () => DATA && render());
+$("onlySuspect").addEventListener("change", () => DATA && renderRows());
+$("rowsLimit").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-limit]");
+  if (!b) return;
+  localStorage.setItem(ROWS_KEY, b.dataset.limit);
+  if (DATA) renderRows();
+});
 $("editCancel").addEventListener("click", () => $("editDlg").close());
 $("editForm").addEventListener("submit", async (e) => {
   e.preventDefault();
