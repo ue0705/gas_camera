@@ -394,6 +394,7 @@
     padding: 7px 4px; border: none; border-radius: 999px; background: transparent; color: var(--text-secondary); cursor: pointer;
     transition: background-color .15s ease, color .15s ease;
   }
+  #trendRange button { flex: 1 1 auto; white-space: nowrap; }  /* 六格，手機上照字數分寬度 */
   .seg button:hover { color: var(--accent); }
   .seg button[aria-pressed="true"] { background: var(--button-bg); color: var(--button-text); box-shadow: 0 2px 0 var(--button-edge); }
 
@@ -715,6 +716,8 @@
       <button type="button" data-range="30d">一個月</button>
       <button type="button" data-range="182d">半年</button>
       <button type="button" data-range="365d">一年</button>
+      <button type="button" data-range="730d">兩年</button>
+      <button type="button" data-range="all">全部</button>
     </div>
     <p class="legend" id="trendLegend">
       <span><i class="swatch cam"></i>攝影機讀數</span>
@@ -956,13 +959,17 @@ function drawReading() {
   }
   let lastLabeled = -Infinity;
   const lastX = x(span.at(-1));
+  // 跨超過一年時只寫月/日會分不出年份，改標「年/月」
+  const longSpan = t1 - t0 > 370 * 864e5;
+  const labelGap = longSpan ? 56 : 36;
+  const axisLabel = (day) => longSpan ? `${day.slice(0, 4)}/${+day.slice(5, 7)}` : fmtDay(day);
   span.forEach((d, i) => {
     const day = (d.day || d.time || "").slice(0, 10);
     const prev = i > 0 ? (span[i - 1].day || span[i - 1].time || "").slice(0, 10) : "";
     const xx = x(d);
     const isLast = i === span.length - 1;
-    if ((day !== prev || isLast) && xx - lastLabeled >= 36 && (lastX - xx >= 36 || isLast)) {
-      el("text", { x: xx, y: H - 6, "text-anchor": "middle" }, svg).textContent = fmtDay(day);
+    if ((day !== prev || isLast) && xx - lastLabeled >= labelGap && (lastX - xx >= labelGap || isLast)) {
+      el("text", { x: xx, y: H - 6, "text-anchor": "middle" }, svg).textContent = axisLabel(day);
       lastLabeled = xx;
     }
   });
@@ -978,7 +985,9 @@ function drawReading() {
   }
   line(data, "var(--series-1)", "");
   line(bills, "var(--series-2)", "5 4");
-  const dots = data.length <= 40 ? data : data.slice(-1);  // 每小時一點時逐點畫會糊成一條粗線，只標最新一點
+  // 點太密時，圓點的白邊會把線整條蓋掉（例如一年範圍只有最近兩週有讀數），只標最新一點
+  const roomy = data.length > 1 && (x(data.at(-1)) - x(data[0])) / (data.length - 1) >= 12;
+  const dots = data.length <= 40 && roomy ? data : data.slice(-1);
   dots.forEach((d) => {
     el("circle", { cx: x(d), cy: y(d.reading), r: 4.5, fill: "var(--series-1)", stroke: "var(--surface-1)", "stroke-width": 2 }, svg);
   });
@@ -1116,7 +1125,7 @@ function renderRows() {
 const TREND_KEY = "gas-trend-range";
 function trendRange() {
   const saved = localStorage.getItem(TREND_KEY);
-  return ["14d", "30d", "182d", "365d"].includes(saved) ? saved : "14d";
+  return ["14d", "30d", "182d", "365d", "730d", "all"].includes(saved) ? saved : "14d";
 }
 function renderTrendButtons() {
   const current = (DATA && DATA.trend_range) || trendRange();

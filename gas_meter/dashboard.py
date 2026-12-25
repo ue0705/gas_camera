@@ -69,8 +69,8 @@ def usage_series(points: list[DailyPoint]) -> list[dict]:
 
 RECORD_LIMIT = 400  # 每小時一筆時，大約兩週又多一點
 
-# 走勢圖範圍：天數含今天。一個月讀數超過這個數就改成每 3 小時一點。
-TREND_RANGES = {"14d": 14, "30d": 30, "182d": 182, "365d": 365}
+# 走勢圖範圍：天數含今天，None 是全部。一個月讀數超過這個數就改成每 3 小時一點。
+TREND_RANGES = {"14d": 14, "30d": 30, "182d": 182, "365d": 365, "730d": 730, "all": None}
 TREND_HOURLY_CAP = 800
 
 
@@ -84,11 +84,11 @@ def trend_for_range(records: list[Record], range_key: str = "14d", today: date |
     """走勢圖的點和說明。只含成功讀數；value 空白時用整數。
 
     兩週：每一筆。一個月：每一筆，超過約 800 筆就每 3 小時留最後一筆。
-    半年、一年：每天最後一筆。
+    半年以上（含全部）：每天最後一筆。
     """
     days = TREND_RANGES.get(range_key, 14)
     today = today or date.today()
-    start = today - timedelta(days=days - 1)
+    start, _ = range_bounds(range_key, today)
     ok = []
     for r in records:
         if r.status != "ok" or r.number is None or r.source == "manual" or r.decimals_unknown():
@@ -97,7 +97,7 @@ def trend_for_range(records: list[Record], range_key: str = "14d", today: date |
         if start <= t.date() <= today:
             ok.append(r)
     ok.sort(key=lambda r: (r.time, r.id or 0))
-    if days >= 182:
+    if days is None or days >= 182:
         mode = "daily"
     elif days > 14 and len(ok) > TREND_HOURLY_CAP:
         mode = "3h"
@@ -122,12 +122,16 @@ def trend_for_range(records: list[Record], range_key: str = "14d", today: date |
         ("30d", "3h"): "最近一個月。讀數較多，每 3 小時留最後一筆。",
         ("182d", "daily"): "最近半年，每天一點（當天最後一筆成功讀數）。",
         ("365d", "daily"): "最近一年，每天一點（當天最後一筆成功讀數）。",
+        ("730d", "daily"): "最近兩年，每天一點（當天最後一筆成功讀數）。",
+        ("all", "daily"): "全部紀錄，每天一點（當天最後一筆成功讀數）。",
     }
     return [_trend_point(r) for r in chosen], captions.get((range_key, mode), "成功讀數的走勢。")
 
 
 def range_bounds(range_key: str, today: date) -> tuple[date, date]:
     days = TREND_RANGES.get(range_key, 14)
+    if days is None:
+        return date.min, today
     return today - timedelta(days=days - 1), today
 
 
@@ -509,10 +513,10 @@ def create_dashboard(cfg: Config, services: Services | None = None) -> Flask:
 
     @app.get("/api/trend")
     def trend_api():
-        """走勢圖的一個範圍。range=14d|30d|182d|365d。不含可疑、誤讀；小數不明時用整數。"""
+        """走勢圖的一個範圍。range=14d|30d|182d|365d|730d|all。不含可疑、誤讀；小數不明時用整數。"""
         key = request.args.get("range", "14d")
         if key not in TREND_RANGES:
-            return jsonify({"error": "range 要是 14d、30d、182d 或 365d"}), 400
+            return jsonify({"error": "range 要是 14d、30d、182d、365d、730d 或 all"}), 400
         records = all_records(cfg.data_dir)
         series, base = trend_for_range(records, key)
         from .htgas import load_submit_day_settings

@@ -82,6 +82,20 @@ class TrendRangeTests(unittest.TestCase):
                          ["2026-06-01T08:00:00", "2026-12-01T21:00:00", "2026-12-14T09:00:00"])
         self.assertIn("一年", year_caption)
 
+    def test_two_years_and_all(self):
+        records = [
+            reading("2019-03-01T08:00:00", 1.0),
+            reading("2025-06-01T08:00:00", 10.0),
+            reading("2026-12-14T08:00:00", 29.0),
+            reading("2026-12-14T09:00:00", 30.0),
+        ]
+        two, two_caption = trend_for_range(records, "730d", TODAY)
+        self.assertEqual([p["reading"] for p in two], [10.0, 30.0])
+        self.assertIn("兩年", two_caption)
+        every, all_caption = trend_for_range(records, "all", TODAY)
+        self.assertEqual([p["reading"] for p in every], [1.0, 10.0, 30.0])
+        self.assertIn("全部", all_caption)
+
 
 class TrendEndpointTests(unittest.TestCase):
     def test_endpoint_filters_and_rejects_unknown_range(self):
@@ -99,6 +113,8 @@ class TrendEndpointTests(unittest.TestCase):
             self.assertIn("兩週", body["caption"])
             bad = client.get("/api/trend?range=2y")
             self.assertEqual(bad.status_code, 400)
+            for key in ("730d", "all"):
+                self.assertEqual(client.get(f"/api/trend?range={key}").get_json()["range"], key)
 
 
 class BillSeriesTests(unittest.TestCase):
@@ -123,6 +139,7 @@ class BillSeriesTests(unittest.TestCase):
         self.assertEqual(bill["amount"], 383)
         camera, _ = trend_for_range([manual_same, reading("2026-12-14T12:00:00", 1533.0)], "365d", TODAY)
         self.assertEqual([p["source"] for p in camera], ["schedule"])
+        self.assertIn("2019-12-20", [p["day"] for p in bill_series(bills, [], "all", TODAY)])
 
     def test_endpoint_returns_bill_series(self):
         with tempfile.TemporaryDirectory() as tmp:
