@@ -225,9 +225,26 @@ def next_submit_day(today: date, hour: int, minute: int,
     return None
 
 
+def _months_text(s: SubmitDaySettings) -> str:
+    if sorted(s.months) == [2, 4, 6, 8, 10, 12]:
+        return "雙月"
+    return "、".join(str(m) for m in s.months) + " 月"
+
+
+def read_day_text(s: SubmitDaySettings) -> str:
+    """暫定的抄表日，例如「雙月 20 日」。是設定值，不是欣泰公布的。"""
+    return f"{_months_text(s)} {s.day} 日"
+
+
+def submit_window_text(s: SubmitDaySettings) -> str:
+    """自動試送的日期，例如「雙月 17–22 日」。會跨月時寫成相對天數。"""
+    if s.day - 3 >= 1 and s.day + 2 <= 28:
+        return f"{_months_text(s)} {s.day - 3}–{s.day + 2} 日"
+    return f"{read_day_text(s)}的前 3 天到後 2 天"
+
+
 def describe_submit_days(s: SubmitDaySettings) -> str:
-    months = "、".join(str(m) for m in s.months)
-    return (f"{months} 月 {s.day} 日為抄表日；前 3 天到後 2 天每天試一次"
+    return (f"抄表日暫定{read_day_text(s)}（欣泰沒公布確切日期）；{submit_window_text(s)}每天試一次"
             f"（尚未開放就略過，成功才停）")
 
 

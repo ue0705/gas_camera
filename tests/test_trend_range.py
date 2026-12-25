@@ -154,6 +154,15 @@ class BillSeriesTests(unittest.TestCase):
             self.assertEqual(body["bills"][0]["day"], "2026-10-20")
             self.assertEqual(body["bills"][0]["reading"], 1514)
             self.assertIn("帳單抄表", body["caption"])
+            self.assertIn("雙月 20 日", body["caption"])
+
+    def test_read_day_wording_spells_out_the_dates(self):
+        from gas_meter.htgas import SubmitDaySettings, read_day_text, submit_window_text
+        even = SubmitDaySettings(enabled=True, months=(2, 4, 6, 8, 10, 12), day=20)
+        self.assertEqual(read_day_text(even), "雙月 20 日")
+        self.assertEqual(submit_window_text(even), "雙月 17–22 日")
+        odd = SubmitDaySettings(enabled=True, months=(1, 3), day=1)
+        self.assertEqual(submit_window_text(odd), "1、3 月 1 日的前 3 天到後 2 天")
 
 
 if __name__ == "__main__":

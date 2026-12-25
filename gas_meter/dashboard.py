@@ -195,10 +195,11 @@ def bill_series(bills: list, manuals: list[Record], range_key: str = "14d", toda
     return points
 
 
-def trend_caption(base: str, bills: list[dict]) -> str:
+def trend_caption(base: str, bills: list[dict], read_day: str = "雙月 20 日") -> str:
     if not bills:
         return base
-    return base + "橘色虛線方點是帳單抄表（欣泰沒有實際抄表日，放在收據月份之前最近的雙月抄表日）。"
+    return base + (f"橘色虛線方點是帳單抄表：抄表日暫定{read_day}，"
+                   "欣泰帳單只寫收據月份，沒有寫哪一天抄的，所以日期可能有落差。")
 
 
 def trend_series(records: list[Record], points: list[DailyPoint], today: date | None = None) -> list[dict]:
@@ -270,6 +271,7 @@ def htgas_payload(cfg: Config) -> dict:
     s = htgas_mod.load_settings()
     status = htgas_sync_status(cfg.data_dir)
     last_submit = last_htgas_submit(cfg.data_dir) or {}
+    submit_days = htgas_mod.load_submit_day_settings()
     return {
         "enabled": s.enabled,
         "configured": s.configured,
@@ -285,6 +287,8 @@ def htgas_payload(cfg: Config) -> dict:
         "query_url": htgas_mod.PAGE_URL,
         "submit_url": htgas_mod.SUBMIT_URL,
         "last_submit": last_submit,
+        "read_day": htgas_mod.read_day_text(submit_days),
+        "submit_window": htgas_mod.submit_window_text(submit_days),
     }
 
 
@@ -300,10 +304,10 @@ def build_payload(cfg: Config) -> dict:
             u["cost"] = round(u["total"] * price)
     latest_ok = next((r for r in reversed(records) if r.status == "ok" and r.number is not None), None)
     trend, trend_base = trend_for_range(records, "14d")
-    from .htgas import load_submit_day_settings
+    from .htgas import load_submit_day_settings, read_day_text
     submit = load_submit_day_settings()
     bills = bill_series(all_htgas_bills(cfg.data_dir), records, "14d", date.today(), submit.day, submit.months)
-    trend_caption_text = trend_caption(trend_base, bills)
+    trend_caption_text = trend_caption(trend_base, bills, read_day_text(submit))
     return {
         "generated": datetime.now().isoformat(timespec="seconds"),
         "version": __version__,
@@ -519,10 +523,10 @@ def create_dashboard(cfg: Config, services: Services | None = None) -> Flask:
             return jsonify({"error": "range 要是 14d、30d、182d、365d、730d 或 all"}), 400
         records = all_records(cfg.data_dir)
         series, base = trend_for_range(records, key)
-        from .htgas import load_submit_day_settings
+        from .htgas import load_submit_day_settings, read_day_text
         submit = load_submit_day_settings()
         bills = bill_series(all_htgas_bills(cfg.data_dir), records, key, date.today(), submit.day, submit.months)
-        return jsonify({"range": key, "caption": trend_caption(base, bills), "trend": series, "bills": bills})
+        return jsonify({"range": key, "caption": trend_caption(base, bills, read_day_text(submit)), "trend": series, "bills": bills})
 
     @app.post("/api/read-now")
     def read_now():
