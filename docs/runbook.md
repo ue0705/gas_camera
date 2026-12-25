@@ -139,7 +139,7 @@ ssh qnap-gas 'PATH=/share/CACHEDEV12_DATA/.qpkg/container-station/bin:$PATH dock
   ssh qnap-gas 'PATH=/share/CACHEDEV12_DATA/.qpkg/container-station/bin:$PATH docker exec gas-meter python -c "import sqlite3; c=sqlite3.connect(\"data/gas.db\"); print(c.execute(\"delete from readings where source=\x27manual\x27\").rowcount); c.commit()"'
   ```
 
-- 之後每期抄表日（雙月 24 日）中午都有自動讀數，不用再手動補。
+- 之後每期抄表日（暫定雙月 20 日，欣泰沒公布確切日期）中午都有自動讀數，不用再手動補。
 
 ## 修改設定
 

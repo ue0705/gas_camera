@@ -82,6 +82,20 @@ class TrendRangeTests(unittest.TestCase):
                          ["2026-06-01T08:00:00", "2026-12-01T21:00:00", "2026-12-14T09:00:00"])
         self.assertIn("一年", year_caption)
 
+    def test_two_years_and_all(self):
+        records = [
+            reading("2019-03-01T08:00:00", 1.0),
+            reading("2025-06-01T08:00:00", 10.0),
+            reading("2026-12-14T08:00:00", 29.0),
+            reading("2026-12-14T09:00:00", 30.0),
+        ]
+        two, two_caption = trend_for_range(records, "730d", TODAY)
+        self.assertEqual([p["reading"] for p in two], [10.0, 30.0])
+        self.assertIn("兩年", two_caption)
+        every, all_caption = trend_for_range(records, "all", TODAY)
+        self.assertEqual([p["reading"] for p in every], [1.0, 10.0, 30.0])
+        self.assertIn("全部", all_caption)
+
 
 class TrendEndpointTests(unittest.TestCase):
     def test_endpoint_filters_and_rejects_unknown_range(self):
@@ -99,6 +113,8 @@ class TrendEndpointTests(unittest.TestCase):
             self.assertIn("兩週", body["caption"])
             bad = client.get("/api/trend?range=2y")
             self.assertEqual(bad.status_code, 400)
+            for key in ("730d", "all"):
+                self.assertEqual(client.get(f"/api/trend?range={key}").get_json()["range"], key)
 
 
 class BillSeriesTests(unittest.TestCase):
@@ -123,6 +139,7 @@ class BillSeriesTests(unittest.TestCase):
         self.assertEqual(bill["amount"], 383)
         camera, _ = trend_for_range([manual_same, reading("2026-12-14T12:00:00", 1533.0)], "365d", TODAY)
         self.assertEqual([p["source"] for p in camera], ["schedule"])
+        self.assertIn("2019-12-20", [p["day"] for p in bill_series(bills, [], "all", TODAY)])
 
     def test_endpoint_returns_bill_series(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -137,6 +154,15 @@ class BillSeriesTests(unittest.TestCase):
             self.assertEqual(body["bills"][0]["day"], "2026-10-20")
             self.assertEqual(body["bills"][0]["reading"], 1514)
             self.assertIn("帳單抄表", body["caption"])
+            self.assertIn("雙月 20 日", body["caption"])
+
+    def test_read_day_wording_spells_out_the_dates(self):
+        from gas_meter.htgas import SubmitDaySettings, read_day_text, submit_window_text
+        even = SubmitDaySettings(enabled=True, months=(2, 4, 6, 8, 10, 12), day=20)
+        self.assertEqual(read_day_text(even), "雙月 20 日")
+        self.assertEqual(submit_window_text(even), "雙月 17–22 日")
+        odd = SubmitDaySettings(enabled=True, months=(1, 3), day=1)
+        self.assertEqual(submit_window_text(odd), "1、3 月 1 日的前 3 天到後 2 天")
 
 
 if __name__ == "__main__":

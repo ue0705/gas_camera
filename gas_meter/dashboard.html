@@ -394,6 +394,7 @@
     padding: 7px 4px; border: none; border-radius: 999px; background: transparent; color: var(--text-secondary); cursor: pointer;
     transition: background-color .15s ease, color .15s ease;
   }
+  #trendRange button { flex: 1 1 auto; white-space: nowrap; }  /* 六格，手機上照字數分寬度 */
   .seg button:hover { color: var(--accent); }
   .seg button[aria-pressed="true"] { background: var(--button-bg); color: var(--button-text); box-shadow: 0 2px 0 var(--button-edge); }
 
@@ -681,7 +682,7 @@
       <div class="field">
         <label for="fTime">週報、查帳單、自報度數的參考時間</label>
         <input type="time" id="fTime" required>
-        <div class="note">自報試送（<span id="fSubmitDesc">雙月抄表日前 3 天到後 2 天</span>）用這個時間之後的第一筆成功讀數。讀表間隔不是這個欄位。網站說尚未開放就當天略過，明天再試。</div>
+        <div class="note">自報試送（<span id="fSubmitDesc">雙月 17–22 日</span>）用這個時間之後的第一筆成功讀數。讀表間隔不是這個欄位。網站說尚未開放就當天略過，明天再試。</div>
       </div>
       <div class="field field-row">
         <div><label for="fPrice">瓦斯每度單價（元/m³）</label><input type="number" id="fPrice" min="1" max="100" step="0.01"></div>
@@ -715,6 +716,8 @@
       <button type="button" data-range="30d">一個月</button>
       <button type="button" data-range="182d">半年</button>
       <button type="button" data-range="365d">一年</button>
+      <button type="button" data-range="730d">兩年</button>
+      <button type="button" data-range="all">全部</button>
     </div>
     <p class="legend" id="trendLegend">
       <span><i class="swatch cam"></i>攝影機讀數</span>
@@ -956,13 +959,17 @@ function drawReading() {
   }
   let lastLabeled = -Infinity;
   const lastX = x(span.at(-1));
+  // 跨超過一年時只寫月/日會分不出年份，改標「年/月」
+  const longSpan = t1 - t0 > 370 * 864e5;
+  const labelGap = longSpan ? 56 : 36;
+  const axisLabel = (day) => longSpan ? `${day.slice(0, 4)}/${+day.slice(5, 7)}` : fmtDay(day);
   span.forEach((d, i) => {
     const day = (d.day || d.time || "").slice(0, 10);
     const prev = i > 0 ? (span[i - 1].day || span[i - 1].time || "").slice(0, 10) : "";
     const xx = x(d);
     const isLast = i === span.length - 1;
-    if ((day !== prev || isLast) && xx - lastLabeled >= 36 && (lastX - xx >= 36 || isLast)) {
-      el("text", { x: xx, y: H - 6, "text-anchor": "middle" }, svg).textContent = fmtDay(day);
+    if ((day !== prev || isLast) && xx - lastLabeled >= labelGap && (lastX - xx >= labelGap || isLast)) {
+      el("text", { x: xx, y: H - 6, "text-anchor": "middle" }, svg).textContent = axisLabel(day);
       lastLabeled = xx;
     }
   });
@@ -978,7 +985,9 @@ function drawReading() {
   }
   line(data, "var(--series-1)", "");
   line(bills, "var(--series-2)", "5 4");
-  const dots = data.length <= 40 ? data : data.slice(-1);  // 每小時一點時逐點畫會糊成一條粗線，只標最新一點
+  // 點太密時，圓點的白邊會把線整條蓋掉（例如一年範圍只有最近兩週有讀數），只標最新一點
+  const roomy = data.length > 1 && (x(data.at(-1)) - x(data[0])) / (data.length - 1) >= 12;
+  const dots = data.length <= 40 && roomy ? data : data.slice(-1);
   dots.forEach((d) => {
     el("circle", { cx: x(d), cy: y(d.reading), r: 4.5, fill: "var(--series-1)", stroke: "var(--surface-1)", "stroke-width": 2 }, svg);
   });
@@ -999,7 +1008,7 @@ function drawReading() {
       const ym = d.ym && d.ym.length === 6 ? `${d.ym.slice(0, 4)}/${+d.ym.slice(4)}` : "手動補入";
       const usage = d.usage == null ? "" : `<br>計費度數 ${d.usage} m³`;
       const amount = d.amount == null ? "" : `<br>金額 ${money(d.amount)}`;
-      return `<b>帳單抄表</b><br>收據年月 ${ym}<br>指針度數 ${esc(d.display)} m³${usage}${amount}<br><span class="muted">${fmtDay(d.day)}・抄表日（收據月之前最近的雙月抄表日）</span>`;
+      return `<b>帳單抄表</b><br>收據年月 ${ym}<br>指針度數 ${esc(d.display)} m³${usage}${amount}<br><span class="muted">${d.source === "manual" ? "手動補入，日期 " : "抄表日暫定 "}${d.day.replaceAll("-", "/")}${d.source === "manual" ? "" : "（欣泰沒寫確切日期）"}</span>`;
     }
     return `<b>${fmtDay(d.day)}</b><br>${esc(d.display || d.reading)} m³<br><span class="muted">${fmtTime(d.time)}・${SOURCE[d.source] || d.source}</span>`;
   };
@@ -1116,7 +1125,7 @@ function renderRows() {
 const TREND_KEY = "gas-trend-range";
 function trendRange() {
   const saved = localStorage.getItem(TREND_KEY);
-  return ["14d", "30d", "182d", "365d"].includes(saved) ? saved : "14d";
+  return ["14d", "30d", "182d", "365d", "730d", "all"].includes(saved) ? saved : "14d";
 }
 function renderTrendButtons() {
   const current = (DATA && DATA.trend_range) || trendRange();
@@ -1170,7 +1179,7 @@ function renderHtgas() {
   const submitLine = h.configured_submit
     ? "可自動自報度數 ✓"
     : "<span class=\"warn-text\">尚未設 HTGAS_USER_PHONE，自動自報度數會略過</span>";
-  $("htgasCaveat").innerHTML = `欣泰帳號已設定 ✓・${submitLine}<br>資料來源：<a href="${esc(h.query_url)}" target="_blank" rel="noopener">帳單查詢頁</a>、<a href="${esc(h.submit_url)}" target="_blank" rel="noopener">自報度數頁</a>（每天參考時間過後自動查一次帳單；抄表日前 3 天到後 2 天，中午過後第一筆成功讀數每天試一次，網站尚未開放就略過，成功才停）`;
+  $("htgasCaveat").innerHTML = `欣泰帳號已設定 ✓・${submitLine}<br>資料來源：<a href="${esc(h.query_url)}" target="_blank" rel="noopener">帳單查詢頁</a>、<a href="${esc(h.submit_url)}" target="_blank" rel="noopener">自報度數頁</a>（每天參考時間過後自動查一次帳單；自報度數：抄表日暫定${esc(h.read_day)}，欣泰沒公布確切日期，所以${esc(h.submit_window)}中午過後每天試一次，網站尚未開放就略過，成功才停）`;
   $("htgasSubmit").disabled = !h.configured_submit;
   const hasBills = h.bills && h.bills.length > 0;
   $("htgasControls").hidden = !hasBills;
