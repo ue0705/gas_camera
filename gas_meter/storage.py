@@ -421,6 +421,16 @@ def latest_with_cells(data_dir: Path, limit: int = 1) -> list[Record]:
     return [r for row in rows if (r := _to_record(row))]
 
 
+def last_shot_time(data_dir: Path) -> str:
+    """最近一次有拍到畫面的讀取時間（latest.jpg 就是那次的截圖）；沒有就回空字串。"""
+    with _lock:
+        con = connect(data_dir)
+        row = con.execute("SELECT time FROM readings WHERE status != 'capture_failed' "
+                          "ORDER BY time DESC, id DESC LIMIT 1").fetchone()
+        con.close()
+    return row["time"] if row else ""
+
+
 def last_ok_record(data_dir: Path) -> Record | None:
     """最後一筆完整讀到的成功讀數。小數欄位含 `?`（1536.?0 之類）不算：圖表會倒退、hero 會顯示「?」。"""
     with _lock:
