@@ -355,8 +355,6 @@
   .preview { white-space: pre-wrap; background: var(--surface-2); border-radius: 14px; padding: 12px 14px; font-size: 14px; }
 
   /* ---------- 圖表 ---------- */
-  .grid2 { display: grid; grid-template-columns: 2fr 1fr; gap: 16px; margin-bottom: 16px; }
-  @media (max-width: 820px) { .grid2 { grid-template-columns: 1fr; } }
   .chart { position: relative; }
   .chart svg { display: block; width: 100%; overflow: visible; }
   .chart text { fill: var(--text-secondary); font-size: 12px; font-variant-numeric: tabular-nums; }
@@ -460,14 +458,15 @@
   .card-head h2 { flex: 1 1 auto; margin: 0; }
 
   /* ---------- 小數辨識 ---------- */
-  .dec { display: grid; grid-template-columns: auto 1fr; gap: 24px; align-items: start; }
+  .dec { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; align-items: start; }
   @media (max-width: 700px) { .dec { grid-template-columns: 1fr; } }
   /* min-width: 0 讓這個格子能縮到比圖片本身窄：不然 grid 的 auto 欄位會照圖片原始寬度撐開，
      把旁邊的內容擠到很窄（整排機械輪的照片是長條形，原始寬度遠超過手機螢幕）。
-     圖片改成用寬度去限制大小（最大 440px，也不超過容器寬度），高度跟著等比例縮小，不再固定高度放大寬度。 */
-  .dec-visual { min-width: 0; }
-  .dec-visual img {
-    image-rendering: pixelated; display: block; width: min(440px, 100%); height: auto;
+     圖片用寬度去限制大小（跟上面的最新截圖一樣寬），高度跟著等比例縮小，不再固定高度放大寬度。 */
+  .dec > div { min-width: 0; }
+  #decZoom { margin-bottom: 14px; }
+  #decImg {
+    image-rendering: pixelated; display: block; width: 100%; height: auto;
     border-radius: 10px; border: 1px solid var(--border); background: var(--surface-2);
   }
   .dec .read { font-family: var(--font-round); font-size: 28px; font-weight: 700; font-variant-numeric: tabular-nums; margin: 2px 0; }
@@ -696,17 +695,10 @@
     </form>
   </section>
 
-  <section class="grid2">
-    <div class="card">
-      <h2><span class="h-ico" aria-hidden="true"><svg class="ico"><use href="#i-bars"/></svg></span>每日用量（m³）</h2>
-      <p class="caveat">當天最後一筆成功讀數，減掉前一天的最後一筆（讀得到小數時精確到 0.01 m³）。一天只有一筆時和以前一樣。漏記的日子會平均分攤，懸停可看細節。</p>
-      <div class="chart" id="usageChart"></div>
-    </div>
-    <div class="card snapshot">
-      <h2><span class="h-ico sky" aria-hidden="true"><svg class="ico"><use href="#i-camera"/></svg></span>最新截圖</h2>
-      <p class="caveat" id="snapCaption">每次讀取都會更新</p>
-      <a href="/latest.jpg" target="_blank"><img id="snap" alt="瓦斯表最新截圖" src="/latest.jpg" onerror="this.closest('a').outerHTML='<div class=&quot;empty&quot;>還沒有截圖</div>'"></a>
-    </div>
+  <section class="card" style="margin-bottom:16px">
+    <h2><span class="h-ico" aria-hidden="true"><svg class="ico"><use href="#i-bars"/></svg></span>每日用量（m³）</h2>
+    <p class="caveat">當天最後一筆成功讀數，減掉前一天的最後一筆（讀得到小數時精確到 0.01 m³）。一天只有一筆時和以前一樣。漏記的日子會平均分攤，懸停可看細節。</p>
+    <div class="chart" id="usageChart"></div>
   </section>
 
   <section class="card" style="margin-bottom:16px">
@@ -725,30 +717,6 @@
     </p>
     <p class="caveat" id="trendCaption">最近兩週的每一次成功讀數（約每小時一點）。</p>
     <div class="chart" id="readingChart"></div>
-  </section>
-
-  <section class="card" style="margin-bottom:16px" id="decCard" hidden>
-    <h2><span class="h-ico coral" aria-hidden="true"><svg class="ico"><use href="#i-search"/></svg></span>小數辨識</h2>
-    <p class="caveat">小數點後的紅色數字（只讀前兩位）。還沒學過的數字會顯示 ?：看下面放大圖，輸入看到的數字按「教它」，學過 0～9 就會自己認。</p>
-    <div class="dec">
-      <div class="dec-visual">
-        <img id="decImg" alt="最近一次的整排機械輪放大圖">
-        <div class="note" id="decWhen"></div>
-      </div>
-      <div>
-        <div class="read" id="decRead">–</div>
-        <div class="note" id="decReadSub"></div>
-        <form id="decForm" class="form-actions" style="margin-top:12px">
-          <label for="decInput" class="note">我看到的小數：</label>
-          <input id="decInput" inputmode="numeric" autocomplete="off" pattern="[0-9]*" placeholder="46">
-          <button class="btn primary" type="submit" id="decBtn">教它</button>
-          <span class="err" id="decErr" role="alert"></span>
-        </form>
-        <div class="note" style="margin-top:12px">已有樣本的數字：</div>
-        <div class="chips" id="decChips"></div>
-        <p class="note" id="checkDesc" style="margin-top:12px"></p>
-      </div>
-    </div>
   </section>
 
   <section class="card" style="margin-bottom:16px" aria-labelledby="htgasTitle" id="htgasCard" hidden>
@@ -782,6 +750,34 @@
     </div>
     <div class="muted" id="htgasSubmitStatus" style="margin-top:12px"></div>
     <div class="muted" id="htgasStatus" style="margin-top:4px"></div>
+  </section>
+
+  <section class="card" style="margin-bottom:16px" id="decCard">
+    <h2><span class="h-ico coral" aria-hidden="true"><svg class="ico"><use href="#i-search"/></svg></span><span id="decTitle">小數辨識</span></h2>
+    <p class="caveat" id="decCaveat">小數點後的紅色數字（只讀前兩位）。還沒學過的數字會顯示 ?：看放大圖，輸入看到的數字按「教它」，學過 0～9 就會自己認。</p>
+    <div class="dec">
+      <div class="snapshot">
+        <a href="/latest.jpg" target="_blank"><img id="snap" alt="瓦斯表最新截圖" src="/latest.jpg" onerror="this.closest('a').outerHTML='<div class=&quot;empty&quot;>還沒有截圖</div>'"></a>
+        <div class="note">最新截圖，每次讀取都會更新（點一下看大圖）</div>
+      </div>
+      <div id="decBody">
+        <div id="decZoom">
+          <img id="decImg" alt="最近一次的整排機械輪放大圖">
+          <div class="note" id="decWhen"></div>
+        </div>
+        <div class="read" id="decRead">–</div>
+        <div class="note" id="decReadSub"></div>
+        <form id="decForm" class="form-actions" style="margin-top:12px">
+          <label for="decInput" class="note">我看到的小數：</label>
+          <input id="decInput" inputmode="numeric" autocomplete="off" pattern="[0-9]*" placeholder="46">
+          <button class="btn primary" type="submit" id="decBtn">教它</button>
+          <span class="err" id="decErr" role="alert"></span>
+        </form>
+        <div class="note" style="margin-top:12px">已有樣本的數字：</div>
+        <div class="chips" id="decChips"></div>
+        <p class="note" id="checkDesc" style="margin-top:12px"></p>
+      </div>
+    </div>
   </section>
 
   <section class="card">
@@ -1493,8 +1489,10 @@ $("scanBtn").addEventListener("click", async () => {
 
 function renderDecimal() {
   const d = DATA.decimal;
-  $("decCard").hidden = !d || !d.enabled;
-  if (!d || !d.enabled) return;
+  const on = !!(d && d.enabled);  // 沒開小數辨識時，這張卡只留最新截圖
+  $("decTitle").textContent = on ? "小數辨識" : "最新截圖";
+  for (const id of ["decCaveat", "decBody"]) $(id).hidden = !on;
+  if (!on) return;
   $("decChips").innerHTML = [...Array(10).keys()].map((n) =>
     `<span class="chip ${d.counts[n] ? "has" : ""}" title="${d.counts[n] || 0} 個樣本">${n}${d.counts[n] ? `·${d.counts[n]}` : ""}</span>`).join("");
   $("checkDesc").textContent = "合理範圍：" + DATA.check;
