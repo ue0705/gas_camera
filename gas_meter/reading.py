@@ -84,7 +84,7 @@ _capture_lock = threading.Lock()  # 儀表板按鈕和每日排程不要同時�
 def take_reading(cfg: Config, image: Path | None = None, save: bool = True,
                  retries: int | None = None, source: str = "cli") -> Outcome:
     """image 為 None 時從攝影機截圖。retries 可覆蓋 config 的重試次數。
-    source 記錄是誰觸發的：schedule / line / cli / dashboard / report。"""
+    source 記錄是誰觸發的：schedule / cli / dashboard / boost（連續讀取）/ learn。"""
     with _capture_lock:
         return _take_reading(cfg, image, save, retries, source)
 
@@ -147,8 +147,8 @@ def _take_reading(cfg: Config, image: Path | None, save: bool, retries: int | No
                                cfg.timeout_sec, cfg.retries if retries is None else retries, cfg.frames)
         except CaptureError as e:
             problem = str(e).splitlines()[-1]
-            record(Record(ts, None, "capture_failed", problem))
-            return Outcome("capture_failed", now, last=last, problem=str(e))
+            rec_id = record(Record(ts, None, "capture_failed", problem))
+            return Outcome("capture_failed", now, last=last, problem=str(e), record_id=rec_id)
 
     # 2. 對齊（沒有參考圖就跳過），再整數逐位比對
     gray = load_gray(image)
@@ -213,10 +213,10 @@ def _take_reading(cfg: Config, image: Path | None, save: bool, retries: int | No
             unknown = stamp(Record(ts, None, "unknown_digit", problem, str(saved)))
             unknown.digits_detail = digits_detail_json(reading)
             unknown.cells = save_strip(_decimal_part(cfg, image, reading, decimal_layout, decimal_image))
-            record(unknown)
+            rec_id = record(unknown)
             log.warning("OCR 交叉檢查：%s", problem)
             return Outcome("unknown_digit", now, text=text, last=last, image=saved, reading=reading,
-                           problem=problem, note=problem, align=aligned)
+                           problem=problem, note=problem, record_id=rec_id, align=aligned)
         if recon.action == "rescue":
             reading = apply_integer_rescue(reading, recon)
             text = reading.text(cfg.min_score, cfg.min_margin, cfg.relaxed_min_score, cfg.relaxed_min_margin)
@@ -243,18 +243,18 @@ def _take_reading(cfg: Config, image: Path | None, save: bool, retries: int | No
             why = "對齊分數太低" if aligned.reason == "low_score" else "位移超出搜尋範圍"
             problem = f"攝影機可能被移動了（{why}）。請看截圖，必要時重設對齊參考或重新量格子。"
             missed = stamp(Record(ts, None, "misaligned", problem, str(saved)))
-            record(missed)
+            rec_id = record(missed)
             if save:
                 alert_misaligned(cfg.data_dir, now)
             return Outcome("misaligned", now, text=text, last=last, image=saved, reading=reading, problem=problem,
-                           align=aligned)
+                           record_id=rec_id, align=aligned)
         hint = f"（{inferred.reason}）" if inferred and inferred.candidates else ""
         unknown = stamp(Record(ts, None, "unknown_digit", f"讀到 {text}{hint}", str(saved)))
         unknown.digits_detail = digits_detail_json(reading)
         unknown.cells = save_strip(_decimal_part(cfg, image, reading, decimal_layout, decimal_image))
-        record(unknown)
+        rec_id = record(unknown)
         return Outcome("unknown_digit", now, text=text, last=last, image=saved, reading=reading,
-                       problem=f"有數字不確定：{text}{hint}", align=aligned)
+                       problem=f"有數字不確定：{text}{hint}", record_id=rec_id, align=aligned)
 
     # 3. 小數（只保留從左邊開始有把握的位數）。OCR 小數預設關。
     dec = _decimal_part(cfg, image, reading, decimal_layout, decimal_image)
@@ -311,7 +311,7 @@ def _take_reading(cfg: Config, image: Path | None, save: bool, retries: int | No
     if suspect_reason:
         log.warning("讀數標成可疑：%s（%s）", new.display, suspect_reason)
     rec_id = record(new)
-    if save and suspect_reason:
+    if save and suspect_reason and source != "boost":  # 連續讀取會自己重拍、收尾時一起判斷，不用先發提醒
         sanity.alert_suspect(cfg.data_dir, now, new.display, suspect_reason)
 
     # 5. 之前待確認的讀數：看能不能被這次證實或推翻

@@ -16,6 +16,7 @@ from . import BUILD_TIME, __version__
 from .config import Config, load_section, update_config
 from . import check
 from .billing import billing_payload, load_billing
+from .boost import Booster, boost_payload
 from .decimals import decimal_templates
 from .learn import forget
 from .reading import take_reading
@@ -325,6 +326,7 @@ def build_payload(cfg: Config) -> dict:
         "billing": billing_payload(points, latest_ok.number if latest_ok else None,
                                    latest_ok.time if latest_ok else None, date.today()),
         "htgas": htgas_payload(cfg),
+        "boost": boost_payload(cfg),
         "records": [{"id": r.id, "time": r.time, "reading": r.reading, "display": r.display, "status": r.status,
                      "source": r.source, "cells": r.cells,
                      "note": r.note, "image": Path(r.image).name if r.image else "",
@@ -488,6 +490,8 @@ def validate_settings(body: dict) -> tuple[dict, str | None]:
 def create_dashboard(cfg: Config, services: Services | None = None) -> Flask:
     app = Flask(__name__)
     sv = services or Services(cfg=cfg)
+    booster = Booster(cfg)
+    booster.recover()
     image_dirs = [cfg.data_dir / d for d in ("unknown", "rejected", "pending", "learned", "suspect", "misaligned")]
     cells_dir = cfg.data_dir / "decimal_cells"
 
@@ -532,6 +536,28 @@ def create_dashboard(cfg: Config, services: Services | None = None) -> Flask:
     def read_now():
         out = take_reading(cfg, source="dashboard")
         return jsonify({"status": out.status, "value": out.display, "text": out.text, "problem": out.problem})
+
+    @app.get("/api/boost")
+    def boost_status():
+        """連續讀取的進度。進行中網頁每 10 秒問一次，比 /api/data 輕。"""
+        return jsonify(boost_payload(cfg))
+
+    @app.post("/api/boost")
+    def boost_start():
+        """開始連續讀取：每分鐘一筆，共 30 筆，最後算小計。"""
+        if cfg.decimal is None:
+            return jsonify({"error": "config.toml 沒有開啟小數辨識，算不出這麼短時間的用量"}), 400
+        if not booster.start():
+            return jsonify({"error": "已經在連續讀取了"}), 409
+        return jsonify({"ok": True})
+
+    @app.post("/api/boost/stop")
+    def boost_stop():
+        """提早結束，已經讀到的照樣算小計。"""
+        if not booster.stop():
+            return jsonify({"error": "目前沒有在連續讀取"}), 409
+        booster.join(60)
+        return jsonify({"ok": True})
 
     @app.post("/api/records/<int:rec_id>/status")
     def change_status(rec_id: int):

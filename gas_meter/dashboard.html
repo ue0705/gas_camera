@@ -170,6 +170,22 @@
   .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   .actions .muted { margin-right: 4px; }
 
+  /* ---------- 連續讀取：進行中的進度條、讀數紀錄裡的小計 ---------- */
+  .boost { display: flex; align-items: center; gap: 12px 20px; margin-bottom: 16px; }
+  .boost[hidden] { display: none; }
+  .boost-main { flex: 1; min-width: 0; }
+  .boost-title { font-family: var(--font-round); font-weight: 700; font-size: 16px; }
+  .boost-bar { height: 8px; border-radius: 99px; background: var(--sage); margin: 8px 0; overflow: hidden; }
+  .boost-bar i { display: block; height: 100%; width: 0; border-radius: 99px; background: var(--leaf); transition: width .4s; }
+  .boost .btn { flex: none; }
+  #rows tr.has-sum td { border-bottom: none; }
+  #rows tr.boost-sum td { position: static; background: none; padding-top: 0; white-space: normal; }
+  .sum-box {
+    position: sticky; left: 0; box-sizing: border-box; width: fit-content; max-width: min(100%, calc(100vw - 106px));
+    background: var(--sage); border-radius: 12px; padding: 9px 14px; font-size: 13px; line-height: 1.6;
+  }
+  .sum-box b { font-family: var(--font-round); font-size: 16px; }
+
   /* ---------- 按鈕：圓角膠囊，底部一道實色邊，像貼紙 ---------- */
   .btn {
     font-family: var(--font-round); font-size: 14px; font-weight: 600; letter-spacing: .02em; line-height: 1.2;
@@ -419,6 +435,7 @@
   tr.pending td { background: color-mix(in srgb, var(--warning) 12%, transparent); }
   tr.suspect td { background: color-mix(in srgb, var(--serious) 13%, transparent); }
   @media (max-width: 700px) {
+    #rows .row-actions { flex-direction: column; }  /* 按鈕上下排，才不會蓋住度數的小數 */
     .table-scroll td:last-child { position: sticky; right: 0; background: var(--surface-1); }
     tr.suspect td:last-child { background: color-mix(in srgb, var(--serious) 16%, var(--surface-1)); }
     tr.pending td:last-child { background: color-mix(in srgb, var(--warning) 15%, var(--surface-1)); }
@@ -541,12 +558,21 @@
     <div class="actions">
       <span class="muted" id="updated"></span>
       <button class="btn primary" id="readNow"><svg class="ico" aria-hidden="true"><use href="#i-refresh"/></svg>立即讀取一次</button>
+      <button class="btn" id="boostBtn" title="每分鐘讀一次，共 30 筆，最後算出這段時間的用量和費用"><svg class="ico" aria-hidden="true"><use href="#i-clock"/></svg>連續讀 30 分鐘</button>
       <a class="btn" href="/export.csv"><svg class="ico" aria-hidden="true"><use href="#i-download"/></svg>下載 CSV</a>
       <a class="btn" href="/logs"><svg class="ico" aria-hidden="true"><use href="#i-list"/></svg>執行紀錄</a>
       <button class="btn" id="themeBtn" type="button"></button>
     </div>
   </header>
   <span class="toast" id="toast" role="status"></span>
+  <section class="card boost" id="boostCard" aria-label="連續讀取進度" hidden>
+    <div class="boost-main">
+      <div class="boost-title" id="boostTitle"></div>
+      <div class="boost-bar" aria-hidden="true"><i id="boostBar"></i></div>
+      <div class="muted" id="boostSub"></div>
+    </div>
+    <button class="btn" type="button" id="boostStop">提早結束</button>
+  </section>
 
   <!-- 主視覺：目前度數，背景是一張跟著日間／夜色切換的綠能風景 -->
   <section class="hero" aria-label="目前度數">
@@ -829,7 +855,7 @@ const STATUS = {
   rejected: ["!", "判定誤讀"], capture_failed: ["✕", "截圖失敗"], pending: ["…", "待確認"],
   suspect: ["!", "可疑"], misaligned: ["⚠", "沒對齊"],
 };
-const SOURCE = { schedule: "排程", line: "舊 LINE 查詢", cli: "手動執行", manual: "手動輸入", dashboard: "儀表板", report: "舊定期回報", learn: "學習用讀數" };
+const SOURCE = { schedule: "排程", line: "舊 LINE 查詢", cli: "手動執行", manual: "手動輸入", dashboard: "儀表板", report: "舊定期回報", learn: "學習用讀數", boost: "連續讀取" };
 const $ = (id) => document.getElementById(id);
 const fmtTime = (iso) => {
   const d = new Date(iso);
@@ -1078,6 +1104,7 @@ function render() {
     $("tLast").innerHTML = statusHtml(s.last_attempt.status);
     $("tLastSub").textContent = `${fmtTime(s.last_attempt.time)}・${SOURCE[s.last_attempt.source] || s.last_attempt.source || "—"}`;
   }
+  renderBoost();
   renderRows();
   renderDecimal();
   renderBilling();
@@ -1087,6 +1114,71 @@ function render() {
   renderTrendButtons();
   drawReading();
 }
+
+// ---------- 連續讀取 ----------
+const sumText = (t) => `${t.used.toFixed(2)} m³` + (t.cost == null ? "" : `・約 NT$${t.cost.toFixed(1)}`);
+const hhmm = (iso) => iso.slice(11, 16);
+function boostSumRow(b) {
+  const t = b.subtotal;
+  const how = b.state === "done" ? "" : b.state === "stopped" ? "（提早結束）" : "（程式重啟，提早結束）";
+  if (!t) {
+    return `<tr class="boost-sum"><td colspan="6"><div class="sum-box">連續讀取${how}：讀到的度數太少或前後對不起來，這次算不出小計。</div></td></tr>`;
+  }
+  // 頭尾沒讀到時講清楚是從哪一筆算到哪一筆
+  const part = t.from_seq > 1 || t.to_seq < b.done ? `頭尾有幾筆讀不清楚，用第 ${t.from_seq}～${t.to_seq} 筆算。` : "";
+  return `<tr class="boost-sum"><td colspan="6"><div class="sum-box">連續讀取 ${t.minutes} 分鐘小計${how}：<b>${sumText(t)}</b><br>`
+    + `<span class="muted">${hhmm(t.from_time)} ${t.from} → ${hhmm(t.to_time)} ${t.to}；${b.kept} 筆裡 ${t.good} 筆讀到。`
+    + `${part}${t.cost == null ? "" : `每度 ${t.price} 元，不含基本費。`}</span></div></td></tr>`;
+}
+function renderBoost() {
+  const b = DATA.boost || {};
+  const run = b.running;
+  $("boostBtn").hidden = !b.enabled;
+  $("boostBtn").disabled = Boolean(run);
+  $("boostCard").hidden = !run;
+  if (!run) return;
+  $("boostTitle").textContent = `連續讀取中：${run.done} / ${run.planned} 筆`;
+  $("boostBar").style.width = `${run.done / run.planned * 100}%`;
+  $("boostSub").textContent = `${hhmm(run.started_at)} 開始` + (run.last ? `・最近 ${run.last}` : "")
+    + (run.subtotal ? `・目前用了 ${sumText(run.subtotal)}` : "") + "。關掉網頁也會繼續讀。";
+}
+async function pollBoost() {
+  if (!DATA?.boost?.running) return;
+  try {
+    const was = DATA.boost.running;
+    const now = await (await fetch("/api/boost", { cache: "no-store" })).json();
+    if (now.running?.done === was.done) return;
+    await load();  // 多了一筆，或剛結束：整頁更新
+    if (!now.running) {
+      const t = now.sums[Math.max(...Object.keys(now.sums).map(Number))]?.subtotal;
+      $("toast").textContent = t ? `✓ 連續讀取結束：用了 ${sumText(t)}` : "連續讀取結束，算不出小計";
+    }
+  } catch { /* 網路斷一下，下次再問 */ }
+}
+setInterval(pollBoost, 10 * 1000);
+$("boostBtn").addEventListener("click", async () => {
+  $("boostBtn").disabled = true;
+  try {
+    const r = await (await fetch("/api/boost", { method: "POST" })).json();
+    $("toast").textContent = r.error || "✓ 開始連續讀取，每分鐘一筆，共 30 筆";
+  } catch (e) {
+    $("toast").textContent = "開始失敗：" + e;
+  }
+  await load();
+});
+$("boostStop").addEventListener("click", async () => {
+  const b = $("boostStop");
+  b.disabled = true; $("toast").textContent = "等這一筆讀完就結束…";
+  try {
+    const r = await (await fetch("/api/boost/stop", { method: "POST" })).json();
+    $("toast").textContent = r.error || "✓ 已結束，小計在讀數紀錄最上面";
+    await load();
+  } catch (e) {
+    $("toast").textContent = "結束失敗：" + e;
+  } finally {
+    b.disabled = false;
+  }
+});
 
 const ROWS_KEY = "gas-rows-limit";
 function rowsLimit() {
@@ -1102,7 +1194,8 @@ function renderRows() {
   document.querySelectorAll("#rowsLimit button").forEach((b) => {
     b.setAttribute("aria-pressed", String(Number(b.dataset.limit) === limit));
   });
-  $("rows").innerHTML = shown.map((r) => `<tr class="${r.status === "pending" ? "pending" : ""} ${r.status === "suspect" ? "suspect" : ""}">
+  const sums = DATA.boost?.sums || {};
+  $("rows").innerHTML = shown.map((r) => `<tr class="${sums[r.id] ? "has-sum" : ""} ${r.status === "pending" ? "pending" : ""} ${r.status === "suspect" ? "suspect" : ""}">
       <td>${fmtTime(r.time)}</td>
       <td class="num">
         <div class="num-cell">
@@ -1115,7 +1208,7 @@ function renderRows() {
       <td>${esc(SOURCE[r.source] || r.source)}</td>
       <td class="muted">${esc(rowNote(r))}</td>
       <td>${rowActions(r)}</td>
-    </tr>`).join("");
+    </tr>${sums[r.id] ? boostSumRow(sums[r.id]) : ""}`).join("");
 }
 
 const TREND_KEY = "gas-trend-range";

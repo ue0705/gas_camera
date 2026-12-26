@@ -1,0 +1,120 @@
+"""連續讀取：重拍、整串判斷、小計。"""
+
+import tempfile
+import unittest
+from dataclasses import replace
+from datetime import datetime, timedelta
+from pathlib import Path
+from types import SimpleNamespace
+
+from gas_meter.boost import Booster, boost_payload, longest_chain
+from gas_meter.config import load_config
+from gas_meter.dashboard import Services, create_dashboard
+from gas_meter.reading import Outcome
+from gas_meter.storage import (Record, add_boost, all_records, append_record, edit_record, list_boosts,
+                               set_status)
+
+T0 = datetime(2026, 12, 27, 21, 0)
+
+
+class BoostTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.data = Path(self.tmp.name)
+        self.cfg = replace(load_config(need_camera=False), data_dir=self.data,
+                           templates_dir=self.data / "templates")
+
+    def run_boost(self, minutes, status=None):
+        """minutes：每分鐘依序會拍到什麼，例如 [["1537.36"], ["1537.3?", "1537.38"]]。"""
+        script = [(m, a, text) for m, shots in enumerate(minutes) for a, text in enumerate(shots)]
+        self.taken = 0
+
+        def take(cfg, retries=None, source=""):
+            m, a, text = script[self.taken]
+            self.taken += 1
+            t = T0 + timedelta(minutes=m, seconds=5 * a)
+            ts = t.isoformat(timespec="seconds")
+            if text == "fail":
+                rid = append_record(self.data, Record(ts, None, "capture_failed", source=source))
+                return Outcome("capture_failed", t, record_id=rid)
+            whole, dec = text.split(".")
+            full = "?" not in dec
+            st = "unknown_digit" if not full else (status or {}).get(text, "ok")
+            rid = append_record(self.data, Record(ts, int(whole), st, source=source, decimals=dec,
+                                                  value=float(text) if full else None))
+            return Outcome(st, t, int(whole), decimals=dec, decimal_reading=SimpleNamespace(text=dec), record_id=rid)
+
+        b = Booster(self.cfg, take=take, shots=len(minutes), interval_sec=0, retry_wait_sec=0)
+        self.assertTrue(b.start())
+        b.join(30)
+        self.assertFalse(b.running)
+        self.assertEqual(self.taken, len(script))
+        return boost_payload(self.cfg)
+
+    def rows(self):
+        return [(r.display, r.status) for r in all_records(self.data)]
+
+    def test_thirty_rows_and_subtotal_on_the_last(self):
+        p = self.run_boost([[f"{1537.36 + 0.02 * i:.2f}"] for i in range(30)])
+        recs = all_records(self.data)
+        self.assertEqual(len(recs), 30)
+        self.assertEqual(list(p["sums"]), [recs[-1].id])
+        t = p["sums"][recs[-1].id]["subtotal"]
+        self.assertEqual((t["used"], t["minutes"], t["good"]), (0.58, 29, 30))
+        self.assertAlmostEqual(t["cost"], round(0.58 * t["price"], 1))
+
+    def test_partial_read_is_retaken_and_only_one_row_kept(self):
+        self.run_boost([["1537.52"], ["1537.5?", "fail", "1537.53"], ["1537.55"]])
+        self.assertEqual(self.rows(), [("1537.52", "ok"), ("1537.53", "ok"), ("1537.55", "ok")])
+
+    def test_going_backwards_is_retaken(self):
+        self.run_boost([["1537.47"], ["1537.45", "1537.48"], ["1537.50"]])
+        self.assertEqual([d for d, _ in self.rows()], ["1537.47", "1537.48", "1537.50"])
+
+    def test_wrong_first_reading_is_dropped_from_the_subtotal(self):
+        # 第一筆 .36 讀成 .56：後面每一筆都比它小，錯的是第一筆
+        p = self.run_boost([["1537.56"], ["1537.36", "1537.36"], ["1537.38"], ["1537.40"]],
+                           status={"1537.36": "suspect", "1537.38": "suspect", "1537.40": "suspect"})
+        self.assertEqual(self.rows(), [("1537.56", "rejected"), ("1537.36", "ok"), ("1537.38", "ok"), ("1537.40", "ok")])
+        t = next(iter(p["sums"].values()))["subtotal"]
+        self.assertEqual((t["used"], t["from_seq"], t["to_seq"]), (0.04, 2, 4))
+
+    def test_unread_minute_between_equal_readings_is_filled(self):
+        p = self.run_boost([["1536.99"], ["1536.9?"] * 4, ["1536.99"], ["1537.0?"] * 4])
+        self.assertEqual(self.rows()[1], ("1536.99", "ok"))
+        self.assertEqual(self.rows()[3], ("1537.0?", "unknown_digit"))
+        self.assertEqual(next(iter(p["sums"].values()))["subtotal"]["used"], 0)
+
+    def test_lower_than_history_keeps_status_but_still_sums(self):
+        append_record(self.data, Record("2026-12-27T20:00:00", 1537, "ok", value=1537.90, decimals="90"))
+        p = self.run_boost([["1537.36"], ["1537.38"], ["1537.40"]],
+                           status={f"1537.{d}": "suspect" for d in (36, 38, 40)})
+        self.assertEqual([s for _, s in self.rows()], ["ok", "suspect", "suspect", "suspect"])
+        self.assertEqual(next(iter(p["sums"].values()))["subtotal"]["used"], 0.04)
+
+    def test_manual_edit_changes_the_subtotal(self):
+        self.run_boost([["1537.36"], ["1537.38"], ["1537.40"]])
+        last = all_records(self.data)[-1]
+        edit_record(self.data, last.id, reading=1537, decimals="42", status="ok")
+        self.assertEqual(boost_payload(self.cfg)["sums"][last.id]["subtotal"]["used"], 0.06)
+        set_status(self.data, last.id, "rejected")
+        self.assertEqual(boost_payload(self.cfg)["sums"][last.id]["subtotal"]["used"], 0.02)
+
+    def test_all_failed_has_no_subtotal(self):
+        p = self.run_boost([["fail"] * 4, ["fail"] * 4])
+        self.assertIsNone(next(iter(p["sums"].values()))["subtotal"])
+        self.assertEqual(len(self.rows()), 2)
+
+    def test_flow_limit(self):
+        pts = [(T0 + timedelta(minutes=i), v) for i, v in enumerate([1.00, 1.03, 1.86, 1.08])]
+        self.assertEqual(longest_chain(pts), [0, 1, 3])
+
+    def test_restart_closes_the_unfinished_run(self):
+        add_boost(self.data, 30, 11.46)
+        create_dashboard(self.cfg, Services(cfg=self.cfg))
+        self.assertEqual(list_boosts(self.data)[0]["state"], "interrupted")
+
+
+if __name__ == "__main__":
+    unittest.main()
