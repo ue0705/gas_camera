@@ -80,6 +80,23 @@ CREATE TABLE IF NOT EXISTS htgas_submit (
     captcha_tries   INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_htgas_submit_period ON htgas_submit(period);
+
+-- 連續讀取（儀表板「連續讀 30 分鐘」，見 boost.py）。小計不存，每次從讀數算，改了讀數就跟著變
+CREATE TABLE IF NOT EXISTS boosts (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    started_at  TEXT NOT NULL,
+    finished_at TEXT NOT NULL DEFAULT '',
+    planned     INTEGER NOT NULL,            -- 預計幾筆
+    state       TEXT NOT NULL,               -- running / done / stopped / interrupted
+    price       REAL                         -- 開始當下的每度單價
+);
+CREATE TABLE IF NOT EXISTS boost_shots (
+    boost_id   INTEGER NOT NULL,
+    seq        INTEGER NOT NULL,             -- 第幾筆，從 1 開始
+    reading_id INTEGER NOT NULL,             -- readings.id
+    raw        TEXT NOT NULL DEFAULT '',     -- 畫面讀到的度數（還沒套合理性檢查），例如 1537.5?
+    PRIMARY KEY (boost_id, seq)
+);
 """
 
 # 後來加的欄位（舊資料庫會自動補上）
@@ -487,6 +504,71 @@ def all_records(data_dir: Path) -> list[Record]:
         rows = con.execute("SELECT * FROM readings ORDER BY time, id").fetchall()
         con.close()
     return [r for row in rows if (r := _to_record(row))]
+
+
+# ---------- 連續讀取 ----------
+def add_boost(data_dir: Path, planned: int, price: float | None) -> int:
+    with _lock:
+        con = connect(data_dir)
+        with con:
+            cur = con.execute("INSERT INTO boosts (started_at, planned, state, price) VALUES (?, ?, 'running', ?)",
+                              (now_iso(), planned, price))
+        con.close()
+    return cur.lastrowid  # type: ignore[return-value]
+
+
+def finish_boost(data_dir: Path, boost_id: int, state: str) -> None:
+    with _lock:
+        con = connect(data_dir)
+        with con:
+            con.execute("UPDATE boosts SET state = ?, finished_at = ? WHERE id = ?", (state, now_iso(), boost_id))
+        con.close()
+
+
+def add_boost_shot(data_dir: Path, boost_id: int, seq: int, reading_id: int, raw: str) -> None:
+    with _lock:
+        con = connect(data_dir)
+        with con:
+            con.execute("INSERT INTO boost_shots (boost_id, seq, reading_id, raw) VALUES (?, ?, ?, ?)",
+                        (boost_id, seq, reading_id, raw))
+        con.close()
+
+
+def list_boosts(data_dir: Path, limit: int = 20) -> list[dict]:
+    """最近幾次連續讀取，新到舊。"""
+    with _lock:
+        con = connect(data_dir)
+        rows = con.execute("SELECT * FROM boosts ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+        con.close()
+    return [dict(r) for r in rows]
+
+
+def boost_rows(data_dir: Path, boost_id: int) -> list[tuple[int, Record, str]]:
+    """一次連續讀取的 (第幾筆, 讀數, 畫面讀到的度數)。被刪掉的讀數不會出現。"""
+    with _lock:
+        con = connect(data_dir)
+        rows = con.execute("SELECT r.*, s.seq, s.raw FROM boost_shots s JOIN readings r ON r.id = s.reading_id "
+                           "WHERE s.boost_id = ? ORDER BY s.seq", (boost_id,)).fetchall()
+        con.close()
+    return [(row["seq"], rec, row["raw"]) for row in rows if (rec := _to_record(row))]
+
+
+def settle_record(data_dir: Path, rec_id: int, status: str, value: float | None, note: str) -> None:
+    """連續讀取收尾時改一筆的狀態；有給 value（兩位小數）就一起改度數。手動修正過的不動。"""
+    with _lock:
+        con = connect(data_dir)
+        with con:
+            if value is not None:
+                # 備註裡辨識當下寫的「小數 5?」會讓 decimals_unknown() 一直當成沒讀全，換個說法留著
+                row = con.execute("SELECT note FROM readings WHERE id = ?", (rec_id,)).fetchone()
+                old = (row["note"] if row else "").replace("小數 ?", "小數原讀 ?").replace("小數??", "小數原讀 ??")
+                shown = f"{value:.2f}"
+                con.execute("UPDATE readings SET reading = ?, value = ?, decimals = ?, note = ? "
+                            "WHERE id = ? AND COALESCE(edited_at, '') = ''",
+                            (int(shown[:-3]), float(shown), shown[-2:], old, rec_id))
+            con.execute("UPDATE readings SET status = ?, note = trim(note || '；' || ?, '；') "
+                        "WHERE id = ? AND COALESCE(edited_at, '') = ''", (status, note, rec_id))
+        con.close()
 
 
 # ---------- 群組 ----------
