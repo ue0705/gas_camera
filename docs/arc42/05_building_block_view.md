@@ -56,7 +56,7 @@ flowchart TB
 | `capture.py` | ffmpeg 從 RTSP 抓多張畫面 → 中位數合成 → 存原始解析度與 1280x720 兩張；串流備援與重試 | `grab_frame(urls, out, timeout, retries, frames)`、`full_path()` |
 | `digits.py` | 整數：切格子、和 `templates/0~9` 比對、自動判斷畫面是否上下顛倒 | `read_digits()`、`Templates`、`Reading` |
 | `ocr.py` | 對齊後的整數窗送進本機 Tesseract，和樣本比對逐位對過。小數預設不跑 | `cross_check_integers()`、`reconcile_integer()`、`preprocess_counter()` |
-| `boost.py` | 連續讀取：每分鐘一筆、讀不好就重拍；結束時挑出彼此接得上的最長一串，算小計。存在 `boosts`、`boost_shots` 兩張表 | `Booster`、`boost_payload()` |
+| `boost.py` | 連續讀取：每分鐘一筆，頭尾兩筆讀不好會重拍；結束時挑出彼此接得上的最長一串，算小計。存在 `boosts`、`boost_shots` 兩張表 | `Booster`、`boost_payload()` |
 | `decimals.py` | 小數：從原始解析度切格子、放大、CLAHE 增強、和 `templates/decimal/0~9` 比對；存增強圖供教學 | `read_decimals()`、`save_cells()` |
 | `learn.py` | 整數有 `?` 時用上一筆確認讀數推算度數、檢查字是否在格子中間、自動存 `auto_` 樣本；誤讀時刪掉 | `infer()`、`teach()`、`forget()` |
 | `check.py` | 合理性檢查：依歷史用量算上限、判定 ok / pending / rejected、用後續讀數證實或推翻待確認讀數 | `caps_from()`、`judge()`、`resolve()` |
