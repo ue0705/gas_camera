@@ -228,6 +228,18 @@ def _take_reading(cfg: Config, image: Path | None, save: bool, retries: int | No
     history = all_records(cfg.data_dir)
     caps = check.caps_from(history, cfg.check)
     inferred: learn.Inference | None = None
+    dec = _decimal_part(cfg, image, reading, decimal_layout, decimal_image)
+    if last is not None and last.number is not None and aligned.reason not in ("low_score", "max_shift"):
+        # 2a. 整數看不清楚或不合理 → 用上一筆度數和這次的小數推
+        t_last = datetime.fromisoformat(last.time)
+        inferred = learn.from_previous(
+            oriented(work, reading), reading, layout, templates, cfg.min_score, cfg.min_margin,
+            cfg.relaxed_min_score, cfg.relaxed_min_margin, dec.text if dec else "", last.number,
+            max(0.0, (now - t_last).total_seconds() / 3600), check.allowed(t_last, now, caps, cfg.check), digit_scale)
+        if inferred is not None:
+            value = inferred.value
+            if not cfg.learn.enabled:
+                inferred.teach = []
     if value is None and cfg.learn.enabled and last is not None and last.reading is not None:
         # 2b. 有 ? → 用上次確認的度數推算（見 learn.py）
         t_last = datetime.fromisoformat(last.time)
@@ -251,13 +263,12 @@ def _take_reading(cfg: Config, image: Path | None, save: bool, retries: int | No
         hint = f"（{inferred.reason}）" if inferred and inferred.candidates else ""
         unknown = stamp(Record(ts, None, "unknown_digit", f"讀到 {text}{hint}", str(saved)))
         unknown.digits_detail = digits_detail_json(reading)
-        unknown.cells = save_strip(_decimal_part(cfg, image, reading, decimal_layout, decimal_image))
+        unknown.cells = save_strip(dec)
         rec_id = record(unknown)
         return Outcome("unknown_digit", now, text=text, last=last, image=saved, reading=reading,
                        problem=f"有數字不確定：{text}{hint}", record_id=rec_id, align=aligned)
 
     # 3. 小數（只保留從左邊開始有把握的位數）。OCR 小數預設關。
-    dec = _decimal_part(cfg, image, reading, decimal_layout, decimal_image)
     if dec is not None and cfg.ocr.enabled and cfg.ocr.decimals and aligned.reason not in ("low_score", "max_shift"):
         dec, dec_ocr_note = cross_check_decimals(dec, cfg.ocr)
         if dec_ocr_note:

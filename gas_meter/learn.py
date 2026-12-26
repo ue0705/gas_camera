@@ -16,6 +16,7 @@
 儀表板把那筆讀數標成誤讀時，會一起刪掉那次自動學的樣本。
 """
 
+import math
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -105,6 +106,58 @@ def infer(gray: np.ndarray, reading: Reading, layout: DigitLayout, templates: Te
         return Inference(None, candidates=cands, reason="可能是 " + "、".join(map(str, cands[:5])))
     digits = str(value).zfill(n)
     return Inference(value, [(i, int(digits[i])) for i in unsure], cands, why)
+
+
+MAX_FLOW_PER_HOUR = 6.0     # 家用表（G4）滿載的流量，再怎麼用也不會更快
+STRONG_SCORE = 0.90         # 低於這個分數的位數，就算門檻過了也可能認錯（沒樣本的 8 曾被認成 6，0.87）
+NEAREST_GAP_HOURS = 1.5     # 剩兩個以上可能時，距離上一筆這麼近才取最小的：其他的都要多用 1 度以上
+
+
+def from_previous(gray: np.ndarray, reading: Reading, layout: DigitLayout, templates: Templates,
+                  min_score: float, min_margin: float, relaxed_score: float, relaxed_margin: float,
+                  dec_text: str, last: float, gap_hours: float, limit: float,
+                  scale: float = 1.0) -> Inference | None:
+    """跟人看表一樣推整數：上一筆 1537.99、這次小數是 .01，整數只可能是 1538，不管那個 8 看不看得清楚。
+
+    limit 是這段時間最多合理用幾度。dec_text 是畫面讀到的小數，例如 '01'、'0?'。
+    看得很清楚的位數要對得上。整數本來就讀得出來、也合理時回 None（不用推）。
+    """
+    n = len(reading.matches)
+    strong, weak = {}, []
+    for i, m in enumerate(reading.matches):
+        if m.score >= STRONG_SCORE and reading.confident(i, min_score, min_margin, relaxed_score, relaxed_margin):
+            strong[i] = m.digit
+        else:
+            weak.append(i)
+    if not weak or len(weak) > 2:
+        return None
+    p = len(dec_text)
+    unit = 10 ** p
+    base = math.floor(last * unit + 1e-6)
+    # 最後一位剛好在轉，可能比上一筆少 1 格
+    top = math.floor((last + min(limit, MAX_FLOW_PER_HOUR * gap_hours) + 0.02) * unit + 1e-6)
+    cands = []
+    for x in range(base - (1 if p else 0), top + 1):
+        whole, dec = divmod(x, unit)
+        digits = str(whole).zfill(n)
+        if whole in cands or len(digits) != n:
+            continue
+        if p and any(a not in ("?", b) for a, b in zip(dec_text, str(dec).zfill(p))):
+            continue
+        if all(int(digits[i]) == d for i, d in strong.items()):
+            cands.append(whole)
+    seen = reading.value(min_score, min_margin, relaxed_score, relaxed_margin)
+    near = gap_hours <= NEAREST_GAP_HOURS and p > 0 and dec_text[0] != "?"  # 小數沒讀到就不能猜
+    if not cands or seen in cands or (len(cands) > 1 and not near):
+        return None
+    value = cands[0]
+    digits = str(value).zfill(n)
+    teach_at = []
+    if len(cands) == 1:  # 確定是它，才拿來教還沒有樣本的數字；轉到一半的不教
+        ref, cells = reference_span(templates), cut_cells(gray, layout, scale)
+        teach_at = [(i, int(digits[i])) for i in weak
+                    if int(digits[i]) not in templates.samples and centered(cells[i], ref)]
+    return Inference(value, teach_at, cands, f"上一筆 {last:.2f}，接著小數是 .{dec_text or '?'}，整數推得 {value}")
 
 
 def auto_tag(stamp: str, position: int) -> str:
