@@ -1506,10 +1506,14 @@ function renderDecimal() {
   $("decForm").hidden = false;
   // 整數+小數整排機械輪，跟讀數紀錄表 thumb 同一張圖（攝影機原始像素，不切開）
   $("decImg").src = `/cells/${encodeURIComponent(l.cells)}.png?t=${encodeURIComponent(l.time)}`;
-  $("decWhen").textContent = `${fmtTime(l.time)} 的讀數`;
+  // 放大圖要跟左邊的最新截圖同一次；最近一次沒對準、切不出數字格時，明講這張是舊的
+  $("decWhen").textContent = d.shot_time && d.shot_time > l.time
+    ? `這是較早 ${fmtTime(l.time)} 的放大圖；最新截圖（${fmtTime(d.shot_time)}）沒對準，切不出數字格`
+    : `${fmtTime(l.time)} 的讀數（跟最新截圖同一次）`;
   const shown = l.reading == null ? "–" : `${l.reading}.${(l.decimals || "").padEnd(d.read_digits, "?")}`;
   $("decRead").textContent = shown;
-  $("decReadSub").textContent = l.decimals.length >= d.read_digits ? "小數都認得 ✓（如果認錯了，一樣可以輸入正確的數字）"
+  if (l.reading == null) $("decReadSub").textContent = `這次整數沒讀完整（${l.note}），可以到下面「讀數紀錄」按「編輯」補上`;
+  else $("decReadSub").textContent = l.decimals.length >= d.read_digits ? "小數都認得 ✓（如果認錯了，一樣可以輸入正確的數字）"
     : (d.missing.length ? `還沒學過：${d.missing.join("、")}` : "這次有一位看不清楚（可能剛好在轉）");
 }
 

@@ -187,6 +187,14 @@ def _take_reading(cfg: Config, image: Path | None, save: bool, retries: int | No
         rec.align_method = None if aligned.method in ("", "none") else aligned.method
         return rec
 
+    def save_strip(dec: DecimalReading | None) -> str:
+        """存小數格和整排機械輪的放大圖，回傳檔名前綴。整數沒讀出來也要存，
+        不然儀表板的放大圖會停在更早那次，跟最新截圖對不上。"""
+        if dec is None or not save:
+            return ""
+        strip = counter_crop(oriented(work, reading), layout, decimal_layout)
+        return save_cells(dec, cfg.data_dir / "decimal_cells", f"{now:%Y%m%d_%H%M%S}", strip_override=strip)
+
     templates = Templates(cfg.templates_dir)
     reading = read_digits(work, layout, templates, digit_scale)
     reading = resolve_consecutive(reading, None if last is None else last.reading, cfg.max_increase,
@@ -204,6 +212,7 @@ def _take_reading(cfg: Config, image: Path | None, save: bool, retries: int | No
             problem = recon.note
             unknown = stamp(Record(ts, None, "unknown_digit", problem, str(saved)))
             unknown.digits_detail = digits_detail_json(reading)
+            unknown.cells = save_strip(_decimal_part(cfg, image, reading, decimal_layout, decimal_image))
             record(unknown)
             log.warning("OCR 交叉檢查：%s", problem)
             return Outcome("unknown_digit", now, text=text, last=last, image=saved, reading=reading,
@@ -242,6 +251,7 @@ def _take_reading(cfg: Config, image: Path | None, save: bool, retries: int | No
         hint = f"（{inferred.reason}）" if inferred and inferred.candidates else ""
         unknown = stamp(Record(ts, None, "unknown_digit", f"讀到 {text}{hint}", str(saved)))
         unknown.digits_detail = digits_detail_json(reading)
+        unknown.cells = save_strip(_decimal_part(cfg, image, reading, decimal_layout, decimal_image))
         record(unknown)
         return Outcome("unknown_digit", now, text=text, last=last, image=saved, reading=reading,
                        problem=f"有數字不確定：{text}{hint}", align=aligned)
@@ -254,11 +264,7 @@ def _take_reading(cfg: Config, image: Path | None, save: bool, retries: int | No
             ocr_note = f"{ocr_note}；{dec_ocr_note}" if ocr_note else dec_ocr_note
             log.info("OCR 交叉檢查：%s", dec_ocr_note)
     stored_value, decimals = decimal_storage(value, dec)
-    cells = ""
-    if dec is not None and save:
-        strip = counter_crop(oriented(work, reading), layout, decimal_layout)
-        cells = save_cells(dec, cfg.data_dir / "decimal_cells", f"{now:%Y%m%d_%H%M%S}",
-                           strip_override=strip)
+    cells = save_strip(dec)
 
     # 4. 合理性檢查（和上一筆確認過的讀數比，依過去用量算出合理範圍）
     new = Record(ts, value, "", value=stored_value, decimals=decimals, cells=cells)

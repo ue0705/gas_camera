@@ -20,7 +20,7 @@ from .decimals import decimal_templates
 from .learn import forget
 from .reading import take_reading
 from .storage import (Record, all_htgas_bills, all_records, htgas_sync_status, get_record,
-                      last_htgas_submit, last_ok_record, latest_with_cells,
+                      last_htgas_submit, last_ok_record, last_shot_time, latest_with_cells,
                       set_decimals, set_status)
 
 log = logging.getLogger("gas_bot")
@@ -260,8 +260,8 @@ def decimal_payload(cfg: Config) -> dict:
     if recent:
         r = recent[0]
         latest = {"id": r.id, "time": r.time, "cells": r.cells, "decimals": r.decimals, "status": r.status,
-                  "display": r.display, "reading": r.reading}
-    return {"enabled": True, "read_digits": cfg.decimal.read_digits, "counts": t.count(),
+                  "display": r.display, "reading": r.reading, "note": r.note}
+    return {"enabled": True, "shot_time": last_shot_time(cfg.data_dir), "read_digits": cfg.decimal.read_digits, "counts": t.count(),
             "missing": [d for d in range(10) if d not in t.samples], "latest": latest}
 
 
