@@ -15,7 +15,7 @@ from datetime import datetime, timedelta
 
 from .config import Config, load_section
 from .reading import Outcome, take_reading
-from .storage import latest_slot_reading, schedule_reading_times
+from .storage import boost_running, latest_slot_reading, schedule_reading_times
 
 log = logging.getLogger("gas_bot")
 SOURCE = "schedule"
@@ -277,13 +277,21 @@ class DailyScheduler(threading.Thread):
             log.info("排程：這個時段只有 %d 分鐘，重試收到 %d 次（含第一次），避免跨到下一筆",
                      slot_sec // 60, attempts)
 
+        tried = False
+
         def take() -> Outcome:
+            nonlocal tried
+            tried = True
             return take_reading(self.cfg, source=SOURCE)
+
+        def stop() -> bool:
+            # 連續讀取每分鐘都在讀，這個時段的重試沒有意義；第一次還是照讀
+            return self._stop_retries or (tried and boost_running(self.cfg.data_dir))
 
         self._stop_retries = False
         out = execute_slot(attempts=attempts, retry_interval_sec=self.retry_interval_sec, slot_end=end,
                            take=take, sleep=self._sleep, now=datetime.now, capture_sec=self.capture_budget,
-                           stop=lambda: self._stop_retries)
+                           stop=stop)
         streak = 0 if (out is not None and (out.ok or out.status in ("pending", "suspect"))) else self._streak(start, end)
         return ScheduledRun(out, start, end, skipped=False, failure_streak=streak)
 

@@ -1168,7 +1168,7 @@ $("boostBtn").addEventListener("click", async () => {
 });
 $("boostStop").addEventListener("click", async () => {
   const b = $("boostStop");
-  b.disabled = true; $("toast").textContent = "等這一筆讀完就結束…";
+  b.disabled = true; $("toast").textContent = "再讀最後一筆就結束，並算出小計…";
   try {
     const r = await (await fetch("/api/boost/stop", { method: "POST" })).json();
     $("toast").textContent = r.error || "✓ 已結束，小計在讀數紀錄最上面";

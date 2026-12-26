@@ -1,8 +1,9 @@
 """連續讀取（儀表板「連續讀 30 分鐘」）：每分鐘一筆、共 30 筆，結束時算出這段的用量和氣費。
 
 全程不用人確認：
-- 一筆讀不全，或跟這次連續讀取的上一筆接不上，就在同一分鐘內重拍。多半是數字剛好轉到一半，隔幾秒就好。
-  同一分鐘只留一筆，重拍前那幾次不留在讀數紀錄。
+- 中間的筆數讀不好不重拍，一分鐘後就有下一筆。只有第一筆和最後一筆會重拍，因為小計就是這兩筆相減。
+  多半是數字剛好轉到一半，隔幾秒就好。重拍前那幾次不留在讀數紀錄。
+- 提早結束時，當場再讀一筆當最後一筆，用量才會算到按下去的那一刻。
 - 結束時整串一起看：瓦斯表只會往前走、速度也有上限，挑出彼此接得上的最長一串。
   接不上的是讀錯，標成誤讀；前後兩筆度數相同時，中間沒讀到的就是同一個度數，直接補上。
 - 小計 = 接得上的最後一筆 − 第一筆，所以中間有幾筆沒讀到也不影響。
@@ -27,7 +28,7 @@ log = logging.getLogger("gas_bot")
 SOURCE = "boost"
 SHOTS = 30
 INTERVAL_SEC = 60
-MAX_ATTEMPTS = 4        # 同一分鐘最多拍幾次（正常一次約 5 秒）
+MAX_ATTEMPTS = 4        # 第一筆、最後一筆最多拍幾次（正常一次約 5 秒）
 RETRY_WAIT_SEC = 4      # 重拍前等幾秒，讓數字轉過去
 ATTEMPT_WINDOW_SEC = 40  # 這一分鐘過了這麼久就不再重拍
 CAPTURE_TIMEOUT_SEC = 20  # 比平常短：卡住的串流不能吃掉後面好幾分鐘
@@ -200,11 +201,12 @@ class Booster:
         try:
             for seq in range(1, self.shots + 1):
                 if self._stop.wait(max(0.0, begin + (seq - 1) * self.interval_sec - time.monotonic())):
+                    self._safe_one(boost_id, seq, prev, MAX_ATTEMPTS)  # 提早結束：補一筆收尾
                     break
-                try:
-                    prev = self._one(boost_id, seq, prev) or prev
-                except Exception:  # noqa: BLE001 — 一筆出錯不能讓整串停掉
-                    log.exception("連續讀取：第 %d 筆發生錯誤", seq)
+                attempts = MAX_ATTEMPTS if seq in (1, self.shots) else 1
+                got = self._safe_one(boost_id, seq, prev, attempts)
+                if got and (prev is None or fits(*prev, *got)):  # 接不上的不當下一筆的比較基準
+                    prev = got
         finally:
             try:
                 settle(self.cfg, boost_id)
@@ -213,12 +215,21 @@ class Booster:
             finish_boost(self.cfg.data_dir, boost_id, "stopped" if self._stop.is_set() else "done")
             log.info("連續讀取：結束，小計 %s", subtotal(load_shots(self.cfg, boost_id), None))
 
-    def _one(self, boost_id: int, seq: int, prev: tuple[datetime, float] | None) -> tuple[datetime, float] | None:
-        """這一分鐘的一筆，讀不好就重拍。回傳 (時間, 度數)，沒讀到就 None。"""
+    def _safe_one(self, boost_id: int, seq: int, prev: tuple[datetime, float] | None,
+                  attempts: int) -> tuple[datetime, float] | None:
+        try:
+            return self._one(boost_id, seq, prev, attempts)
+        except Exception:  # noqa: BLE001 — 一筆出錯不能讓整串停掉
+            log.exception("連續讀取：第 %d 筆發生錯誤", seq)
+            return None
+
+    def _one(self, boost_id: int, seq: int, prev: tuple[datetime, float] | None,
+             attempts: int) -> tuple[datetime, float] | None:
+        """讀一筆，最多拍 attempts 次。回傳 (時間, 度數)，沒讀到就 None。"""
         t0 = time.monotonic()
         kept: Outcome | None = None
         doubted: float | None = None  # 上一次重拍前讀到、但跟前一筆接不上的度數
-        for attempt in range(1, MAX_ATTEMPTS + 1):
+        for attempt in range(1, attempts + 1):
             out = self.take(self.cfg, retries=0, source=SOURCE)
             value = raw_number(raw_text(out))
             good = value is not None and (
@@ -230,15 +241,14 @@ class Booster:
                 self._discard(worse)
             else:
                 kept = out
-            if good or attempt == MAX_ATTEMPTS or time.monotonic() - t0 > ATTEMPT_WINDOW_SEC:
+            if good or attempt == attempts or time.monotonic() - t0 > ATTEMPT_WINDOW_SEC:
                 break
             log.info("連續讀取：第 %d 筆讀到 %s，重拍", seq, raw_text(out) or out.text or out.status)
             if value is not None:  # 接不上的不能留著，不然重拍那次會被拿去跟它比
                 doubted = value
                 self._discard(out)
                 kept = None if kept is out else kept
-            if self._stop.wait(self.retry_wait_sec):
-                break
+            time.sleep(self.retry_wait_sec)
         if kept is None or kept.record_id is None:
             return None
         raw = raw_text(kept)

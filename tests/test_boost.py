@@ -1,16 +1,19 @@
 """連續讀取：重拍、整串判斷、小計。"""
 
 import tempfile
+import threading
 import unittest
 from dataclasses import replace
 from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
 from gas_meter.boost import Booster, boost_payload, longest_chain
 from gas_meter.config import load_config
 from gas_meter.dashboard import Services, create_dashboard
 from gas_meter.reading import Outcome
+from gas_meter.scheduler import DailyScheduler
 from gas_meter.storage import (Record, add_boost, all_records, append_record, edit_record, list_boosts,
                                set_status)
 
@@ -64,24 +67,24 @@ class BoostTests(unittest.TestCase):
         self.assertEqual((t["used"], t["minutes"], t["good"]), (0.58, 29, 30))
         self.assertAlmostEqual(t["cost"], round(0.58 * t["price"], 1))
 
-    def test_partial_read_is_retaken_and_only_one_row_kept(self):
-        self.run_boost([["1537.52"], ["1537.5?", "fail", "1537.53"], ["1537.55"]])
-        self.assertEqual(self.rows(), [("1537.52", "ok"), ("1537.53", "ok"), ("1537.55", "ok")])
+    def test_only_first_and_last_are_retaken(self):
+        self.run_boost([["1537.5?", "fail", "1537.52"], ["1537.5?"], ["1537.5?", "1537.55"]])
+        self.assertEqual(self.rows(), [("1537.52", "ok"), ("1537.5?", "unknown_digit"), ("1537.55", "ok")])
 
     def test_going_backwards_is_retaken(self):
-        self.run_boost([["1537.47"], ["1537.45", "1537.48"], ["1537.50"]])
-        self.assertEqual([d for d, _ in self.rows()], ["1537.47", "1537.48", "1537.50"])
+        self.run_boost([["1537.47"], ["1537.45"], ["1537.44", "1537.50"]])
+        self.assertEqual(self.rows(), [("1537.47", "ok"), ("1537.45", "rejected"), ("1537.50", "ok")])
 
     def test_wrong_first_reading_is_dropped_from_the_subtotal(self):
         # 第一筆 .36 讀成 .56：後面每一筆都比它小，錯的是第一筆
-        p = self.run_boost([["1537.56"], ["1537.36", "1537.36"], ["1537.38"], ["1537.40"]],
+        p = self.run_boost([["1537.56"], ["1537.36"], ["1537.38"], ["1537.40", "1537.40"]],
                            status={"1537.36": "suspect", "1537.38": "suspect", "1537.40": "suspect"})
         self.assertEqual(self.rows(), [("1537.56", "rejected"), ("1537.36", "ok"), ("1537.38", "ok"), ("1537.40", "ok")])
         t = next(iter(p["sums"].values()))["subtotal"]
         self.assertEqual((t["used"], t["from_seq"], t["to_seq"]), (0.04, 2, 4))
 
     def test_unread_minute_between_equal_readings_is_filled(self):
-        p = self.run_boost([["1536.99"], ["1536.9?"] * 4, ["1536.99"], ["1537.0?"] * 4])
+        p = self.run_boost([["1536.99"], ["1536.9?"], ["1536.99"], ["1537.0?"] * 4])
         self.assertEqual(self.rows()[1], ("1536.99", "ok"))
         self.assertEqual(self.rows()[3], ("1537.0?", "unknown_digit"))
         self.assertEqual(next(iter(p["sums"].values()))["subtotal"]["used"], 0)
@@ -105,6 +108,40 @@ class BoostTests(unittest.TestCase):
         p = self.run_boost([["fail"] * 4, ["fail"] * 4])
         self.assertIsNone(next(iter(p["sums"].values()))["subtotal"])
         self.assertEqual(len(self.rows()), 2)
+
+    def test_stop_early_reads_one_more_and_sums(self):
+        texts = iter(["1537.36", "1537.4?", "1537.40"])  # 第一筆，然後按提早結束：收尾那筆重拍一次
+
+        def take(cfg, retries=None, source=""):
+            whole, dec = next(texts).split(".")
+            t = datetime.now()
+            full = "?" not in dec
+            rid = append_record(self.data, Record(t.isoformat(timespec="seconds"), int(whole),
+                                                  "ok" if full else "unknown_digit", source=source, decimals=dec,
+                                                  value=float(f"{whole}.{dec}") if full else None))
+            first.set()
+            return Outcome("ok", t, int(whole), decimals=dec, decimal_reading=SimpleNamespace(text=dec), record_id=rid)
+
+        first = threading.Event()
+        b = Booster(self.cfg, take=take, interval_sec=60, retry_wait_sec=0)
+        with patch("gas_meter.boost.MAX_PER_MIN", 1000), patch("gas_meter.boost.TOL", 0.03):
+            b.start()
+            first.wait(5)
+            b.stop()
+            b.join(10)
+            info = next(iter(boost_payload(self.cfg)["sums"].values()))
+        self.assertEqual((info["state"], info["kept"], info["subtotal"]["used"]), ("stopped", 2, 0.04))
+
+    def test_hourly_reads_once_without_retry_during_boost(self):
+        add_boost(self.data, 30, None)
+        s = DailyScheduler(self.cfg)
+        s._sleep = lambda _: None
+        start = datetime.now().replace(minute=0, second=0, microsecond=0)
+        with patch("gas_meter.scheduler.take_reading",
+                   return_value=Outcome("capture_failed", start)) as take, \
+                patch("gas_meter.scheduler.retry_would_overlap", return_value=False):
+            s._execute(start, start + timedelta(hours=1))
+        self.assertEqual(take.call_count, 1)
 
     def test_flow_limit(self):
         pts = [(T0 + timedelta(minutes=i), v) for i, v in enumerate([1.00, 1.03, 1.86, 1.08])]

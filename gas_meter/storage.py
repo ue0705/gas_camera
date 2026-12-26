@@ -543,6 +543,10 @@ def list_boosts(data_dir: Path, limit: int = 20) -> list[dict]:
     return [dict(r) for r in rows]
 
 
+def boost_running(data_dir: Path) -> bool:
+    return any(b["state"] == "running" for b in list_boosts(data_dir, 1))
+
+
 def boost_rows(data_dir: Path, boost_id: int) -> list[tuple[int, Record, str]]:
     """一次連續讀取的 (第幾筆, 讀數, 畫面讀到的度數)。被刪掉的讀數不會出現。"""
     with _lock:
