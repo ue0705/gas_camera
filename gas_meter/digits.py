@@ -248,12 +248,14 @@ def _score_glyph(search: np.ndarray, tmpl: np.ndarray, resize: bool) -> float:
     return max(scores)
 
 
-def _match_cell(search: np.ndarray, templates: Templates) -> DigitMatch:
+def _match_cell(search: np.ndarray, templates: Templates, score_own=None) -> DigitMatch:
+    """score_own：和自己這組樣本怎麼算分（小數用）；沒給、或借用另一組樣本時用 _score_glyph。"""
     best: dict[int, tuple[float, bool]] = {}
 
     def consider(digit: int, samples: list[np.ndarray], fallback: bool) -> None:
         for sample in samples:
-            score = _score_glyph(search, sample, resize=fallback)
+            score = (score_own(search, sample) if score_own and not fallback
+                     else _score_glyph(search, sample, resize=fallback))
             if score < 0:
                 continue
             prev = best.get(digit)
