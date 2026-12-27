@@ -17,7 +17,7 @@ import numpy as np
 
 from .capture import FRAME_W
 from .config import DecimalLayout
-from .digits import TEMPLATE_INSET, DigitMatch, Templates, _match_cell, score_ok
+from .digits import TEMPLATE_INSET, DigitMatch, Templates, _match_cell, _ncc, _score_glyph, score_ok
 
 log = logging.getLogger("gas_bot")
 
@@ -83,6 +83,21 @@ def _search_cell(gray: np.ndarray, layout: DecimalLayout, i: int) -> np.ndarray:
     return _enhance(cv2.resize(crop, size, interpolation=cv2.INTER_CUBIC))
 
 
+def _score_inner(search: np.ndarray, sample: np.ndarray) -> float:
+    """只比窗子裡面的字，窗框和外面的白底不算。
+
+    每一格的窗框都一樣，算進去會讓每個數字都很像（3 和 5 只差 0.04）；
+    攝影機換角度後窗框位置又不同，同一個數字反而不像。
+    實測（v0.27.1，594 格）：有把握的 574 → 591，沒有認錯。
+    """
+    pad = (search.shape[0] - CELL_H) // 2
+    if sample.shape != (CELL_H, CELL_W) or pad < 0:
+        return _score_glyph(search, sample, resize=True)
+    # 樣本取中間的字，在比它大一圈的範圍裡找位置（上下 3、左右 2 像素）
+    inner = search[pad + 5:pad + CELL_H - 3, pad + 6:pad + CELL_W - 6]
+    return _ncc(inner, sample[8:CELL_H - 6, 8:CELL_W - 8])
+
+
 def read_decimals(full_bgr: np.ndarray, layout: DecimalLayout, templates: Templates,
                   rotated: bool = False) -> DecimalReading:
     gray = cv2.cvtColor(full_bgr, cv2.COLOR_BGR2GRAY) if full_bgr.ndim == 3 else full_bgr
@@ -92,7 +107,7 @@ def read_decimals(full_bgr: np.ndarray, layout: DecimalLayout, templates: Templa
     n = layout.read_digits
     search = [_search_cell(gray, layout, i) for i in range(n)]
     cells = [sc[pad:-pad, pad:-pad].copy() for sc in search]
-    matches = [_match_cell(sc, templates) for sc in search]
+    matches = [_match_cell(sc, templates, _score_inner) for sc in search]
     for i, m in enumerate(matches):
         if m.fallback and m.digit is not None:
             log.info("小數第 %d 位沒有小數樣本，用整數樣本後備認成 %s（%.2f）", i + 1, m.digit, m.score)
