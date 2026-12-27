@@ -9,7 +9,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from gas_meter.boost import Booster, boost_payload, longest_chain
+from gas_meter.boost import MAX_SHOTS, Booster, boost_payload, longest_chain
 from gas_meter.config import load_config
 from gas_meter.dashboard import Services, create_dashboard
 from gas_meter.reading import Outcome
@@ -131,6 +131,61 @@ class BoostTests(unittest.TestCase):
             b.join(10)
             info = next(iter(boost_payload(self.cfg)["sums"].values()))
         self.assertEqual((info["state"], info["kept"], info["subtotal"]["used"]), ("stopped", 2, 0.04))
+
+    def fake_take(self, hook=None):
+        """每筆多 0.01 度；hook(第幾筆) 在讀那筆的時候呼叫。"""
+        self.count = 0
+
+        def take(cfg, retries=None, source=""):
+            self.count += 1
+            t = T0 + timedelta(minutes=self.count)
+            value = round(1537 + 0.01 * self.count, 2)
+            whole, dec = f"{value:.2f}".split(".")
+            rid = append_record(self.data, Record(t.isoformat(timespec="seconds"), int(whole), "ok", source=source,
+                                                  decimals=dec, value=value))
+            if hook:
+                hook(self.count)
+            return Outcome("ok", t, int(whole), decimals=dec, decimal_reading=SimpleNamespace(text=dec), record_id=rid)
+        return take
+
+    def test_extend_adds_a_round_and_keeps_one_subtotal(self):
+        got = []
+        # 第 2 筆時加一次；第 60 筆（原本的最後一筆）正在讀時再加一次
+        b = Booster(self.cfg, interval_sec=0, retry_wait_sec=0,
+                    take=self.fake_take(lambda n: got.append(b.extend()) if n in (2, 60) else None))
+        b.start()
+        b.join(60)
+        self.assertEqual((got, self.count), ([60, 90], 90))
+        self.assertIsNone(b.extend())  # 已經結束
+        sums = list(boost_payload(self.cfg)["sums"].values())
+        self.assertEqual(len(sums), 1)
+        self.assertEqual((sums[0]["planned"], sums[0]["state"], sums[0]["subtotal"]["used"]), (90, "done", 0.89))
+
+    def test_extend_stops_at_six_hours(self):
+        got = []
+        b = Booster(self.cfg, interval_sec=0, retry_wait_sec=0,
+                    take=self.fake_take(lambda n: got.extend(b.extend() for _ in range(13)) if n == 1 else None))
+        b.start()
+        b.join(120)
+        self.assertEqual(got, [*range(60, 361, 30), None, None])
+        self.assertEqual(self.count, MAX_SHOTS)
+        self.assertEqual(next(iter(boost_payload(self.cfg)["sums"].values()))["subtotal"]["used"], 3.59)
+
+    def test_pressing_the_button_again_extends(self):
+        self.assertIsNotNone(self.cfg.decimal)
+        real = Booster(self.cfg, take=self.fake_take(), interval_sec=60, retry_wait_sec=0)
+        with patch("gas_meter.dashboard.Booster", return_value=real):
+            web = create_dashboard(self.cfg, Services(cfg=self.cfg)).test_client()
+        try:
+            self.assertEqual(web.post("/api/boost").get_json()["planned"], 30)
+            for planned in range(60, 361, 30):
+                self.assertEqual(web.post("/api/boost").get_json()["planned"], planned)
+            self.assertEqual(web.post("/api/boost").status_code, 409)
+            self.assertEqual(web.get("/api/boost").get_json()["running"]["planned"], 360)
+        finally:
+            real.stop()
+            real.join(10)
+        self.assertEqual(real.extend(), None)
 
     def test_hourly_reads_once_without_retry_during_boost(self):
         add_boost(self.data, 30, None)

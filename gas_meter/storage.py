@@ -86,7 +86,7 @@ CREATE TABLE IF NOT EXISTS boosts (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     started_at  TEXT NOT NULL,
     finished_at TEXT NOT NULL DEFAULT '',
-    planned     INTEGER NOT NULL,            -- 預計幾筆
+    planned     INTEGER NOT NULL,            -- 預計幾筆（進行中可以加）
     state       TEXT NOT NULL,               -- running / done / stopped / interrupted
     price       REAL                         -- 開始當下的每度單價
 );
@@ -522,6 +522,14 @@ def finish_boost(data_dir: Path, boost_id: int, state: str) -> None:
         con = connect(data_dir)
         with con:
             con.execute("UPDATE boosts SET state = ?, finished_at = ? WHERE id = ?", (state, now_iso(), boost_id))
+        con.close()
+
+
+def set_boost_planned(data_dir: Path, boost_id: int, planned: int) -> None:
+    with _lock:
+        con = connect(data_dir)
+        with con:
+            con.execute("UPDATE boosts SET planned = ? WHERE id = ?", (planned, boost_id))
         con.close()
 
 

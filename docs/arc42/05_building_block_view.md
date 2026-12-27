@@ -99,7 +99,7 @@ flowchart LR
 | `data/latest.jpg`、`latest_full.jpg` | 最新截圖（1280x720 / 原始解析度） | ❌ |
 | `data/unknown/`、`pending/`、`rejected/` | 有問題的截圖 | ❌ |
 | `data/learned/` | 自動學新數字時的截圖（事後檢查用） | ❌ |
-| `data/decimal_cells/` | 每次讀數的小數格增強圖（教數字用，保留最近 300 次） | ❌ |
+| `data/decimal_cells/` | 每次讀數的小數格增強圖（教數字用，保留最近 1000 次） | ❌ |
 | `data/gas.log` | 執行紀錄（1 MB × 3 輪替） | ❌ |
 
 ### 資料表

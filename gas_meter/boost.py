@@ -1,4 +1,5 @@
 """連續讀取（儀表板「連續讀 30 分鐘」）：每分鐘一筆、共 30 筆，結束時算出這段的用量和氣費。
+進行中再按一次就多 30 筆，最多 360 筆（6 小時），整段算一個小計。
 
 全程不用人確認：
 - 中間的筆數讀不好不重拍，一分鐘後就有下一筆。只有第一筆和最後一筆會重拍，因為小計就是這兩筆相減。
@@ -21,12 +22,13 @@ from .config import Config
 from .learn import forget
 from .reading import Outcome, take_reading
 from .storage import (Record, add_boost, add_boost_shot, boost_rows, delete_record, finish_boost, list_boosts,
-                      prior_ok_before, settle_record)
+                      prior_ok_before, set_boost_planned, settle_record)
 
 log = logging.getLogger("gas_bot")
 
 SOURCE = "boost"
-SHOTS = 30
+SHOTS = 30              # 按一次幾筆
+MAX_SHOTS = 360         # 加到最多幾筆（6 小時）
 INTERVAL_SEC = 60
 MAX_ATTEMPTS = 4        # 第一筆、最後一筆最多拍幾次（正常一次約 5 秒）
 RETRY_WAIT_SEC = 4      # 重拍前等幾秒，讓數字轉過去
@@ -57,11 +59,25 @@ def fits(t0: datetime, v0: float, t1: datetime, v1: float) -> bool:
 
 def longest_chain(points: list[tuple[datetime, float]]) -> list[int]:
     """彼此接得上的最長一串，回傳索引。"""
-    best: list[list[int]] = []
-    for i, (t, v) in enumerate(points):
-        prev = max((best[j] for j in range(i) if fits(*points[j], t, v)), key=len, default=[])
-        best.append(prev + [i])
-    return max(best, key=len, default=[])
+    # 最多 360 筆、每 10 秒算一次：先把時間換成分鐘，只記長度和前一筆，不要每步複製整串
+    pts = [((t - points[0][0]).total_seconds() / 60, v) for t, v in points]
+    size: list[int] = []
+    back: list[int] = []
+    for i, (t, v) in enumerate(pts):
+        n, p = 0, -1
+        for j in range(i):
+            if size[j] > n:
+                tj, vj = pts[j]
+                if -TOL <= v - vj <= MAX_PER_MIN * max(0.0, t - tj) + 2 * TOL:  # 同 fits()
+                    n, p = size[j], j
+        size.append(n + 1)
+        back.append(p)
+    i = max(range(len(size)), key=size.__getitem__, default=-1)
+    chain = []
+    while i >= 0:
+        chain.append(i)
+        i = back[i]
+    return chain[::-1]
 
 
 @dataclass
@@ -147,7 +163,7 @@ def boost_payload(cfg: Config) -> dict:
             running = info
         elif shots:
             sums[shots[-1].rec.id] = info
-    return {"enabled": cfg.decimal is not None, "running": running, "sums": sums}
+    return {"enabled": cfg.decimal is not None, "running": running, "sums": sums, "step": SHOTS, "max": MAX_SHOTS}
 
 
 class Booster:
@@ -158,6 +174,9 @@ class Booster:
         self.cfg = replace(cfg, timeout_sec=min(cfg.timeout_sec, CAPTURE_TIMEOUT_SEC))
         self.take, self.shots, self.interval_sec, self.retry_wait_sec = take, shots, interval_sec, retry_wait_sec
         self._lock = threading.Lock()
+        self._boost_id = 0
+        self._planned = 0       # 這次預計幾筆，進行中可以加
+        self._closing = False   # 最後一筆讀完、正在收尾，不能再加
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
 
@@ -178,11 +197,30 @@ class Booster:
             if self.running:
                 return False
             self._stop.clear()
+            self._planned, self._closing = self.shots, False
             bill = load_billing()
             boost_id = add_boost(self.cfg.data_dir, self.shots, bill.price if bill else None)
             self._thread = threading.Thread(target=self._run, args=(boost_id,), daemon=True, name="boost")
+            self._boost_id = boost_id
             self._thread.start()
             return True
+
+    def extend(self) -> int | None:
+        """進行中再加一輪，回傳加完預計幾筆。已經到上限、或正在收尾就回 None。"""
+        with self._lock:
+            if not self.running or self._closing or self._stop.is_set() or self._planned >= MAX_SHOTS:
+                return None
+            planned = min(MAX_SHOTS, self._planned + self.shots)
+            set_boost_planned(self.cfg.data_dir, self._boost_id, planned)
+            self._planned = planned
+        log.info("連續讀取：加時，共 %d 筆", planned)
+        return planned
+
+    def _has_next(self, seq: int) -> bool:
+        """還有沒有第 seq 筆。沒有就鎖住不能再加，避免加了卻沒人讀。"""
+        with self._lock:
+            self._closing = seq > self._planned
+            return not self._closing
 
     def stop(self) -> bool:
         if not self.running:
@@ -199,11 +237,13 @@ class Booster:
         begin = time.monotonic()
         prev: tuple[datetime, float] | None = None
         try:
-            for seq in range(1, self.shots + 1):
+            seq = 0
+            while self._has_next(seq + 1):
+                seq += 1
                 if self._stop.wait(max(0.0, begin + (seq - 1) * self.interval_sec - time.monotonic())):
                     self._safe_one(boost_id, seq, prev, MAX_ATTEMPTS)  # 提早結束：補一筆收尾
                     break
-                attempts = MAX_ATTEMPTS if seq in (1, self.shots) else 1
+                attempts = MAX_ATTEMPTS if seq in (1, self._planned) else 1
                 got = self._safe_one(boost_id, seq, prev, attempts)
                 if got and (prev is None or fits(*prev, *got)):  # 接不上的不當下一筆的比較基準
                     prev = got
