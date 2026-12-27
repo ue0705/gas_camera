@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>家庭數位孿生計劃</title>
+<title>Home Digital Twin</title>
 <script>
   document.documentElement.dataset.theme = localStorage.getItem("gas-theme") === "light" ? "light" : "dark";
 </script>
@@ -51,7 +51,7 @@
   nav.side .brand {
     font-size: 15px;
     font-weight: 700;
-    letter-spacing: .04em;
+    white-space: nowrap;
     color: var(--accent);
     padding: 4px 10px 12px;
   }
@@ -98,7 +98,7 @@
 <body>
 <div class="shell">
   <nav class="side" id="nav">
-    <div class="brand">家庭數位孿生計劃</div>
+    <div class="brand">Home Digital Twin</div>
     <button type="button" data-src="/dashboard" class="active"><span class="emoji">🔥</span>瓦斯</button>
   </nav>
   <main class="view"><iframe id="frame" src="/dashboard" title="瓦斯小幫手"></iframe></main>
