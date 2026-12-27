@@ -558,7 +558,7 @@
     <div class="actions">
       <span class="muted" id="updated"></span>
       <button class="btn primary" id="readNow"><svg class="ico" aria-hidden="true"><use href="#i-refresh"/></svg>立即讀取一次</button>
-      <button class="btn" id="boostBtn" title="每分鐘讀一次，共 30 筆，最後算出這段時間的用量和費用"><svg class="ico" aria-hidden="true"><use href="#i-clock"/></svg>連續讀 30 分鐘</button>
+      <button class="btn" id="boostBtn" title="每分鐘讀一次，共 30 筆，最後算出這段時間的用量和費用。進行中再按一次多 30 分鐘，最多 360 分鐘"><svg class="ico" aria-hidden="true"><use href="#i-clock"/></svg><span id="boostBtnText">連續讀 30 分鐘</span></button>
       <a class="btn" href="/export.csv"><svg class="ico" aria-hidden="true"><use href="#i-download"/></svg>下載 CSV</a>
       <a class="btn" href="/logs"><svg class="ico" aria-hidden="true"><use href="#i-list"/></svg>執行紀錄</a>
       <button class="btn" id="themeBtn" type="button"></button>
@@ -1134,7 +1134,9 @@ function renderBoost() {
   const b = DATA.boost || {};
   const run = b.running;
   $("boostBtn").hidden = !b.enabled;
-  $("boostBtn").disabled = Boolean(run);
+  const full = Boolean(run) && run.planned >= b.max;
+  $("boostBtn").disabled = full;
+  $("boostBtnText").textContent = !run ? `連續讀 ${b.step} 分鐘` : full ? `已到上限 ${b.max} 分鐘` : `再加 ${b.step} 分鐘`;
   $("boostCard").hidden = !run;
   if (!run) return;
   $("boostTitle").textContent = `連續讀取中：${run.done} / ${run.planned} 筆`;
@@ -1147,8 +1149,8 @@ async function pollBoost() {
   try {
     const was = DATA.boost.running;
     const now = await (await fetch("/api/boost", { cache: "no-store" })).json();
-    if (now.running?.done === was.done) return;
-    await load();  // 多了一筆，或剛結束：整頁更新
+    if (now.running?.done === was.done && now.running.planned === was.planned) return;
+    await load();  // 多了一筆、加了時間，或剛結束：整頁更新
     if (!now.running) {
       const t = now.sums[Math.max(...Object.keys(now.sums).map(Number))]?.subtotal;
       $("toast").textContent = t ? `✓ 連續讀取結束：用了 ${sumText(t)}` : "連續讀取結束，算不出小計";
@@ -1160,7 +1162,7 @@ $("boostBtn").addEventListener("click", async () => {
   $("boostBtn").disabled = true;
   try {
     const r = await (await fetch("/api/boost", { method: "POST" })).json();
-    $("toast").textContent = r.error || "✓ 開始連續讀取，每分鐘一筆，共 30 筆";
+    $("toast").textContent = r.error || (r.extended ? `✓ 已加時，這次共 ${r.planned} 分鐘` : `✓ 開始連續讀取 ${r.planned} 分鐘，每分鐘一筆；再按一次可以加時`);
   } catch (e) {
     $("toast").textContent = "開始失敗：" + e;
   }

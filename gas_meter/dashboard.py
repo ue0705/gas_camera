@@ -16,7 +16,7 @@ from . import BUILD_TIME, __version__
 from .config import Config, load_section, update_config
 from . import check
 from .billing import billing_payload, load_billing
-from .boost import Booster, boost_payload
+from .boost import MAX_SHOTS, Booster, boost_payload
 from .decimals import decimal_templates
 from .learn import forget
 from .reading import take_reading
@@ -544,12 +544,15 @@ def create_dashboard(cfg: Config, services: Services | None = None) -> Flask:
 
     @app.post("/api/boost")
     def boost_start():
-        """開始連續讀取：每分鐘一筆，共 30 筆，最後算小計。"""
+        """開始連續讀取：每分鐘一筆，共 30 筆，最後算小計。進行中再按就多 30 筆，最多 360 筆。"""
         if cfg.decimal is None:
             return jsonify({"error": "config.toml 沒有開啟小數辨識，算不出這麼短時間的用量"}), 400
-        if not booster.start():
-            return jsonify({"error": "已經在連續讀取了"}), 409
-        return jsonify({"ok": True})
+        if booster.start():
+            return jsonify({"ok": True, "planned": booster.shots, "extended": False})
+        planned = booster.extend()
+        if planned is None:
+            return jsonify({"error": f"沒有加：已經排滿 {MAX_SHOTS} 分鐘，或這次正在結束"}), 409
+        return jsonify({"ok": True, "planned": planned, "extended": True})
 
     @app.post("/api/boost/stop")
     def boost_stop():

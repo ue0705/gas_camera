@@ -99,11 +99,12 @@ def read_decimals(full_bgr: np.ndarray, layout: DecimalLayout, templates: Templa
     return DecimalReading(matches, cells, search, layout)
 
 
-def save_cells(reading: DecimalReading, folder: Path, stem: str, keep: int = 300,
+def save_cells(reading: DecimalReading, folder: Path, stem: str, keep: int = 1000,
                strip_override: np.ndarray | None = None) -> str:
     """存每一格的增強圖（教數字時用來建立樣本）和一張放大預覽圖。回傳檔名前綴。
 
     strip_override：有給的話，{stem}.png 就寫這張（通常是攝影機原始的整排數字切出來），
+    keep 要大於連續讀取一次最多的 360 筆，不然還沒讀完前面的放大圖就被清掉。
     儀表板讀數紀錄 thumb 直接看到 1 5 3 6 5 1 ? 完整機械輪，不是切散的增強格。
     沒給就 fallback 到用小數格拼接（舊行為）。
     """
