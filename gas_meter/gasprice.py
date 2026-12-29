@@ -183,6 +183,13 @@ def _record_success(state: dict) -> None:
     state["fail_notified"] = False
 
 
+def _record_kept_old(state: dict, error: str) -> None:
+    """價格異常：沿用舊價。不算連續失敗，也不清掉既有的失敗計數。"""
+    state["last_check_at"] = _now_iso()
+    state["last_ok"] = False
+    state["last_error"] = error
+
+
 def _record_failure(state: dict, error: str, webhook: str, old_price: float | None) -> None:
     now = _now_iso()
     today = now[:10]
@@ -222,18 +229,19 @@ def apply_parsed_price(parsed: ParsedPrice, *, today: date, config_path: Path,
     old_price = float(billing.get("price_per_m3", 0) or 0)
     old_since = str(billing.get("price_since", "") or "")
 
-    if not _price_ok(parsed.price):
-        _notify_bad_price(state, parsed.price, "超出合理範圍（5～30 元）", webhook, old_price)
-        _record_success(state)
-        return "out_of_range"
-
+    # 設定已和官網相同：即使單價看起來異常，也視為核對正常。
     if _same_price(old_price, parsed.price):
         _record_success(state)
         return "unchanged"
 
+    if not _price_ok(parsed.price):
+        _notify_bad_price(state, parsed.price, "超出合理範圍（5～30 元）", webhook, old_price)
+        _record_kept_old(state, f"官網單價 {parsed.price:.2f} 超出合理範圍")
+        return "out_of_range"
+
     if _change_too_big(old_price, parsed.price):
         _notify_bad_price(state, parsed.price, "一次變動超過 30%", webhook, old_price)
-        _record_success(state)
+        _record_kept_old(state, f"官網單價 {parsed.price:.2f} 一次變動超過 30%")
         return "change_too_big"
 
     if parsed.since > today:

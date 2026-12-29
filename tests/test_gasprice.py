@@ -16,6 +16,7 @@ from gas_meter.config import load_config
 from gas_meter.gasprice import (
     check_new_bills,
     check_price,
+    dashboard_fields,
     load_state,
     parse_latest_price,
     run_daily,
@@ -158,6 +159,110 @@ class UpdateRuleTests(unittest.TestCase):
         action = self._check(html=html)
         self.assertEqual(action, "change_too_big")
         self.assertEqual(self._billing()["price_per_m3"], 11.46)
+
+
+class AbnormalPriceStatusTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.cfg_path = self.root / "config.toml"
+        self.cfg_path.write_text(PROJECT_CONFIG.read_text(encoding="utf-8"), encoding="utf-8")
+        self.data = self.root / "data"
+        self.data.mkdir()
+        self.cfg = SimpleNamespace(data_dir=self.data)
+        self.notices = []
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _notify(self, webhook, content):
+        self.notices.append(content)
+
+    def _check(self, html):
+        with patch("gas_meter.gasprice._notify", side_effect=self._notify):
+            return check_price(
+                self.cfg, html=html, today=date(2026, 12, 29),
+                webhook="https://example.invalid/hook", config_path=self.cfg_path,
+            )
+
+    def _fields(self):
+        with patch("gas_meter.gasprice.auto_price_enabled", return_value=True):
+            return dashboard_fields(self.data)
+
+    def _set_price(self, price: float):
+        text = self.cfg_path.read_text(encoding="utf-8")
+        text = text.replace("price_per_m3 = 11.46", f"price_per_m3 = {price}")
+        self.cfg_path.write_text(text, encoding="utf-8")
+
+    def test_out_of_range_shows_keep_old_and_does_not_count_fail_streak(self):
+        save_state(self.data, {"fail_streak": 1, "fail_day": "2026-12-28", "last_ok": True,
+                               "last_check_at": "2026-12-28T12:00:00", "last_ok_at": "2026-12-28T12:00:00"})
+        html = _html().replace("一般、商業用戶 11.46元/度", "一般、商業用戶 99.00元/度")
+        self.assertEqual(self._check(html), "out_of_range")
+        state = load_state(self.data)
+        self.assertFalse(state.get("last_ok"))
+        self.assertEqual(state.get("fail_streak"), 1)
+        fields = self._fields()
+        self.assertTrue(fields["price_using_old"])
+        self.assertFalse(fields["price_check_ok"])
+        self.assertEqual(len(self.notices), 1)
+
+        self.assertEqual(self._check(html), "out_of_range")
+        self.assertEqual(len(self.notices), 1)
+        self.assertEqual(load_state(self.data).get("fail_streak"), 1)
+        self.assertTrue(self._fields()["price_using_old"])
+
+    def test_change_too_big_shows_keep_old_and_does_not_count_fail_streak(self):
+        save_state(self.data, {"fail_streak": 2, "fail_day": "2026-12-27", "last_ok": True,
+                               "last_check_at": "2026-12-27T12:00:00"})
+        html = _html().replace("一般、商業用戶 11.46元/度", "一般、商業用戶 20.00元/度")
+        self.assertEqual(self._check(html), "change_too_big")
+        state = load_state(self.data)
+        self.assertFalse(state.get("last_ok"))
+        self.assertEqual(state.get("fail_streak"), 2)
+        self.assertTrue(self._fields()["price_using_old"])
+        self.assertEqual(len(self.notices), 1)
+
+        self.assertEqual(self._check(html), "change_too_big")
+        self.assertEqual(len(self.notices), 1)
+        self.assertEqual(load_state(self.data).get("fail_streak"), 2)
+
+    def test_recovers_when_site_price_returns_to_normal(self):
+        bad = _html().replace("一般、商業用戶 11.46元/度", "一般、商業用戶 99.00元/度")
+        self.assertEqual(self._check(bad), "out_of_range")
+        self.assertTrue(self._fields()["price_using_old"])
+
+        self.assertEqual(self._check(_html()), "unchanged")
+        fields = self._fields()
+        self.assertFalse(fields["price_using_old"])
+        self.assertTrue(fields["price_check_ok"])
+        self.assertTrue(load_state(self.data).get("last_ok"))
+
+        huge = _html().replace("一般、商業用戶 11.46元/度", "一般、商業用戶 20.00元/度")
+        self.assertEqual(self._check(huge), "change_too_big")
+        self.assertTrue(self._fields()["price_using_old"])
+        self.assertEqual(self._check(_html()), "unchanged")
+        self.assertFalse(self._fields()["price_using_old"])
+        self.assertTrue(self._fields()["price_check_ok"])
+
+    def test_recovers_when_config_matches_site_price(self):
+        bad = _html().replace("一般、商業用戶 11.46元/度", "一般、商業用戶 99.00元/度")
+        self.assertEqual(self._check(bad), "out_of_range")
+        self.assertTrue(self._fields()["price_using_old"])
+
+        self._set_price(99.00)
+        self.assertEqual(self._check(bad), "unchanged")
+        fields = self._fields()
+        self.assertFalse(fields["price_using_old"])
+        self.assertTrue(fields["price_check_ok"])
+
+        self.cfg_path.write_text(PROJECT_CONFIG.read_text(encoding="utf-8"), encoding="utf-8")
+        huge = _html().replace("一般、商業用戶 11.46元/度", "一般、商業用戶 20.00元/度")
+        self.assertEqual(self._check(huge), "change_too_big")
+        self._set_price(20.00)
+        self.assertEqual(self._check(huge), "unchanged")
+        self.assertFalse(self._fields()["price_using_old"])
+        self.assertTrue(self._fields()["price_check_ok"])
 
     def test_fetch_error_keeps_old_price(self):
         def boom():
