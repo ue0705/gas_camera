@@ -222,6 +222,9 @@
     -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
   }
   .hero .label .ico { width: 17px; height: 17px; }
+  .hero .last { display: inline-flex; align-items: center; gap: 8px; margin-left: 6px; min-height: 32px; vertical-align: top; font-size: 14px; color: var(--hero-ink); }
+  .hero .last .when { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .hero .last:empty { display: none; }
   .hero .value {
     font-family: var(--font-round); font-size: clamp(56px, 7.4vw, 96px); font-weight: 700;
     line-height: 1; letter-spacing: -.01em; font-variant-numeric: tabular-nums;
@@ -315,7 +318,6 @@
     font-variant-numeric: tabular-nums; margin-top: 2px;
   }
   .tile .value small { font-size: 15px; font-weight: 600; color: var(--text-secondary); margin-left: 5px; }
-  .tile .value.is-status { font-size: 16px; margin-top: 8px; }
   .tile .sub { grid-column: 1 / -1; grid-row: 3; color: var(--text-secondary); font-size: 13px; margin-top: 6px; line-height: 1.45; }
 
   /* ---------- 瓦斯費 ---------- */
@@ -654,15 +656,16 @@
     </svg>
     <div class="hero-text">
       <div class="label"><svg class="ico" aria-hidden="true"><use href="#i-leaf"/></svg>目前度數</div>
+      <div class="last" id="tLast" aria-label="最近一次讀取"></div>
       <div class="value" id="tLatest">–</div>
       <div class="sub" id="tLatestSub"></div>
     </div>
   </section>
 
   <section class="tiles" aria-label="摘要">
-    <div class="card tile"><div class="label">近 7 天用量</div><span class="tile-ico" aria-hidden="true"><svg class="ico"><use href="#i-sprout"/></svg></span><div class="value" id="tWeek">–</div><div class="sub" id="tWeekSub"></div></div>
-    <div class="card tile"><div class="label">本月用量</div><span class="tile-ico sun" aria-hidden="true"><svg class="ico"><use href="#i-calendar"/></svg></span><div class="value" id="tMonth">–</div><div class="sub" id="tMonthSub"></div></div>
-    <div class="card tile"><div class="label">最近一次讀取</div><span class="tile-ico sky" aria-hidden="true"><svg class="ico"><use href="#i-camera"/></svg></span><div class="value is-status" id="tLast">–</div><div class="sub" id="tLastSub"></div></div>
+    <div class="card tile"><div class="label">過去 24 小時用量</div><span class="tile-ico sky" aria-hidden="true"><svg class="ico"><use href="#i-clock"/></svg></span><div class="value" id="tH24">–</div><div class="sub" id="tH24Sub"></div></div>
+    <div class="card tile"><div class="label">過去 7 天用量</div><span class="tile-ico" aria-hidden="true"><svg class="ico"><use href="#i-sprout"/></svg></span><div class="value" id="tD7">–</div><div class="sub" id="tD7Sub"></div></div>
+    <div class="card tile"><div class="label">過去 30 天用量</div><span class="tile-ico sun" aria-hidden="true"><svg class="ico"><use href="#i-calendar"/></svg></span><div class="value" id="tD30">–</div><div class="sub" id="tD30Sub"></div></div>
   </section>
 
   <section class="card" style="margin-bottom:16px" aria-labelledby="billTitle" id="billCard" hidden>
@@ -1078,32 +1081,31 @@ function render() {
     const intPart = dot >= 0 ? disp.slice(0, dot) : disp;
     const decPart = dot >= 0 ? disp.slice(dot) : "";
     $("tLatest").innerHTML = `${esc(intPart)}${decPart ? `<span class="frac">${esc(decPart)}</span>` : ""}<small>m³</small>`;
-    // 預設「讀取於 HH:MM」；若最新一筆嘗試更新但辨識不完整，改標「上次正確讀取 X・最新一次 Y 辨識需確認，沿用上次」
-    let sub;
+    // 時間和狀態是「最近一次讀取」；那次沒讀到完整度數時，下面註明大字是哪一次讀到的
+    const sub = [];
     if (s.last_attempt && s.last_attempt.time > s.latest.time && s.last_attempt.status !== "ok") {
-      sub = `上次正確讀取 ${fmtTime(s.latest.time)}・最新一次 ${fmtTime(s.last_attempt.time)} 辨識需確認，沿用上次`;
-    } else {
-      sub = "讀取於 " + fmtTime(s.latest.time);
+      sub.push(`度數沿用 ${fmtTime(s.latest.time)} 的讀數`);
     }
-    if (s.pending) sub += `・有 ${s.pending} 筆待確認`;
-    if (s.suspect) sub += `・有 ${s.suspect} 筆可疑`;
-    $("tLatestSub").textContent = sub;
+    if (s.pending) sub.push(`有 ${s.pending} 筆待確認`);
+    if (s.suspect) sub.push(`有 ${s.suspect} 筆可疑`);
+    $("tLatestSub").textContent = sub.join("・");
   }
-  const usageTile = (id, u, emptyText) => {
+  if (s.last_attempt) {
+    $("tLast").innerHTML = `<span class="when">${fmtTime(s.last_attempt.time)}</span>${statusHtml(s.last_attempt.status)}`;
+  }
+  const usageTile = (id, u, span) => {
     if (u) {
-      $(id).innerHTML = `${u.value}<small>m³</small>`;
-      $(id + "Sub").textContent = `從 ${fmtDay(u.since)} 起算` + (u.cost != null ? `・約 ${money(u.cost)}` : "");
+      $(id).innerHTML = `${u.value.toFixed(2)}<small>m³</small>`;
+      $(id + "Sub").textContent = `從 ${fmtTime(u.since)} 起算` + (u.cost != null ? `・約 ${money(u.cost)}` : "")
+        + (u.partial ? `・紀錄未滿 ${span}` : "");
     } else {
       $(id).textContent = "–";
-      $(id + "Sub").textContent = emptyText;
+      $(id + "Sub").textContent = `過去 ${span}的讀數不夠，算不出來`;
     }
   };
-  usageTile("tWeek", s.week, "要有 7 天前的紀錄才能計算");
-  usageTile("tMonth", s.month, "要有上個月底的紀錄才能計算");
-  if (s.last_attempt) {
-    $("tLast").innerHTML = statusHtml(s.last_attempt.status);
-    $("tLastSub").textContent = `${fmtTime(s.last_attempt.time)}・${SOURCE[s.last_attempt.source] || s.last_attempt.source || "—"}`;
-  }
+  usageTile("tH24", s.usage.h24, "24 小時");
+  usageTile("tD7", s.usage.d7, "7 天");
+  usageTile("tD30", s.usage.d30, "30 天");
   renderBoost();
   renderRows();
   renderDecimal();

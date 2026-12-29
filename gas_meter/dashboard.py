@@ -210,34 +210,52 @@ def trend_series(records: list[Record], points: list[DailyPoint], today: date | 
     return series
 
 
-def _value_on_or_before(points: list[DailyPoint], day: date) -> DailyPoint | None:
-    cands = [p for p in points if p.day <= day]
-    return cands[-1] if cands else None
+# 首頁用量卡：往回推固定長度，不用日曆的「月」，每個月 1 日才不會沒資料可看。
+# 值是（時間長度, 起點讀數最多可以比起點早多久）。
+USAGE_WINDOWS = {
+    "h24": (timedelta(hours=24), timedelta(hours=3)),
+    "d7": (timedelta(days=7), timedelta(days=1)),
+    "d30": (timedelta(days=30), timedelta(days=3)),
+}
 
 
-MAX_BASE_GAP_DAYS = 3  # 近 7 天 / 本月的起點讀數最多可以早幾天
+def rolling_usage(ok: list[Record], window: timedelta, max_early: timedelta, price: float | None,
+                  now: datetime) -> dict | None:
+    """最新讀數往回推 window 的用量。ok 要是依時間排好的完整成功讀數。
+
+    起點取離「最新讀數 − window」最近的一筆。每小時讀一次，前後會差幾秒，只取「之前」會多算一小時。
+    起點前那筆太早（例如手動補的帳單度數）就改用期間內第一筆，partial=True 表示紀錄不滿這段時間。
+    最新讀數本身已經比 window 還舊時回 None，不拿舊資料冒充「過去 24 小時」。
+    """
+    if not ok:
+        return None
+    latest = ok[-1]
+    end = datetime.fromisoformat(latest.time)
+    if now - end > window:
+        return None
+    start = end - window
+    timed = [(datetime.fromisoformat(r.time), r) for r in ok[:-1]]
+    before = next(((t, r) for t, r in reversed(timed) if t <= start), None)
+    after = next(((t, r) for t, r in timed if t > start), None)
+    if before and start - before[0] > max_early:
+        before = None
+    cands = [c for c in (before, after) if c]
+    if not cands:
+        return None
+    t, base = min(cands, key=lambda c: abs(c[0] - start))
+    value = round(latest.number - base.number, 2)  # type: ignore[operator]
+    return {"value": value, "since": base.time, "partial": t - start > max_early,
+            "cost": None if price is None else round(value * price)}
 
 
-def summary(records: list[Record], points: list[DailyPoint], price: float | None = None) -> dict:
+def summary(records: list[Record], points: list[DailyPoint], price: float | None = None,
+            now: datetime | None = None) -> dict:
     # 小數沒讀全（1536.?0）不算完整成功：hero 沿用上次正確讀數、不出現「?」。舊版 reading.py
     # 存成 ok 的 partial 讀數也要在這擋掉。
-    ok = [r for r in records if r.status == "ok" and not r.decimals_unknown()]
+    ok = [r for r in records if r.status == "ok" and r.number is not None and not r.decimals_unknown()]
     latest_ok = ok[-1] if ok else None
     last_any = records[-1] if records else None
-    today = date.today()
-
-    def used_since(start: date) -> dict | None:
-        base = _value_on_or_before(points, start)
-        if base is None or (start - base.day).days > MAX_BASE_GAP_DAYS:
-            # 起點前沒有讀數，或最近一筆離起點太遠（例如手動補的帳單度數）：改從期間內第一筆讀數起算
-            base = next((p for p in points if p.day > start), None)
-        if not (latest_ok and base):
-            return None
-        value = round(latest_ok.number - base.reading, 2)  # type: ignore[operator]
-        return {"value": value, "since": base.day.isoformat(),
-                "cost": None if price is None else round(value * price)}
-
-    month_start = today.replace(day=1) - timedelta(days=1)  # 上個月最後一天的讀數當起點
+    now = now or datetime.now()
     return {
         "latest": None if not latest_ok else {"reading": latest_ok.number, "display": latest_ok.display,
                                               "time": latest_ok.time},
@@ -245,8 +263,7 @@ def summary(records: list[Record], points: list[DailyPoint], price: float | None
         "suspect": sum(1 for r in records if r.status == "suspect"),
         "last_attempt": None if not last_any else {"status": last_any.status, "time": last_any.time,
                                                    "source": last_any.source, "note": last_any.note},
-        "week": used_since(today - timedelta(days=7)),
-        "month": used_since(month_start),
+        "usage": {k: rolling_usage(ok, w, early, price, now) for k, (w, early) in USAGE_WINDOWS.items()},
         "days_recorded": len(points),
     }
 
