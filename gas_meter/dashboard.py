@@ -16,6 +16,7 @@ from . import BUILD_TIME, __version__
 from .config import Config, load_section, update_config
 from . import check
 from .billing import billing_payload, load_billing
+from .gasprice import auto_price_enabled
 from .boost import MAX_SHOTS, Booster, boost_payload
 from .decimals import decimal_templates
 from .learn import forget
@@ -329,6 +330,15 @@ def htgas_payload(cfg: Config) -> dict:
     }
 
 
+def _billing_with_price_check(points, latest_ok, cfg: Config) -> dict:
+    payload = billing_payload(points, latest_ok.number if latest_ok else None,
+                              latest_ok.time if latest_ok else None, date.today())
+    if payload.get("enabled"):
+        from .gasprice import dashboard_fields
+        payload.update(dashboard_fields(cfg.data_dir))
+    return payload
+
+
 def build_payload(cfg: Config) -> dict:
     records = all_records(cfg.data_dir)
     points = daily_points(records)
@@ -359,8 +369,7 @@ def build_payload(cfg: Config) -> dict:
         "bills": bills,
         "trend_range": "14d",
         "trend_caption": trend_caption_text,
-        "billing": billing_payload(points, latest_ok.number if latest_ok else None,
-                                   latest_ok.time if latest_ok else None, date.today()),
+        "billing": _billing_with_price_check(points, latest_ok, cfg),
         "htgas": htgas_payload(cfg),
         "gasline": gasline_payload(cfg),
         "boost": boost_payload(cfg),
@@ -414,6 +423,7 @@ def settings_payload(sv: Services) -> dict:
         "next_gasline": gasline_payload(sv.cfg)["next"],
         "price_per_m3": (b := load_billing()) and b.price,
         "basic_fee_per_month": b and b.basic_fee_per_month,
+        "auto_price": auto_price_enabled(),
     }
 
 

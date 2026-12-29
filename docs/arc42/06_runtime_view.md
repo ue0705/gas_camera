@@ -84,7 +84,9 @@ sequenceDiagram
 
 ### 欣泰石油氣帳單歷史（`htgas.run_sync`）
 
-每天中午排程讀完後，`line_bot._run_htgas_sync` 在背景執行緒呼叫 `htgas.run_sync(cfg)`：
+每天中午排程讀完後，`app._run_htgas_sync` 在背景執行緒依序做帳單查詢和官網氣價核對。兩邊各自捕捉錯誤：帳單失敗或沒設帳號，仍會查氣價；氣價失敗不影響讀表、帳單、週報和自動回報。
+
+`htgas.run_sync(cfg)`：
 
 1. `load_settings()` 從 `.env` 讀 `HTGAS_USER_NO`（9 碼）、`HTGAS_USER_NAME`，缺一就 log 一行後 return。
 2. 開 [查詢頁](https://www.htgas.com.tw/officialweb/OFFICIALWEB/UserQueryQ.aspx) 拿 `__VIEWSTATE` + session cookie。
@@ -99,6 +101,18 @@ sequenceDiagram
 10. `storage.record_htgas_sync` 寫入 `htgas_sync`（單筆，記 last_ok_at / last_error / captcha_tries）。
 
 兩次查詢間最少 60 秒（`MIN_INTERVAL`），避免被狂點。手動測試：`python -m gas_meter htgas`。
+
+### 欣泰官網氣價（`gasprice.run_daily`）
+
+同一天、同一個背景工作接著跑：
+
+1. `[billing] auto_price` 為 false 就跳過抓頁（沒寫這個鍵當作 true）。
+2. GET `https://www.htgas.com.tw/`（有 timeout），先拿掉 HTML 註解，只解析「最新氣費價格」卡片：生效日（民國年 + 1911）與「一般、商業用戶」單價。不採用工業用戶價格。
+3. 單價相同：不改設定、不通知，`price_since` 也不動。
+4. 單價不同且生效日已到：`config.update_config()` 寫入 `price_per_m3` 與官網生效日，Discord 發一則（舊價、新價、生效日）。
+5. 生效日在未來：先不改。
+6. 抓不到、解析失敗、單價不在 5～30 元、或一次變動超過 30%：保留舊價。連續 3 天失敗才發一則 Discord；超出範圍的同一個價格只通知一次。狀態在 `data/gasprice.json`。
+7. 再核對新一期帳單：金額和「度數 × 單價 + 每期基本費」差超過 5 元就提醒一次。第一次上線時已有的舊帳單不通知。
 
 ### 抄表日也發到 Discord（`WeeklyReporter.on_report_day`）
 

@@ -69,7 +69,7 @@ description: 瓦斯小幫手專案（Tapo 攝影機讀瓦斯表 + Discord 週報
 - 合理性檢查 `[check]`：前 14 天每天上限 5 度；之後 p90 × 2.5，平日 / 週末分開。每天先收成最接近中午的一筆再算每日用量。不滿 24 小時照實際時數，另外至少留 1 度給煮飯洗澡，不把每個小時放大成一整天。`max_increase` 50 以上一定是誤讀。
 - 抄表日：`[htgas.read_day]`，預設雙月 20 日。計費期間（`billing.period_bounds`）讀這個設定。
 - Discord：`weekly.py`、`[weekly]`，每週一參考時間（預設 12:00）之後發一次；Webhook 在 `.env` 的 `DISCORD_WEBHOOK_URL`（機密）；`notices` 表防重複。連續讀數失敗另有一天一則的提醒（`failure_alert_after`）。儀表板「立即截圖 + Discord」會截圖再發；「週報 / 月報（純 DB）」只讀資料庫（`/api/discord-report`）。
-- 瓦斯費：`[billing]`（林口區 = 欣泰石油氣，11.46 元/m³ 自 2026-08-01、基本費 60 元/月、兩個月一期，已對照帳單）；`billing.py` 估算，計費期間 = 雙月 20 日抄表日之間。調價時改設定（儀表板可改），不要寫爬蟲。
+- 瓦斯費：`[billing]`（林口區 = 欣泰石油氣，11.46 元/m³ 自 2026-08-01、基本費 100 元/月、兩個月一期，已對照帳單）；`billing.py` 估算，計費期間 = 雙月 20 日抄表日之間。`auto_price` 預設開：每天參考時間過後由 `gasprice.py` 看一次欣泰官網首頁，單價變了且生效日已到才更新。NAS 的 `config.toml` 不會被部署覆蓋，0.31.0 之後要把 `basic_fee_per_month` 手動改成 100。
 - 瓦斯回報（`gasline.py`、`[gasline]`）：雙月預設 28 日、`time` 過後送最新確認整數，並上傳瓦斯表照片（`#file5`）。LINE 帳密在 `.env`。自動、儀表板手動、命令列真的送出都走 `submit_and_notify`，會發 Discord；試跑不發。試跑：`python -m gas_meter gasline-report --dry-run`。畫面存在 `data/gasline/`。第一次登入若要手機確認，Discord 會送驗證碼。
 - 欣泰（`htgas.py`、`[htgas]`）：
   - 帳單歷史：`htgas.run_sync()`，參考時間過後呼叫，一天一次、60 秒 rate limit。`ddddocr` 認驗證碼（本地 ONNX 模型）。

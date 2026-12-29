@@ -21,6 +21,7 @@
 - 預設每小時整點讀一次存進資料庫（`[schedule] interval_min = 60`）。失敗每 5 分鐘重試，但只留在這個小時裡（截圖大約 35～60 秒，重試不會跨到下一筆）。`interval_min = 0` 才退回 `daily_times` 的每天固定時刻。
 - 參考時間（`daily_times`，預設 12:00，取最接近中午的那個）過後才做下面幾件事，而且都不會因為每小時讀表而重複：
   - 查一次[欣泰石油氣帳單歷史](https://www.htgas.com.tw/officialweb/OFFICIALWEB/UserQueryQ.aspx)（`[htgas]`），一天一次。驗證碼用 `ddddocr`，失敗只是這天不更新。
+  - 同一時間看一次[欣泰官網](https://www.htgas.com.tw/)首頁氣價（`[billing] auto_price`，預設開）。帳單沒設帳號或查詢失敗，仍會查氣價。氣價失敗不影響讀表、帳單、週報和自動回報。
   - 每週一發一次 Discord 週報（`[weekly]`）。那天已經有成功讀數時，不把後來某一個小時的失敗寫成整份週報失敗。
   - 雙月回報日（`[gasline]`，預設 28 日、`time` 預設 12:00）過後，把最新確認的整數度數送到抄表網頁。每期只成功一次；當天失敗最多試 `retries` 次（預設 3），自動回報的 Discord 失敗提醒一天一則。儀表板「立即回報」和命令列真的送出也會發 Discord，手動每次都發。
 - 連續 `failure_alert_after`（預設 3）個時段讀數失敗，才另發一則 Discord，同一天最多一則。
@@ -134,9 +135,10 @@
 
 ### 瓦斯調價了 / 帳單金額對不上
 
-1. 看欣泰官網首頁「最新氣費價格」（儀表板瓦斯費卡片有連結）。
-2. 儀表板「修改設定」→ 改「瓦斯每度單價」；基本費對照帳單上的基本費（每月金額 = 帳單基本費 ÷ 2）。
-3. 存檔立即生效，單價生效日自動設為今天。
+1. 預設每天會看欣泰官網首頁「最新氣費價格」。單價變了且生效日已到，會自動改設定並發 Discord。儀表板單價旁會顯示「官網最後核對」時間；核對失敗則顯示「沿用舊價」。
+2. 若關掉 `auto_price`，或官網格式改了自動更新失敗：儀表板「修改設定」→ 改「瓦斯每度單價」。開著自動更新時，下次核對仍會以官網為準。
+3. 基本費應對照帳單：目前每月 100 元（每期 200 元）。`deploy.sh` 不會覆蓋 NAS 的 `config/config.toml`，從 0.31.0 升級後要手動把 `basic_fee_per_month` 改成 100。
+4. 新一期帳單若和「度數 × 單價 + 每期基本費」差超過 5 元，Discord 會提醒一次。期間內若有調價，本來就會有差；這則只提醒，不會自動改設定。
 
 ### 補一筆帳單上的抄表度數
 
@@ -166,6 +168,8 @@ ssh qnap-gas 'PATH=/share/CACHEDEV12_DATA/.qpkg/container-station/bin:$PATH dock
 ### 新增設定區段
 
 `deploy.sh` 不會覆蓋 NAS 的 `config/config.toml`。程式新增了 `config.toml` 區段（例如 0.3.0 的 `[decimal]`、`[check]`、`[camera] frames`，0.4.0 的 `[billing]`，0.13.0 的 `[schedule] interval_min` / `failure_alert_after` / `capture_budget_sec`，0.30.0 的 `[gasline]`，以及 2026-12-14 的格子座標）時：
+
+0.31.0 的 `[billing] auto_price` 例外：沒寫這個鍵也當作 true，舊設定檔不必先合併。但 NAS 上的 `basic_fee_per_month` 仍是舊值 60 的話，要手動改成 100（只改這一個值即可）。
 
 0.18.0 的 `[ocr]` 例外：沒有這個區段也會用程式預設（整數交叉檢查開、小數關、單字信心 70、否決信心 90）。0.18.1 的 `veto_confidence` 沒寫也是 90。要改門檻再合併，不合併也能跑。
 
