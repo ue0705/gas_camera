@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html>
+<head><title>瓦斯抄表網</title></head>
+<body>
+<form method="post" id="form1">
+  <input name="tel" value="0900000000" id="tel" type="tel">
+  <select name="a2" id="a2"><option value="0">請選擇</option><option value="新北市" selected>新北市</option></select>
+  <select name="a3" id="a3"><option value="0">請選擇</option><option value="某區" selected>某區</option></select>
+  <select name="a4" id="a4"><option value="0">請選擇</option><option value="某路" selected>某路</option></select>
+  <input name="addr" type="text" value="1號" id="addr">
+  <input name="gasnumber" type="text" id="gasnumber" inputmode="numeric">
+  <img id="upload5" src="img/addpic.png">
+  <input id="file5" type="file" style="display: none;" accept="image/gif, image/png, image/jpg, image/jpeg">
+  <input type="submit" name="supplier_add" value="確定送出" id="supplier_add">
+  <input type="hidden" name="H_inguid" id="H_inguid">
+  <input type="hidden" name="H_rm" id="H_rm" value="202701">
+</form>
+<script>
+document.querySelector('#file5').addEventListener('change', function (event) {
+  var file = event.target.files[0];
+  var reader = new FileReader();
+  reader.onload = function (e) {
+    document.getElementById('H_inguid').value = e.target.result;
+    document.getElementById('upload5').setAttribute('src', e.target.result);
+  };
+  reader.readAsDataURL(file);
+});
+</script>
+</body>
+</html>

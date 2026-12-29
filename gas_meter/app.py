@@ -12,6 +12,7 @@ import socket
 import threading
 import time
 from logging.handlers import RotatingFileHandler
+from pathlib import Path
 
 from .config import Config, load_section
 
@@ -83,21 +84,22 @@ def _run_gasline_report(cfg: Config, today, auto: bool = True) -> None:
             result = gasline.run_report(cfg, dry_run=False, period=period, on_verify=on_verify)
             if result.error == "already_submitted":
                 return
+            photo = Path(result.photo_path) if result.photo_path else None
             if result.outcome == "not_open":
                 key = f"gasline-not-open-{today.isoformat()}"
                 if not notice_sent(cfg.data_dir, key):
                     add_notice(cfg.data_dir, key, "sent", result.message)
-                    gasline.notify_discord(webhook, gasline.discord_result_text(result, today, auto))
+                    gasline.notify_discord(webhook, gasline.discord_result_text(result, today, auto), photo)
                 log.info("瓦斯回報：目前不是回報期間")
                 return
             if result.ok:
-                gasline.notify_discord(webhook, gasline.discord_result_text(result, today, auto))
+                gasline.notify_discord(webhook, gasline.discord_result_text(result, today, auto), photo)
                 log.info("瓦斯回報：已送出 %s m³", result.reading)
                 return
             key = f"gasline-fail-{today.isoformat()}"
             if not notice_sent(cfg.data_dir, key):
                 add_notice(cfg.data_dir, key, "sent", result.message)
-                gasline.notify_discord(webhook, gasline.discord_result_text(result, today, auto))
+                gasline.notify_discord(webhook, gasline.discord_result_text(result, today, auto), photo)
             log.warning("瓦斯回報失敗：%s", result.message)
         except Exception:  # noqa: BLE001
             log.exception("瓦斯回報執行緒錯誤")

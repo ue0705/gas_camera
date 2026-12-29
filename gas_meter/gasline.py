@@ -46,7 +46,13 @@ ALREADY_MARKERS = (
 SUCCESS_MARKERS = (
     "回報成功", "填報成功", "送出成功", "提交成功", "已收到", "謝謝您的填報",
     "感謝您的回報", "回報完成", "填報完成", "資料已送出", "已成功",
+    "新增成功", "儲存成功", "完成回報",
 )
+FAIL_MARKERS = (
+    "請填入必要欄位", "請填入手機", "請填入地址", "請填入瓦斯表度數",
+    "失敗", "錯誤", "無法",
+)
+PHOTO_WAIT_MS = 20_000
 LOGIN_FAIL_MARKERS = (
     "密碼錯誤", "帳號或密碼", "電子郵件或密碼", "incorrect password", "invalid password",
     "login failed", "無法登入", "登入失敗",
@@ -118,6 +124,8 @@ class ReportResult:
     dump_dir: str = ""
     verify_code: str = ""
     error: str = ""
+    photo_path: str = ""
+    photo_data_url_len: int = 0
 
 
 @dataclass
@@ -253,6 +261,8 @@ def classify_page(text: str, url: str = "") -> str:
         return "success"
     if any(m.lower() in blob or m in raw for m in LOGIN_FAIL_MARKERS):
         return "login_failed"
+    if any(m.lower() in blob or m in raw for m in FAIL_MARKERS):
+        return "failed"
     if any(m.lower() in blob or m in raw for m in VERIFY_MARKERS):
         return "verify"
     host = urlparse(url).netloc.lower() if url else ""
@@ -415,6 +425,49 @@ def latest_confirmed_int(data_dir: Path) -> int | None:
     if rec is None or rec.reading is None:
         return None
     return int(rec.reading)
+
+
+def find_report_photo(data_dir: Path, reading: int | None = None) -> Path | None:
+    """找出要上傳的瓦斯表照片。優先用這筆讀數留下的圖，否則用最新截圖。"""
+    from .storage import last_ok_record
+
+    rec = last_ok_record(data_dir)
+    candidates: list[Path] = []
+    if rec is not None and (reading is None or rec.reading == reading) and rec.image:
+        candidates.append(Path(rec.image))
+        candidates.append(data_dir / Path(rec.image).name)
+    candidates.extend([
+        data_dir / "latest.jpg",
+        data_dir / "latest_full.jpg",
+    ])
+    for path in candidates:
+        if path.is_file() and path.stat().st_size > 0:
+            return path
+    return None
+
+
+def required_field_errors(*, tel: str, addr: str, a2: str, a3: str, a4: str,
+                          gasnumber: str) -> list[str]:
+    """對照網站 submitAction()：缺欄就不要送。"""
+    errors = []
+    if not str(tel or "").strip():
+        errors.append("電話是空的")
+    if str(a2 or "") in {"", "0"}:
+        errors.append("縣市還沒選")
+    if str(a3 or "") in {"", "0"}:
+        errors.append("行政區還沒選")
+    if str(a4 or "") in {"", "0"}:
+        errors.append("路名還沒選")
+    if not str(addr or "").strip():
+        errors.append("地址是空的")
+    text = str(gasnumber or "").strip()
+    if not text or not text.isdigit():
+        errors.append("瓦斯表度數不是數字")
+    return errors
+
+
+def photo_attached(data_url: str) -> bool:
+    return str(data_url or "").startswith("data:image")
 
 
 def dump_root(data_dir: Path) -> Path:
@@ -599,64 +652,157 @@ def _ensure_logged_in(page, settings: GaslineSettings, dump: Path, on_verify) ->
     return verify_code
 
 
-def _fill_and_maybe_submit(page, reading: int, dry_run: bool, dump: Path,
-                           settings: GaslineSettings) -> tuple[str, str]:
-    """找到度數欄並填入。dry_run 不按送出。回傳 (outcome, confirmation)。"""
-    html = page.content()
-    fields = parse_form_fields(html)
-    reading_field = pick_reading_field(fields)
-    _save_dump(page, dump, "05-form", settings)
-    text = _page_text(page)
-    kind = classify_page(text, page.url)
-    if kind == "not_open":
-        return "not_open", text.strip()[:300]
-    if kind == "already":
-        return "already", text.strip()[:300]
-    if reading_field is None:
-        # 再用 Playwright 掃一次可見 input
-        reading_field = _playwright_reading_field(page)
+def _input_value(page, selector: str) -> str:
+    loc = page.locator(selector)
+    try:
+        if loc.count() == 0:
+            return ""
+        return loc.first.input_value()
+    except Exception:  # noqa: BLE001
+        try:
+            return loc.first.get_attribute("value") or ""
+        except Exception:  # noqa: BLE001
+            return ""
+
+
+def _fill_gasnumber(page, reading: int) -> None:
+    if page.locator("#gasnumber").count():
+        page.fill("#gasnumber", str(reading))
+        return
+    reading_field = pick_reading_field(parse_form_fields(page.content())) or _playwright_reading_field(page)
     if reading_field is None:
         raise GaslineError("找不到度數欄。請看 data/gasline/ 裡這次的截圖和 HTML，再改選擇規則")
-    selector = _field_selector(reading_field)
-    page.fill(selector, str(reading))
-    _save_dump(page, dump, "06-filled", settings)
-    if dry_run:
-        return "dry_run", f"已填入 {reading}，試跑沒有送出"
-    submit = pick_submit_control(parse_form_fields(page.content()))
-    clicked = False
-    if submit is not None:
+    page.fill(_field_selector(reading_field), str(reading))
+
+
+def _upload_meter_photo(page, photo: Path, dump: Path, settings: GaslineSettings) -> int:
+    """把照片塞進 #file5，等到網站把 data URL 寫進 #H_inguid。回傳 data URL 長度。"""
+    if not photo.is_file():
+        raise GaslineError("照片上傳失敗：找不到瓦斯表截圖")
+    file_input = page.locator("#file5")
+    if file_input.count() == 0:
+        file_input = page.locator("input[type='file']")
+    if file_input.count() == 0:
+        raise GaslineError("照片上傳失敗：頁面上沒有照片欄")
+    try:
+        file_input.first.set_input_files(str(photo))
+        page.wait_for_function(
+            """() => {
+                const el = document.querySelector('#H_inguid');
+                return !!(el && (el.value || '').startsWith('data:image'));
+            }""",
+            timeout=PHOTO_WAIT_MS,
+        )
+    except GaslineError:
+        raise
+    except Exception as e:
+        raise GaslineError("照片上傳失敗") from e
+    data_url = _input_value(page, "#H_inguid")
+    if not photo_attached(data_url):
+        raise GaslineError("照片上傳失敗")
+    _save_dump(page, dump, "06b-photo", settings)
+    return len(data_url)
+
+
+def _assert_form_ready(page, reading: int) -> None:
+    errors = required_field_errors(
+        tel=_input_value(page, "#tel") or _input_value(page, "input[name='tel']"),
+        addr=_input_value(page, "#addr") or _input_value(page, "input[name='addr']"),
+        a2=_input_value(page, "#a2") or _input_value(page, "select[name='a2']"),
+        a3=_input_value(page, "#a3") or _input_value(page, "select[name='a3']"),
+        a4=_input_value(page, "#a4") or _input_value(page, "select[name='a4']"),
+        gasnumber=_input_value(page, "#gasnumber") or str(reading),
+    )
+    if errors:
+        raise GaslineError("表單欄位不完整：" + "、".join(errors))
+
+
+def _swal_text(page) -> str:
+    parts = []
+    for sel in (".swal-title", ".swal-text", ".swal-modal"):
+        loc = page.locator(sel)
         try:
-            page.locator(_field_selector(submit)).first.click(timeout=4000)
-            clicked = True
+            if loc.count():
+                text = loc.first.inner_text().strip()
+                if text:
+                    parts.append(text)
         except Exception:  # noqa: BLE001
-            clicked = False
-    if not clicked:
-        clicked = _click_first(page, [
-            "button:has-text('送出')", "button:has-text('確認')", "button:has-text('回報')",
-            "button:has-text('填報')", "input[type='submit']", "button[type='submit']",
-            "input[value*='送出']", "input[value*='確認']",
-        ], timeout=4000)
-    if not clicked:
-        raise GaslineError("找不到送出按鈕。請看 data/gasline/ 裡這次的截圖和 HTML")
-    page.wait_for_timeout(2000)
+            continue
+    return " ".join(parts)
+
+
+def _wait_submit_result(page) -> None:
+    try:
+        page.wait_for_selector(".swal-overlay--show-modal, .swal-modal", timeout=8000)
+        return
+    except Exception:  # noqa: BLE001
+        pass
     try:
         page.wait_for_load_state("domcontentloaded", timeout=NAV_TIMEOUT_MS)
     except Exception:  # noqa: BLE001
         pass
-    _save_dump(page, dump, "07-after-submit", settings)
-    after = _page_text(page)
-    kind = classify_page(after, page.url)
-    snippet = " ".join(after.split())[:300]
+    page.wait_for_timeout(1500)
+
+
+def _fill_and_maybe_submit(page, reading: int, dry_run: bool, dump: Path,
+                           settings: GaslineSettings, photo: Path | None) -> tuple[str, str, int]:
+    """填度數、上傳照片。dry_run 不按送出。回傳 (outcome, confirmation, photo_data_url_len)。"""
+    _save_dump(page, dump, "05-form", settings)
+    text = _page_text(page)
+    kind = classify_page(text, page.url)
     if kind == "not_open":
-        return "not_open", snippet
+        return "not_open", text.strip()[:300], 0
+    if kind == "already":
+        return "already", text.strip()[:300], 0
+    _fill_gasnumber(page, reading)
+    if photo is None:
+        raise GaslineError("照片上傳失敗：找不到瓦斯表截圖")
+    photo_len = _upload_meter_photo(page, photo, dump, settings)
+    _assert_form_ready(page, reading)
+    _save_dump(page, dump, "06-filled", settings)
+    if dry_run:
+        return "dry_run", f"已填入 {reading}，照片已附上（data URL {photo_len} 字），試跑沒有送出", photo_len
+    clicked = False
+    if page.locator("#supplier_add").count():
+        try:
+            page.locator("#supplier_add").click(timeout=4000)
+            clicked = True
+        except Exception:  # noqa: BLE001
+            clicked = False
+    if not clicked:
+        submit = pick_submit_control(parse_form_fields(page.content()))
+        if submit is not None:
+            try:
+                page.locator(_field_selector(submit)).first.click(timeout=4000)
+                clicked = True
+            except Exception:  # noqa: BLE001
+                clicked = False
+    if not clicked:
+        clicked = _click_first(page, [
+            "input[value*='確定送出']", "button:has-text('送出')", "input[type='submit']",
+        ], timeout=4000)
+    if not clicked:
+        raise GaslineError("找不到送出按鈕。請看 data/gasline/ 裡這次的截圖和 HTML")
+    _wait_submit_result(page)
+    _save_dump(page, dump, "07-after-submit", settings)
+    swal = _swal_text(page)
+    after = _page_text(page)
+    blob = " ".join(x for x in (swal, after) if x)
+    kind = classify_page(blob, page.url)
+    snippet = " ".join(blob.split())[:300]
+    if page.locator(".swal-icon--error").count():
+        return "failed", snippet or "網站跳出錯誤", photo_len
+    if page.locator(".swal-icon--success").count():
+        return "success", snippet or "網站顯示成功", photo_len
+    if kind == "not_open":
+        return "not_open", snippet, photo_len
     if kind in {"success", "already"}:
-        return "success" if kind == "success" else "already", snippet
-    # 送出後若度數欄消失、或頁面不再是表單，當作成功但把原文留下來
-    if pick_reading_field(parse_form_fields(page.content())) is None and "錯誤" not in after:
-        return "success", snippet or "已送出（頁面沒有寫明成功字樣）"
-    if "錯誤" in after or "失敗" in after:
-        return "failed", snippet
-    return "unknown", snippet
+        return "success" if kind == "success" else "already", snippet, photo_len
+    if kind == "failed" or "錯誤" in blob or "失敗" in blob:
+        return "failed", snippet, photo_len
+    if page.locator("#gasnumber").count() == 0 and page.locator("#supplier_add").count() == 0:
+        return "success", snippet or "已送出（頁面沒有寫明成功字樣）", photo_len
+    return "unknown", snippet, photo_len
 
 
 def _field_selector(field: FieldHint) -> str:
@@ -719,12 +865,15 @@ def run_browser_report(cfg, reading: int, *, dry_run: bool,
     """開瀏覽器走完整條路。呼叫端負責鎖和 Discord。"""
     settings = load_settings()
     dump = _new_dump_dir(cfg.data_dir)
+    photo = find_report_photo(cfg.data_dir, reading)
+    photo_path = str(photo) if photo else ""
     try:
         from playwright.sync_api import sync_playwright
     except ImportError:
         return ReportResult(ok=False, outcome="failed", reading=reading, dry_run=dry_run,
                             message="沒有安裝 Playwright。請重建 Docker 映像檔。",
-                            dump_dir=str(dump), error="no_playwright")
+                            dump_dir=str(dump), error="no_playwright", photo_path=photo_path)
+    photo_len = 0
     try:
         with sync_playwright() as p:
             context = _launch_context(p, cfg.data_dir)
@@ -737,37 +886,52 @@ def run_browser_report(cfg, reading: int, *, dry_run: bool,
                 if kind == "not_open":
                     return ReportResult(ok=False, outcome="not_open", reading=reading, dry_run=dry_run,
                                         message="目前不是回報期間", confirmation=text.strip()[:300],
-                                        dump_dir=str(dump), verify_code=verify, error="not_open")
-                outcome, confirmation = _fill_and_maybe_submit(page, reading, dry_run, dump, settings)
+                                        dump_dir=str(dump), verify_code=verify, error="not_open",
+                                        photo_path=photo_path)
+                outcome, confirmation, photo_len = _fill_and_maybe_submit(
+                    page, reading, dry_run, dump, settings, photo)
             finally:
                 context.close()
     except GaslineError as e:
         msg = redact(str(e), settings)
-        outcome = "verify_timeout" if "驗證逾時" in msg else (
-            "login_failed" if "登入" in msg or "密碼" in msg else "failed")
+        if "照片上傳失敗" in msg:
+            outcome = "photo_failed"
+        elif "驗證逾時" in msg:
+            outcome = "verify_timeout"
+        elif "登入" in msg or "密碼" in msg:
+            outcome = "login_failed"
+        elif "表單欄位不完整" in msg:
+            outcome = "form_incomplete"
+        else:
+            outcome = "failed"
         return ReportResult(ok=False, outcome=outcome, reading=reading, dry_run=dry_run,
-                            message=msg, dump_dir=str(dump), error=outcome)
+                            message=msg, dump_dir=str(dump), error=outcome,
+                            photo_path=photo_path, photo_data_url_len=photo_len)
     except Exception as e:  # noqa: BLE001
         log.exception("瓦斯回報瀏覽器流程錯誤")
         return ReportResult(ok=False, outcome="failed", reading=reading, dry_run=dry_run,
                             message=redact(f"瀏覽器流程失敗：{e}", settings),
-                            dump_dir=str(dump), error="failed")
+                            dump_dir=str(dump), error="failed", photo_path=photo_path)
 
     if outcome == "dry_run":
         return ReportResult(ok=True, outcome="dry_run", reading=reading, dry_run=True,
-                            message=confirmation, confirmation=confirmation, dump_dir=str(dump))
+                            message=confirmation, confirmation=confirmation, dump_dir=str(dump),
+                            photo_path=photo_path, photo_data_url_len=photo_len)
     if outcome in {"success", "already"}:
         msg = "網站顯示這一期已經回報過" if outcome == "already" else "已送出"
         return ReportResult(ok=True, outcome="success" if outcome == "success" else "already",
                             reading=reading, dry_run=False, message=msg,
-                            confirmation=confirmation, dump_dir=str(dump))
+                            confirmation=confirmation, dump_dir=str(dump),
+                            photo_path=photo_path, photo_data_url_len=photo_len)
     if outcome == "not_open":
         return ReportResult(ok=False, outcome="not_open", reading=reading, dry_run=dry_run,
                             message="目前不是回報期間", confirmation=confirmation,
-                            dump_dir=str(dump), error="not_open")
+                            dump_dir=str(dump), error="not_open",
+                            photo_path=photo_path, photo_data_url_len=photo_len)
     return ReportResult(ok=False, outcome=outcome or "failed", reading=reading, dry_run=dry_run,
                         message=confirmation or "送出後看不出成功或失敗",
-                        confirmation=confirmation, dump_dir=str(dump), error=outcome or "failed")
+                        confirmation=confirmation, dump_dir=str(dump), error=outcome or "failed",
+                        photo_path=photo_path, photo_data_url_len=photo_len)
 
 
 def run_report(cfg, reading: int | None = None, *, dry_run: bool = False,
@@ -819,12 +983,12 @@ def run_report(cfg, reading: int | None = None, *, dry_run: bool = False,
     return result
 
 
-def notify_discord(webhook: str, content: str) -> None:
+def notify_discord(webhook: str, content: str, image: Path | None = None) -> None:
     if not webhook:
         log.warning("%s（沒有 Discord，不發）", content.replace("\n", " "))
         return
     from .weekly import send_discord
-    err = send_discord(webhook, content)
+    err = send_discord(webhook, content, image)
     if err:
         log.error("瓦斯回報 Discord 發送失敗：%s", err)
 

@@ -42,7 +42,9 @@
   ssh qnap-gas 'PATH=/share/CACHEDEV12_DATA/.qpkg/container-station/bin:$PATH docker exec gas-meter python -m gas_meter gasline-report --dry-run'
   ```
 
-  每一步的截圖和 HTML 在 NAS 的 `data/gasline/<時間>/`。找不到度數欄或送出鈕時，把那次的 HTML 拿來改 `gasline.py` 的欄位規則。
+  每一步的截圖和 HTML 在 NAS 的 `data/gasline/<時間>/`。試跑會填 `#gasnumber`、用 `#file5` 上傳瓦斯表照片，但不會按「確定送出」。成功時畫面應看得到表的照片，指令會印出 data URL 長度。
+- 網站規定要附瓦斯表照片。程式優先用這筆讀數留下的圖，否則用 `data/latest.jpg`。上傳後若 `#H_inguid` 沒變成照片資料，會記成「照片上傳失敗」。
+- 電話、地址空白，或縣市／行政區／路名還沒選好，不會送出。
 - 網站若顯示期間未開，Discord 會單獨講，不當成帳密錯誤。
 - 真的要立刻送：儀表板「立即回報」，或拿掉 `--dry-run`。
 

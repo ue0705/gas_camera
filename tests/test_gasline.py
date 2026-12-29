@@ -15,14 +15,17 @@ from gas_meter.gasline import (
     GaslineSettings,
     classify_page,
     extract_verify_code,
+    find_report_photo,
     is_report_day,
     parse_form_fields,
     period_key,
+    photo_attached,
     pick_reading_field,
     pick_submit_control,
     plan_auto_report,
     reached_report_time,
     redact,
+    required_field_errors,
 )
 from gas_meter.storage import (
     Record,
@@ -110,6 +113,7 @@ class OutcomeClassifyTests(unittest.TestCase):
     def test_success_and_already(self):
         self.assertEqual(classify_page("回報成功，謝謝您的填報"), "success")
         self.assertEqual(classify_page("本期已回報"), "already")
+        self.assertEqual(classify_page("請填入必要欄位資料哦! 請填入手機!"), "failed")
 
     def test_login_failed_and_verify(self):
         self.assertEqual(classify_page("帳號或密碼錯誤"), "login_failed")
@@ -118,6 +122,44 @@ class OutcomeClassifyTests(unittest.TestCase):
     def test_extract_verify_code(self):
         self.assertEqual(extract_verify_code("請在 LINE 確認\n48\n剩餘時間"), "48")
         self.assertEqual(extract_verify_code("驗證碼 1937"), "1937")
+
+
+class RealFormSelectorTests(unittest.TestCase):
+    def test_redacted_fixture_has_real_ids(self):
+        html = (Path(__file__).parent / "fixtures" / "gasline_form_redacted.html").read_text(encoding="utf-8")
+        self.assertIn('id="gasnumber"', html)
+        self.assertIn('id="file5"', html)
+        self.assertIn('id="H_inguid"', html)
+        self.assertIn('id="supplier_add"', html)
+        fields = parse_form_fields(html)
+        reading = pick_reading_field(fields)
+        submit = pick_submit_control(fields)
+        self.assertIsNotNone(reading)
+        self.assertEqual(reading.id, "gasnumber")
+        self.assertIsNotNone(submit)
+        self.assertEqual(submit.id, "supplier_add")
+
+    def test_required_fields_and_photo_flag(self):
+        self.assertEqual(required_field_errors(
+            tel="0900000000", addr="1號", a2="新北市", a3="某區", a4="某路", gasnumber="1540"), [])
+        errors = required_field_errors(tel="", addr="", a2="0", a3="0", a4="0", gasnumber="")
+        self.assertIn("電話是空的", errors)
+        self.assertIn("縣市還沒選", errors)
+        self.assertTrue(photo_attached("data:image/jpeg;base64,abc"))
+        self.assertFalse(photo_attached(""))
+
+    def test_find_report_photo_prefers_reading_image_then_latest(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            data = Path(tmp)
+            latest = data / "latest.jpg"
+            latest.write_bytes(b"latest")
+            self.assertEqual(find_report_photo(data, 1540), latest)
+            shot = data / "learned" / "shot.jpg"
+            shot.parent.mkdir()
+            shot.write_bytes(b"shot")
+            append_record(data, Record("2026-12-25T12:00:00", 1540, "ok", source="schedule",
+                                       value=1540.0, image=str(shot)))
+            self.assertEqual(find_report_photo(data, 1540), shot)
 
 
 class FormHeuristicTests(unittest.TestCase):
