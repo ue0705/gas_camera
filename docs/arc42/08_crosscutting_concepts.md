@@ -131,7 +131,7 @@
 
 | 項目 | 做法 |
 |---|---|
-| 機密 | 只在 `.env`（權限 600），不進版控、不進映像檔（`.dockerignore`） |
+| 機密 | 只在 `.env`（權限 600），不進版控、不進映像檔（`.dockerignore`）。含 `GASLINE_LINE_EMAIL` / `GASLINE_LINE_PASSWORD`；紀錄只寫遮罩後的信箱 |
 | LINE Webhook | 用 Channel secret 驗證每個請求的簽章 |
 | 誰能查詢 | `LINE_ALLOWED_IDS` 白名單（逗號分隔的使用者 / 群組 ID）；**目前留空 = 任何加好友的人都能查** |
 | 截圖公開網址 | 隨機檔名（`secrets.token_urlsafe(12)`），只保留最近 20 張 |

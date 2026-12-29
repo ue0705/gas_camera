@@ -1,10 +1,10 @@
-"""排程 + 網頁儀表板 + Discord 週報 + 欣泰帳單查詢的啟動入口。
+"""排程 + 網頁儀表板 + Discord 週報 + 欣泰帳單查詢 + 雙月瓦斯度數回報的啟動入口。
 
 啟動：uv run python -m gas_meter run
 
 和舊版的差別：這一版拿掉了 LINE Bot（連同 Cloudflare 臨時通道）。
 所有通知改走 Discord Webhook（[weekly]，.env 的 DISCORD_WEBHOOK_URL）。
-0.29.0 起不再自動自報度數。
+0.30.0 起，雙月回報日會自動把確認過的整數度數送到抄表網頁（[gasline]，LINE 登入）。
 """
 
 import logging
@@ -13,7 +13,7 @@ import threading
 import time
 from logging.handlers import RotatingFileHandler
 
-from .config import Config, load_config, load_section
+from .config import Config, load_section
 
 log = logging.getLogger("gas_bot")  # 日誌名稱保留 "gas_bot"，舊的 data/gas.log 讀寫規則不變
 
@@ -66,8 +66,46 @@ def _notify_once(cfg: Config, webhook: str, key: str, content: str) -> None:
         log.error("Discord 提醒發送失敗：%s", err)
 
 
+def _run_gasline_report(cfg: Config, today, auto: bool = True) -> None:
+    """背景把最新確認度數送到抄表網頁。失敗的 Discord 一天只發一則；期間未開另外講清楚。"""
+    def job():
+        from . import gasline
+        from .storage import add_notice, notice_sent
+        from .weekly import WeeklyReporter
+        try:
+            settings = gasline.load_settings()
+            webhook = WeeklyReporter(cfg).ws.webhook
+            period = gasline.period_key(today, settings) or today.strftime("%Y-%m")
+
+            def on_verify(code: str) -> None:
+                gasline.notify_discord(webhook, gasline.discord_verify_text(code, settings.verify_wait_sec))
+
+            result = gasline.run_report(cfg, dry_run=False, period=period, on_verify=on_verify)
+            if result.error == "already_submitted":
+                return
+            if result.outcome == "not_open":
+                key = f"gasline-not-open-{today.isoformat()}"
+                if not notice_sent(cfg.data_dir, key):
+                    add_notice(cfg.data_dir, key, "sent", result.message)
+                    gasline.notify_discord(webhook, gasline.discord_result_text(result, today, auto))
+                log.info("瓦斯回報：目前不是回報期間")
+                return
+            if result.ok:
+                gasline.notify_discord(webhook, gasline.discord_result_text(result, today, auto))
+                log.info("瓦斯回報：已送出 %s m³", result.reading)
+                return
+            key = f"gasline-fail-{today.isoformat()}"
+            if not notice_sent(cfg.data_dir, key):
+                add_notice(cfg.data_dir, key, "sent", result.message)
+                gasline.notify_discord(webhook, gasline.discord_result_text(result, today, auto))
+            log.warning("瓦斯回報失敗：%s", result.message)
+        except Exception:  # noqa: BLE001
+            log.exception("瓦斯回報執行緒錯誤")
+    threading.Thread(target=job, daemon=True, name="gasline-report").start()
+
+
 def handle_scheduled_run(cfg: Config, weekly, run) -> None:
-    """一個時段讀完之後：週報每週一次、帳單每天一次。
+    """一個時段讀完之後：週報每週一次、帳單每天一次、回報日再自動送度數。
 
     run.skipped（這個時段已經有紀錄）不是讀數失敗，不會發「讀表沒成功」的警告。
     連續失敗的 Discord 提醒一天最多一則。
@@ -105,10 +143,34 @@ def handle_scheduled_run(cfg: Config, weekly, run) -> None:
         _notify_once(cfg, webhook, f"read-fail-{today.isoformat()}",
                      (f"⚠️ 瓦斯表連續 {run.failure_streak} 次排程讀數失敗（最近一次：{status}）。"
                       f"請看儀表板的執行紀錄。今天不會再重複提醒。"))
+    _maybe_gasline_report(cfg, run)
+
+
+def _maybe_gasline_report(cfg: Config, run) -> None:
+    """回報日、設定時刻過後：還沒送成功就試一次。沒設帳密就閒置，不每小時吵。"""
+    from . import gasline
+    from .storage import (gasline_attempts_on, gasline_report_done, last_gasline_attempt_at)
+
+    settings = gasline.load_settings()
+    today = run.slot_start.date()
+    period = gasline.period_key(today, settings)
+    decision = gasline.plan_auto_report(
+        settings=settings, slot_start=run.slot_start,
+        already_done=bool(period) and gasline_report_done(cfg.data_dir, period),
+        attempts_today=gasline_attempts_on(cfg.data_dir, today),
+        last_attempt_at=last_gasline_attempt_at(cfg.data_dir),
+        running=gasline.is_running(),
+    )
+    if decision != "attempt":
+        return
+    if gasline.latest_confirmed_int(cfg.data_dir) is None:
+        log.warning("瓦斯回報：還沒有確認過的成功讀數，這次先不送")
+        return
+    _run_gasline_report(cfg, today, auto=True)
 
 
 def start_background_services(cfg: Config) -> None:
-    """每小時排程 + 網頁儀表板 + Discord 週報 + 欣泰自動查帳單。"""
+    """每小時排程 + 網頁儀表板 + Discord 週報 + 欣泰自動查帳單 + 雙月瓦斯回報。"""
     from werkzeug.serving import make_server
 
     from .dashboard import Services, create_dashboard
@@ -142,7 +204,16 @@ def run_app(cfg: Config) -> int:
     """進入點：啟動所有背景服務並 block。Ctrl+C 結束。"""
     setup_logging(cfg)
     start_background_services(cfg)
-    log.info("瓦斯小幫手啟動完成（排程 + 儀表板 + Discord + 欣泰），按 Ctrl+C 結束")
+    from . import gasline
+    gs = gasline.load_settings()
+    if not gs.enabled:
+        log.info("瓦斯回報：已關閉（config.toml [gasline] enabled=false）")
+    elif not gs.configured:
+        log.info("瓦斯回報：還沒設定網址或 LINE 帳密，先閒置（儀表板會註明）")
+    else:
+        log.info("瓦斯回報：%s 過後自動送一次（每期一次，失敗當天最多試 %d 次）",
+                 gasline.report_day_text(gs), gs.retries)
+    log.info("瓦斯小幫手啟動完成（排程 + 儀表板 + Discord + 欣泰 + 瓦斯回報），按 Ctrl+C 結束")
     try:
         while True:
             time.sleep(3600)

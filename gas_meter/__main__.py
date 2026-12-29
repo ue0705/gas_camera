@@ -23,6 +23,10 @@
 手動查一次欣泰石油氣帳單歷史（帳號 .env 的 HTGAS_USER_NO / HTGAS_USER_NAME）：
   uv run python -m gas_meter htgas             # 查完印出帳單清單，並寫入 data/gas.db
 
+把最新確認的整數度數送到抄表網頁（LINE 登入，帳密在 .env）：
+  uv run python -m gas_meter gasline-report --dry-run   # 登入、填表、截圖，不送出
+  uv run python -m gas_meter gasline-report            # 真的送出
+
 存對齊參考（攝影機小幅移動時，讀數前會把格子跟著移；templates/ 部署時不會被覆蓋）：
   uv run python -m gas_meter set-align-ref                  # 現在截一張
   uv run python -m gas_meter set-align-ref --image a.jpg    # 用舊的成功截圖（必須是當時格子還對得上的那張）
@@ -39,7 +43,7 @@ from pathlib import Path
 
 from .capture import grab_frame, with_stream
 from .config import Config, load_config
-from .digits import (Templates, debug_sheet, load_gray, meter_gray, oriented, read_digits,
+from .digits import (Templates, debug_sheet, load_gray, meter_gray, oriented,
                      sample_tag, save_digit_templates)
 from .reading import format_success_line, take_reading
 
@@ -254,6 +258,35 @@ def cmd_htgas(cfg: Config) -> int:
     return 0
 
 
+def cmd_gasline_report(cfg: Config, dry_run: bool, reading: str | None) -> int:
+    from . import gasline
+    settings = gasline.load_settings()
+    if not settings.url:
+        print("還沒設定回報網址。請在 NAS 的 config.toml [gasline] 填 url。")
+        return 2
+    if not settings.email or not settings.password:
+        print("還沒設定 LINE 帳密。請在 .env 填 GASLINE_LINE_EMAIL 和 GASLINE_LINE_PASSWORD。")
+        return 2
+    reading_int = None
+    if reading is not None:
+        try:
+            reading_int = int(reading)
+        except ValueError:
+            print("度數要是整數，例如 1533", file=sys.stderr)
+            return 2
+    print(("試跑" if dry_run else "送出") + f"：帳號 {settings.email_masked}"
+          + (f"、度數 {reading_int} m³" if reading_int is not None else "、用最新確認的整數度數")
+          + "。截圖和 HTML 會存在 data/gasline/。")
+    result = gasline.run_report(cfg, reading_int, dry_run=dry_run, force=True)
+    if result.dump_dir:
+        print(f"這次的畫面：{result.dump_dir}")
+    if result.ok:
+        print(f"✅ {result.message}" + (f"（{result.confirmation}）" if result.confirmation else ""))
+        return 0
+    print(f"❌ {result.message}")
+    return 1
+
+
 def cmd_weekly(cfg: Config, send: bool, day: str | None) -> int:
     from datetime import date
     from .weekly import WeeklyReporter
@@ -299,7 +332,12 @@ def main() -> int:
 
     sub.add_parser("htgas", help="手動查一次欣泰石油氣帳單歷史（寫入 data/gas.db）")
 
-    sub.add_parser("run", help="啟動排程 + 儀表板 + Discord + 欣泰（NAS 跑這個）")
+    gp = sub.add_parser("gasline-report", help="把確認過的整數度數送到抄表網頁（LINE 登入）")
+    gp.add_argument("--dry-run", action="store_true",
+                    help="登入、找到表單、填入度數並截圖，不按送出")
+    gp.add_argument("--reading", help="指定整數度數；沒填就用最新一筆確認過的成功讀數")
+
+    sub.add_parser("run", help="啟動排程 + 儀表板 + Discord + 欣泰 + 瓦斯回報（NAS 跑這個）")
     ar = sub.add_parser("set-align-ref", help="用目前的格子座標存對齊參考圖（templates/align_ref.png）")
     ar.add_argument("--image", type=Path, dest="align_image", help="用這張圖，不連攝影機")
     ar.add_argument("--when", choices=("day", "night"), default="",
@@ -327,6 +365,8 @@ def main() -> int:
         return cmd_weekly(load_config(need_camera=False), args.send, args.day)
     if args.cmd == "htgas":
         return cmd_htgas(load_config(need_camera=False))
+    if args.cmd == "gasline-report":
+        return cmd_gasline_report(load_config(need_camera=False), args.dry_run, args.reading)
     if args.cmd == "scan-anomalies":
         return cmd_scan(load_config(need_camera=False), args.apply)
     if args.cmd == "fix-unknown-decimals":

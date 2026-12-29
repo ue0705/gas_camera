@@ -1,6 +1,6 @@
 ---
 name: gas-meter
-description: 瓦斯小幫手專案（Tapo 攝影機讀瓦斯表 + Discord 週報 + 欣泰帳單查詢 + 儀表板，跑在 QNAP NAS 的 Docker）的開發、部署與維運步驟。在這個專案改程式、部署到 NAS、看執行紀錄、教數字樣本、調整辨識或合理性檢查、處理讀數「待確認 / 數字不確定 / 截圖失敗」、或更新 NAS 設定時使用。
+description: 瓦斯小幫手專案（Tapo 攝影機讀瓦斯表 + Discord 週報 + 欣泰帳單查詢 + 雙月抄表網頁回報 + 儀表板，跑在 QNAP NAS 的 Docker）的開發、部署與維運步驟。在這個專案改程式、部署到 NAS、看執行紀錄、教數字樣本、調整辨識或合理性檢查、處理讀數「待確認 / 數字不確定 / 截圖失敗」、或更新 NAS 設定時使用。
 ---
 
 # 瓦斯小幫手：開發與維運
@@ -15,7 +15,7 @@ description: 瓦斯小幫手專案（Tapo 攝影機讀瓦斯表 + Discord 週報
 | SSH | `ssh qnap-gas`（port 2201、金鑰 `~/.ssh/qnap_gas`、使用者 admin）；非互動指令加 `-o BatchMode=yes` |
 | NAS 的 docker | `/share/CACHEDEV12_DATA/.qpkg/container-station/bin/docker`（不在 PATH） |
 | NAS 沒有 scp / sftp | 傳檔用 `ssh qnap-gas 'cat > 檔案' < 本機檔`，或 `tar | ssh` |
-| 儀表板 / API | `http://192.168.51.230:8788`（`/` 是外殼頁 + 左側選單、`/dashboard` 才是瓦斯儀表板本身；`/api/data`、`/api/read-now`、`/api/logs?lines=N`、`/api/settings`、`/api/htgas/sync`、`/api/portal`） |
+| 儀表板 / API | `http://192.168.51.230:8788`（`/` 是外殼頁 + 左側選單、`/dashboard` 才是瓦斯儀表板本身；`/api/data`、`/api/read-now`、`/api/logs?lines=N`、`/api/settings`、`/api/htgas/sync`、`/api/gasline/report`、`/api/portal`） |
 | 攝影機 | Tapo C100 `192.168.51.42`，RTSP 帳密在 `.env` 的 `RTSP_URL` |
 | 開發機 | Mac mini（ARM），`uv run python …`（系統 python 沒有 tomllib） |
 
@@ -25,7 +25,7 @@ description: 瓦斯小幫手專案（Tapo 攝影機讀瓦斯表 + Discord 週報
 2. **不要印出或 commit `.env`**；紀錄裡的 RTSP 帳密要用 `capture.mask_credentials()` 遮掉。
 3. **repo 是 public**：真實地址只放在 NAS 的 `config/config.toml`，專案的 `config.toml` 保持空白；圖片要遮地址、打掉表號，不要 commit `.env`、`data/`、帳單或郵件內容。
 4. **NAS 的 `config/config.toml` 不會被 deploy 覆蓋**。新增 `config.toml` 區段時，要把 NAS 設定拿下來合併、用 `tomllib` 驗證、備份成 `config.toml.bak` 再傳回去（步驟見 runbook「新增設定區段」）。
-5. **不再自報度數**：0.29.0 整組移除，使用者改用別的工具回報。
+5. **自動回報走抄表網頁**：0.30.0 起雙月回報日用 Playwright 登入 LINE 後送度數（`[gasline]`、`.env` 的 `GASLINE_LINE_*`）。不要接回舊的欣泰自報頁。沒設帳密就閒置。
 6. **教樣本前先親眼確認數字**（看 `/cells/<名>.png` 或截圖），教錯會讓辨識變差。
 7. 測試寫入資料庫時，用 `dataclasses.replace(cfg, data_dir=<暫存>, templates_dir=<暫存>)` 指到副本，不要動正式的 `data/`、`templates/`、`config.toml`。
 8. 使用者看的文字（紀錄、Discord 訊息、網頁）用繁體中文。
@@ -70,6 +70,7 @@ description: 瓦斯小幫手專案（Tapo 攝影機讀瓦斯表 + Discord 週報
 - 抄表日：`[htgas.read_day]`，預設雙月 20 日。計費期間（`billing.period_bounds`）讀這個設定。
 - Discord：`weekly.py`、`[weekly]`，每週一參考時間（預設 12:00）之後發一次；Webhook 在 `.env` 的 `DISCORD_WEBHOOK_URL`（機密）；`notices` 表防重複。連續讀數失敗另有一天一則的提醒（`failure_alert_after`）。儀表板「立即截圖 + Discord」會截圖再發；「週報 / 月報（純 DB）」只讀資料庫（`/api/discord-report`）。
 - 瓦斯費：`[billing]`（林口區 = 欣泰石油氣，11.46 元/m³ 自 2026-08-01、基本費 60 元/月、兩個月一期，已對照帳單）；`billing.py` 估算，計費期間 = 雙月 20 日抄表日之間。調價時改設定（儀表板可改），不要寫爬蟲。
+- 瓦斯回報（`gasline.py`、`[gasline]`）：雙月預設 25 日、`time` 過後送最新確認整數。LINE 帳密在 `.env`。試跑：`python -m gas_meter gasline-report --dry-run`。畫面存在 `data/gasline/`。第一次登入若要手機確認，Discord 會送驗證碼。
 - 欣泰（`htgas.py`、`[htgas]`）：
   - 帳單歷史：`htgas.run_sync()`，參考時間過後呼叫，一天一次、60 秒 rate limit。`ddddocr` 認驗證碼（本地 ONNX 模型）。
   - 帳號：`.env` 的 `HTGAS_USER_NO`（9 碼）/ `HTGAS_USER_NAME`（戶名）；都是個資，不要印出。

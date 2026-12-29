@@ -16,6 +16,8 @@
 | R9 | NAS 磁碟或 SQLite 檔損壞 | 低 / 中 | 定期備份 `data/gas.db`（可用儀表板下載 CSV） |
 | R10 | QNAP 更新改變 Docker 路徑或 DNS 行為 | 低 / 中 | `deploy.sh` 裡的 Docker 路徑、compose 的 DNS 設定要跟著調整 |
 | R11 | 氣價調整後設定沒更新，估算的氣費不準 | 中 / 低 | 儀表板顯示單價生效日與官網連結；拿到帳單時對照一次，在儀表板「修改設定」更新 |
+| R12 | 抄表網頁或 LINE 登入改版，自動回報找不到欄位 | 中 / 高 | 每一步存截圖和 HTML 在 `data/gasline/`；先 `--dry-run` 再改選擇規則。第一次登入可能要在手機確認驗證碼 |
+| R13 | Chromium 讓映像檔變大、吃記憶體 | 中 / 中 | 只裝 Chromium；compose 設 `shm_size`。NAS 是 x86_64 |
 
 ## 11.2 技術債
 
@@ -26,4 +28,4 @@
 | T3 | NAS 設定不會自動帶入新區段 | 新增 `config.toml` 區段時要手動合併到 NAS 的 `config/config.toml` |
 | T4 | `line_bot.py` 職責偏多 | 同時負責 Webhook、通道、紀錄設定、啟動所有服務；可拆出 `app.py`（啟動）與 `tunnel.py` |
 | T5 | 沒有 git 前的歷史 | 0.3.0 之前的變更沒有版本紀錄 |
-| T6 | 映像檔約 925 MB | 主要是 ffmpeg 與 OpenCV；可以改用靜態 ffmpeg 或 Alpine 版本再縮小 |
+| T6 | 映像檔比以前大 | 主要是 ffmpeg、OpenCV，以及 0.30.0 起的 Chromium |

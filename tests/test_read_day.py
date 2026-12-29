@@ -1,4 +1,4 @@
-"""抄表日設定，以及自報度數已經整組移除。"""
+"""抄表日設定，以及儀表板的瓦斯回報入口。"""
 
 import tempfile
 import unittest
@@ -22,16 +22,16 @@ class ReadDayTests(unittest.TestCase):
         self.assertTrue(is_read_day(date(2027, 2, 28), ReadDaySettings(day=31)))
 
 
-class NoSelfReportTests(unittest.TestCase):
-    def test_dashboard_has_no_self_report(self):
+class DashboardReportUiTests(unittest.TestCase):
+    def test_dashboard_has_gasline_report_not_old_htgas_submit(self):
         with tempfile.TemporaryDirectory() as tmp:
             cfg = replace(load_config(need_camera=False), data_dir=Path(tmp), templates_dir=Path(tmp))
             client = create_dashboard(cfg).test_client()
             self.assertEqual(client.post("/api/htgas/submit", json={"dry_run": True}).status_code, 404)
             page = client.get("/dashboard").get_data(as_text=True)
-            self.assertNotIn("自報", page)
             self.assertNotIn("MntGrcs_UserInput", page)
             self.assertIn("UserQueryQ.aspx", page)
+            self.assertIn("立即回報", page)
             self.assertEqual(client.get("/api/settings").status_code, 200)
             self.assertEqual(client.get("/api/data").status_code, 200)
 

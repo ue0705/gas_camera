@@ -283,6 +283,33 @@ def decimal_payload(cfg: Config) -> dict:
             "missing": [d for d in range(10) if d not in t.samples], "latest": latest}
 
 
+def gasline_payload(cfg: Config) -> dict:
+    """抄表網頁自動回報的狀態。不含帳密。"""
+    from . import gasline as gasline_mod
+    from .storage import last_gasline_report
+    s = gasline_mod.load_settings()
+    last = last_gasline_report(cfg.data_dir) or {}
+    idle = ""
+    if not s.enabled:
+        idle = "自動回報已關閉"
+    elif not s.url:
+        idle = "還沒設定回報網址（config.toml [gasline] url）"
+    elif not s.email or not s.password:
+        idle = "還沒設定 LINE 帳密（.env 的 GASLINE_LINE_EMAIL / GASLINE_LINE_PASSWORD）"
+    return {
+        "enabled": s.enabled,
+        "configured": s.configured,
+        "idle_reason": idle,
+        "describe": gasline_mod.report_day_text(s),
+        "url_set": bool(s.url),
+        "email_masked": s.email_masked if s.email else "",
+        "running": gasline_mod.is_running(),
+        "last": last,
+        "next": (n.isoformat(timespec="minutes") if (n := gasline_mod.next_report_at(datetime.now(), s)) else None),
+        "latest_reading": gasline_mod.latest_confirmed_int(cfg.data_dir),
+    }
+
+
 def htgas_payload(cfg: Config) -> dict:
     """欣泰石油氣帳單歷史 + 同步狀態。"""
     from . import htgas as htgas_mod
@@ -335,6 +362,7 @@ def build_payload(cfg: Config) -> dict:
         "billing": billing_payload(points, latest_ok.number if latest_ok else None,
                                    latest_ok.time if latest_ok else None, date.today()),
         "htgas": htgas_payload(cfg),
+        "gasline": gasline_payload(cfg),
         "boost": boost_payload(cfg),
         "records": [{"id": r.id, "time": r.time, "reading": r.reading, "display": r.display, "status": r.status,
                      "source": r.source, "cells": r.cells,
@@ -381,6 +409,9 @@ def settings_payload(sv: Services) -> dict:
         "weekly_enabled": bool(sv.weekly and sv.weekly.ws.enabled),
         "weekly_weekday": sv.weekly.ws.weekday_name if sv.weekly else "",
         "next_weekly": _iso(sv.weekly.next_run(now, h, m)) if sv.weekly and sch_enabled else None,
+        "gasline_describe": gasline_payload(sv.cfg)["describe"],
+        "gasline_enabled": gasline_payload(sv.cfg)["enabled"],
+        "next_gasline": gasline_payload(sv.cfg)["next"],
         "price_per_m3": (b := load_billing()) and b.price,
         "basic_fee_per_month": b and b.basic_fee_per_month,
     }
@@ -712,6 +743,26 @@ def create_dashboard(cfg: Config, services: Services | None = None) -> Flask:
             return jsonify({"error": f"{label}，沒有發出去：{out.display} {out.problem or out.text}".strip()}), 200
         err = sv.weekly.send_reading(out)
         return jsonify({"value": out.display, "discord": "sent" if err is None else err})
+
+    @app.post("/api/gasline/report")
+    def gasline_report():
+        """立即把最新確認度數送到抄表網頁。body 可帶 dry_run。"""
+        from . import gasline as gasline_mod
+        body = request.get_json(silent=True) or {}
+        dry_run = bool(body.get("dry_run"))
+        if gasline_mod.is_running():
+            return jsonify({"ok": False, "error": "running", "message": "正在回報，請稍候"}), 200
+        result = gasline_mod.run_report(cfg, dry_run=dry_run, force=True)
+        return jsonify({
+            "ok": result.ok,
+            "outcome": result.outcome,
+            "error": result.error,
+            "message": result.message,
+            "confirmation": result.confirmation,
+            "reading": result.reading,
+            "dump_dir": result.dump_dir,
+            "dry_run": result.dry_run,
+        }), 200
 
     @app.post("/api/htgas/sync")
     def htgas_sync():
