@@ -10,6 +10,7 @@ flowchart TB
         sched[scheduler<br/>每日排程]
         wk[weekly<br/>Discord 週報]
         htgas[htgas<br/>欣泰：帳單查詢]
+        gasline[gasline<br/>抄表網頁回報]
         dash[dashboard<br/>儀表板 API + 網頁]
         reading[reading<br/>讀一次度數]
         cap[capture<br/>截圖]
@@ -25,11 +26,15 @@ flowchart TB
     main --> reading
     main --> app
     main --> htgas
+    main --> gasline
+    dash --> gasline
     app --> sched
     app --> dash
     sched --> reading
     sched -- 讀完通知 --> wk
     sched -- 讀完通知 --> htgas
+    sched -- 讀完通知 --> gasline
+    gasline --> sto
     htgas --> sto
     wk --> sto
     dash --> reading
@@ -51,7 +56,7 @@ flowchart TB
 | 模組 | 職責 | 重要介面 |
 |---|---|---|
 | `align.py` | 讀數前用參考圖做單應（不行再多尺度模板）把度數窗對回格子；分數不夠就不採用 | `align_frame()`、`rectify()`、`save_reference()`、`test-align` |
-| `__main__.py` | 命令列：讀一次、`label`（建整數樣本）、`templates`、`set-align-ref`、`weekly`、`htgas`、`run` | `main()` |
+| `__main__.py` | 命令列：讀一次、`label`（建整數樣本）、`templates`、`set-align-ref`、`weekly`、`htgas`、`gasline-report`、`run` | `main()` |
 | `config.py` | 讀 `config.toml` + `.env`；儀表板改設定時只改指定的鍵、保留註解 | `load_config()`、`load_section()`、`update_config()` |
 | `capture.py` | ffmpeg 從 RTSP 抓多張畫面 → 中位數合成 → 存原始解析度與 1280x720 兩張；串流備援與重試 | `grab_frame(urls, out, timeout, retries, frames)`、`full_path()` |
 | `digits.py` | 整數：切格子、和 `templates/0~9` 比對、自動判斷畫面是否上下顛倒 | `read_digits()`、`Templates`、`Reading` |
@@ -66,7 +71,8 @@ flowchart TB
 | `scheduler.py` | 預設每小時整點讀一次（`interval_min`；0 則用 `daily_times`）。失敗只在該時段內重試。啟動時補現在這個時段。主排程已經夠密時，學習排程不再另外多讀 | `DailyScheduler.run()`、`execute_slot()`、`plan_side_effects()`、`LearnScheduler` |
 | `weekly.py` | Discord 週報：整理今天和前 7 天的每日度數、用量、估計氣費；中午失敗也發並提醒；每週只發一次 | `WeeklyReporter.on_scheduled_reading()`、`send_db_report()`、`send_reading()`、`build_message()`、`send_discord()` |
 | `htgas.py` | 欣泰石油氣：查帳單歷史（`run_sync`，一天一次）；ddddocr 認驗證碼；抄表日設定 | `run_sync()`、`load_settings()`、`load_read_day_settings()`、`is_read_day()` |
-| `app.py` | 啟動入口。排程讀完後由 `handle_scheduled_run` 決定副作用：週報每週一次、帳單每天一次。時段被略過不算讀數失敗 | `run_app()`、`handle_scheduled_run()` |
+| `gasline.py` | 雙月回報：Playwright 登入 LINE、填整數度數、存截圖與 HTML；每期成功一次 | `run_report()`、`plan_auto_report()`、`classify_page()` |
+| `app.py` | 啟動入口。排程讀完後由 `handle_scheduled_run` 決定副作用：週報每週一次、帳單每天一次、回報日送度數。時段被略過不算讀數失敗 | `run_app()`、`handle_scheduled_run()` |
 | `dashboard.py` + `dashboard.html` + `logs.html` + `portal.html` | 儀表板 API 與單頁網頁（純 HTML/SVG/JS，沒有前端框架）；`/` 是外殼頁（左側選單 + iframe，收合成手機上方橫向 tab），實際儀表板內容在 `/dashboard`；選單的其他連結來自 `config.toml` 的 `[[portal.links]]` 清單 | `create_dashboard()`、`build_payload()` |
 
 ## 5.3 第二層：`reading.take_reading()` 內部

@@ -148,6 +148,19 @@ max_captcha_retries = 5   # 驗證碼最多試幾次（ddddocr 約 70% 一次中
 months = [2, 4, 6, 8, 10, 12]
 day = 20
 
+[gasline]
+# 雙月把確認過的整數度數自動填到抄表網頁（要先 LINE 登入）。
+# 沒有這個區段時程式用同樣的預設；網址空白或 .env 沒填帳密就閒置，不會每期報錯。
+# NAS 的 config/config.toml 不會被部署覆蓋，升級後要手動把這一段加進去。
+# LINE 帳密放 .env：GASLINE_LINE_EMAIL、GASLINE_LINE_PASSWORD（不要寫在這裡）。
+enabled = true
+url = ""                      # 抄表網頁完整網址（含查詢參數）。真實網址只寫在 NAS 的設定
+months = [2, 4, 6, 8, 10, 12]
+day = 25                      # 回報日。抄表日是 20 日，預設隔幾天再送
+time = "12:00"                # 這天這個時刻過後，排程讀完就試一次
+retries = 3                   # 當天最多嘗試幾次（含第一次）。失敗 Discord 一天只發一則
+verify_wait_sec = 180         # LINE 要在手機上確認時最多等幾秒
+
 [dashboard]
 # 網頁儀表板。host = "0.0.0.0" 讓同一個 Wi-Fi 的手機也能看；只想在這台 Mac 上看就改成 "127.0.0.1"
 # 儀表板不會經過 Cloudflare 通道，外網看不到

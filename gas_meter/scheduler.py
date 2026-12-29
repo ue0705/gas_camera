@@ -33,7 +33,7 @@ def _parse_times(values: list[str]) -> list[tuple[int, int]]:
 
 
 def anchor_hm(times: list[tuple[int, int]]) -> tuple[int, int]:
-    """副作用（週報、查帳單）的參考時刻：最接近中午 12:00 的那個，一樣近取較早的。"""
+    """副作用（週報、查帳單）的參考時刻：最接近中午 12:00 的那個，一樣近取較早的。瓦斯回報用 [gasline] 自己的時刻。"""
     if not times:
         return 12, 0
     return min(times, key=lambda hm: (abs(hm[0] * 60 + hm[1] - 12 * 60), hm[0] * 60 + hm[1]))
@@ -228,7 +228,8 @@ class DailyScheduler(threading.Thread):
             slot_sec = self.interval_min * 60
             tries = attempts_that_fit(slot_sec, self.retry_interval_sec, self.retries + 1, self.capture_budget)
             return (f"每 {self.interval_min} 分鐘自動讀一次（對齊整點；失敗每 {retry_min} 分鐘重試，"
-                    f"一個時段最多 {tries} 次）。週報 / 查帳單在 {h:02d}:{m:02d} 之後各做一次")
+                    f"一個時段最多 {tries} 次）。週報 / 查帳單在 {h:02d}:{m:02d} 之後各做一次；"
+                    f"瓦斯回報用 [gasline] 的日期與時刻")
         times = "、".join(f"{hh:02d}:{mm:02d}" for hh, mm in self.times)
         return (f"每天 {times} 自動讀一次（失敗每 {retry_min} 分鐘重試，最多 {self.retries} 次）。"
                 f"副作用接在 {h:02d}:{m:02d} 那次")

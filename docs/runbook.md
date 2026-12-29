@@ -19,14 +19,32 @@
 ## 每小時會發生什麼
 
 - 預設每小時整點讀一次存進資料庫（`[schedule] interval_min = 60`）。失敗每 5 分鐘重試，但只留在這個小時裡（截圖大約 35～60 秒，重試不會跨到下一筆）。`interval_min = 0` 才退回 `daily_times` 的每天固定時刻。
-- 參考時間（`daily_times`，預設 12:00，取最接近中午的那個）過後才做下面三件事，而且都不會因為每小時讀表而重複：
+- 參考時間（`daily_times`，預設 12:00，取最接近中午的那個）過後才做下面幾件事，而且都不會因為每小時讀表而重複：
   - 查一次[欣泰石油氣帳單歷史](https://www.htgas.com.tw/officialweb/OFFICIALWEB/UserQueryQ.aspx)（`[htgas]`），一天一次。驗證碼用 `ddddocr`，失敗只是這天不更新。
   - 每週一發一次 Discord 週報（`[weekly]`）。那天已經有成功讀數時，不把後來某一個小時的失敗寫成整份週報失敗。
+  - 雙月回報日（`[gasline]`，預設 25 日、`time` 預設 12:00）過後，把最新確認的整數度數送到抄表網頁。每期只成功一次；當天失敗最多試 `retries` 次（預設 3），Discord 失敗提醒一天一則。
 - 連續 `failure_alert_after`（預設 3）個時段讀數失敗，才另發一則 Discord，同一天最多一則。
 - 儀表板按鈕：「立即截圖 + Discord 回報」會截圖再發；「在 Discord 中週報 / 月報（純 DB）」只用資料庫整理，不截圖。
 - 每日用量 = 當天最後一筆成功讀數 − 前一天最後一筆。一天只有舊的中午那筆時，數字和以前一樣。
 
 ## 處理狀況
+
+### 瓦斯度數沒有自動回報
+
+- 看儀表板「瓦斯度數回報」：沒設網址或 LINE 帳密時會寫閒置原因，不會每小時報錯。
+- NAS 升級到 0.30.0 之後要手動做兩件事（部署不會覆蓋這兩個檔）：
+  1. 在 `/share/Container/gas-meter/.env` 加上 `GASLINE_LINE_EMAIL`、`GASLINE_LINE_PASSWORD`。
+  2. 在 `/share/Container/gas-meter/config/config.toml` 加上 `[gasline]`（可從專案 `config.toml` 抄），並把 `url` 填成抄表網頁的完整網址。
+- 第一次在 NAS 登入 LINE 時，手機 App 可能要確認一組驗證碼。Discord 會送出畫面上的數字，程式最多等 `verify_wait_sec`（預設 180 秒）。確認後登入狀態存在 `data/gasline/profile/`，之後通常不用再驗證。
+- 試跑（登入、填表、截圖，不送出）：
+
+  ```bash
+  ssh qnap-gas 'PATH=/share/CACHEDEV12_DATA/.qpkg/container-station/bin:$PATH docker exec gas-meter python -m gas_meter gasline-report --dry-run'
+  ```
+
+  每一步的截圖和 HTML 在 NAS 的 `data/gasline/<時間>/`。找不到度數欄或送出鈕時，把那次的 HTML 拿來改 `gasline.py` 的欄位規則。
+- 網站若顯示期間未開，Discord 會單獨講，不當成帳密錯誤。
+- 真的要立刻送：儀表板「立即回報」，或拿掉 `--dry-run`。
 
 ### 欣泰帳單歷史沒更新
 
@@ -141,11 +159,11 @@ ssh qnap-gas 'PATH=/share/CACHEDEV12_DATA/.qpkg/container-station/bin:$PATH dock
 
 - **從儀表板**：排程時間、瓦斯單價、基本費 → 「修改設定」，存檔立即生效（會寫回 NAS 的 `config/config.toml`，留 `.bak`）。
 - **其他參數**（包括抄表日）：直接改 NAS 的 `/share/Container/gas-meter/config/config.toml`，再重啟容器。
-- **機密**（攝影機帳密、Discord Webhook、`HTGAS_USER_NO` / `HTGAS_USER_NAME`）：改 NAS 的 `/share/Container/gas-meter/.env`，再重啟容器。
+- **機密**（攝影機帳密、Discord Webhook、`HTGAS_USER_NO` / `HTGAS_USER_NAME`、`GASLINE_LINE_EMAIL` / `GASLINE_LINE_PASSWORD`）：改 NAS 的 `/share/Container/gas-meter/.env`，再重啟容器。
 
 ### 新增設定區段
 
-`deploy.sh` 不會覆蓋 NAS 的 `config/config.toml`。程式新增了 `config.toml` 區段（例如 0.3.0 的 `[decimal]`、`[check]`、`[camera] frames`，0.4.0 的 `[billing]`，0.13.0 的 `[schedule] interval_min` / `failure_alert_after` / `capture_budget_sec`，以及 2026-12-14 的格子座標）時：
+`deploy.sh` 不會覆蓋 NAS 的 `config/config.toml`。程式新增了 `config.toml` 區段（例如 0.3.0 的 `[decimal]`、`[check]`、`[camera] frames`，0.4.0 的 `[billing]`，0.13.0 的 `[schedule] interval_min` / `failure_alert_after` / `capture_budget_sec`，0.30.0 的 `[gasline]`，以及 2026-12-14 的格子座標）時：
 
 0.18.0 的 `[ocr]` 例外：沒有這個區段也會用程式預設（整數交叉檢查開、小數關、單字信心 70、否決信心 90）。0.18.1 的 `veto_confidence` 沒寫也是 90。要改門檻再合併，不合併也能跑。
 

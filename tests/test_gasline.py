@@ -1,0 +1,188 @@
+"""雙月瓦斯回報：哪一天觸發、每期一次、當天重試、頁面結果分類。"""
+
+import os
+import tempfile
+import unittest
+from dataclasses import replace
+from datetime import date, datetime
+from pathlib import Path
+from unittest.mock import patch
+
+from gas_meter.config import load_config
+from gas_meter.dashboard import create_dashboard
+from gas_meter.gasline import (
+    FieldHint,
+    GaslineSettings,
+    classify_page,
+    extract_verify_code,
+    is_report_day,
+    parse_form_fields,
+    period_key,
+    pick_reading_field,
+    pick_submit_control,
+    plan_auto_report,
+    reached_report_time,
+    redact,
+)
+from gas_meter.storage import (
+    Record,
+    append_record,
+    gasline_attempts_on,
+    gasline_report_done,
+    record_gasline_report,
+)
+
+
+def _settings(**kw) -> GaslineSettings:
+    base = dict(enabled=True, url="http://example.invalid/gas", months=(2, 4, 6, 8, 10, 12),
+                day=25, time="12:00", retries=3, verify_wait_sec=180,
+                email="owner@example.com", password="secret")
+    base.update(kw)
+    return GaslineSettings(**base)
+
+
+class ReportDayTests(unittest.TestCase):
+    def test_default_is_the_25th_of_even_months(self):
+        s = _settings()
+        self.assertTrue(is_report_day(date(2026, 12, 25), s))
+        self.assertTrue(is_report_day(date(2026, 2, 25), s))
+        self.assertFalse(is_report_day(date(2026, 12, 20), s))
+        self.assertFalse(is_report_day(date(2026, 11, 25), s))
+        self.assertFalse(is_report_day(date(2026, 12, 24), s))
+
+    def test_31_means_month_end(self):
+        self.assertTrue(is_report_day(date(2027, 2, 28), _settings(day=31)))
+
+    def test_period_key_is_the_report_month(self):
+        s = _settings()
+        self.assertEqual(period_key(date(2026, 12, 25), s), "2026-12")
+        self.assertEqual(period_key(date(2026, 11, 25), s), "")
+
+    def test_time_gate_uses_slot_start(self):
+        s = _settings(time="12:00")
+        self.assertFalse(reached_report_time(datetime(2026, 12, 25, 11, 0), s))
+        self.assertTrue(reached_report_time(datetime(2026, 12, 25, 12, 0), s))
+        self.assertTrue(reached_report_time(datetime(2026, 12, 25, 15, 0), s))
+
+
+class PlanAutoReportTests(unittest.TestCase):
+    def _plan(self, **kw):
+        args = dict(settings=_settings(), slot_start=datetime(2026, 12, 25, 12, 0),
+                    already_done=False, attempts_today=0, last_attempt_at="", running=False)
+        args.update(kw)
+        return plan_auto_report(**args)
+
+    def test_triggers_on_report_day_after_configured_time(self):
+        self.assertEqual(self._plan(), "attempt")
+        self.assertEqual(self._plan(slot_start=datetime(2026, 12, 25, 11, 0)), "before_time")
+        self.assertEqual(self._plan(slot_start=datetime(2026, 12, 20, 12, 0)), "not_report_day")
+        self.assertEqual(self._plan(slot_start=datetime(2026, 11, 25, 12, 0)), "not_report_day")
+
+    def test_once_per_period(self):
+        self.assertEqual(self._plan(already_done=True), "already_done")
+
+    def test_retries_a_few_times_within_the_day(self):
+        self.assertEqual(self._plan(attempts_today=1), "attempt")
+        self.assertEqual(self._plan(attempts_today=2), "attempt")
+        self.assertEqual(self._plan(attempts_today=3), "retries_exhausted")
+
+    def test_does_not_retry_the_same_hour(self):
+        self.assertEqual(
+            self._plan(attempts_today=1, last_attempt_at="2026-12-25T12:05:00",
+                       slot_start=datetime(2026, 12, 25, 12, 0)),
+            "already_tried_slot")
+        self.assertEqual(
+            self._plan(attempts_today=1, last_attempt_at="2026-12-25T12:05:00",
+                       slot_start=datetime(2026, 12, 25, 13, 0)),
+            "attempt")
+
+    def test_missing_credentials_stay_idle(self):
+        self.assertEqual(self._plan(settings=_settings(email="", password="")), "not_configured")
+        self.assertEqual(self._plan(settings=_settings(url="")), "not_configured")
+        self.assertEqual(self._plan(settings=_settings(enabled=False)), "disabled")
+
+
+class OutcomeClassifyTests(unittest.TestCase):
+    def test_not_open_is_distinct(self):
+        self.assertEqual(classify_page("抱歉，目前非抄表期間，請於抄表日前三天再上網填報度數"), "not_open")
+        self.assertEqual(classify_page("尚未開放填報"), "not_open")
+
+    def test_success_and_already(self):
+        self.assertEqual(classify_page("回報成功，謝謝您的填報"), "success")
+        self.assertEqual(classify_page("本期已回報"), "already")
+
+    def test_login_failed_and_verify(self):
+        self.assertEqual(classify_page("帳號或密碼錯誤"), "login_failed")
+        self.assertEqual(classify_page("請在手機上確認驗證碼", "https://access.line.me/pincode"), "verify")
+
+    def test_extract_verify_code(self):
+        self.assertEqual(extract_verify_code("請在 LINE 確認\n48\n剩餘時間"), "48")
+        self.assertEqual(extract_verify_code("驗證碼 1937"), "1937")
+
+
+class FormHeuristicTests(unittest.TestCase):
+    HTML = """
+    <form>
+      <label for="gas">本期度數</label>
+      <input id="gas" name="GasNum" type="text">
+      <input type="hidden" name="__VIEWSTATE" value="x">
+      <input type="submit" value="確認送出">
+    </form>
+    """
+
+    def test_picks_reading_and_submit(self):
+        fields = parse_form_fields(self.HTML)
+        reading = pick_reading_field(fields)
+        submit = pick_submit_control(fields)
+        self.assertIsNotNone(reading)
+        self.assertEqual(reading.name, "GasNum")
+        self.assertIsNotNone(submit)
+        self.assertIn("送出", submit.value + submit.text)
+
+    def test_single_visible_input_is_enough(self):
+        fields = [FieldHint(tag="input", type="text", name="foo")]
+        self.assertEqual(pick_reading_field(fields).name, "foo")
+
+
+class StorageAndRedactTests(unittest.TestCase):
+    def test_success_marks_period_done_dry_run_does_not(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            data = Path(tmp)
+            record_gasline_report(data, "2026-12", 1533, False, "failed", "逾時")
+            self.assertFalse(gasline_report_done(data, "2026-12"))
+            self.assertEqual(gasline_attempts_on(data, date.today()), 1)
+            record_gasline_report(data, "2026-12", 1533, True, "dry_run", "試跑", dry_run=True)
+            self.assertFalse(gasline_report_done(data, "2026-12"))
+            record_gasline_report(data, "2026-12", 1533, True, "success", "已送出")
+            self.assertTrue(gasline_report_done(data, "2026-12"))
+
+    def test_redact_hides_secrets(self):
+        s = _settings()
+        text = redact("login owner@example.com / secret", s)
+        self.assertNotIn("secret", text)
+        self.assertNotIn("owner@example.com", text)
+        self.assertIn("o***@example.com", text)
+
+
+class DashboardGaslineTests(unittest.TestCase):
+    def test_dashboard_shows_report_card_and_idle_without_secrets(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = replace(load_config(need_camera=False), data_dir=Path(tmp), templates_dir=Path(tmp))
+            append_record(cfg.data_dir, Record("2026-12-25T12:00:00", 1533, "ok", source="schedule",
+                                               value=1533.0))
+            client = create_dashboard(cfg).test_client()
+            page = client.get("/dashboard").get_data(as_text=True)
+            self.assertIn("立即回報", page)
+            self.assertIn("瓦斯度數回報", page)
+            data = client.get("/api/data").get_json()
+            self.assertIn("gasline", data)
+            self.assertFalse(data["gasline"]["configured"])
+            self.assertTrue(data["gasline"]["idle_reason"])
+            with patch.dict(os.environ, {"GASLINE_LINE_EMAIL": "", "GASLINE_LINE_PASSWORD": ""}, clear=False):
+                r = client.post("/api/gasline/report", json={"dry_run": True})
+            self.assertEqual(r.status_code, 200)
+            self.assertFalse(r.get_json()["ok"])
+
+
+if __name__ == "__main__":
+    unittest.main()

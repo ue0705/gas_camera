@@ -67,6 +67,20 @@ CREATE TABLE IF NOT EXISTS htgas_sync (
     captcha_tries   INTEGER NOT NULL DEFAULT 0  -- 最後一次成功花了幾次驗證碼
 );
 
+-- 瓦斯抄表網頁自動回報（雙月，見 gasline.py）。period 例如 2026-12，同一期成功只送一次
+CREATE TABLE IF NOT EXISTS gasline_report (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    period        TEXT    NOT NULL,
+    time          TEXT    NOT NULL,
+    reading       INTEGER,
+    ok            INTEGER NOT NULL,             -- 1 = 成功（含網站回已回報）
+    outcome       TEXT    NOT NULL,             -- success / not_open / failed / dry_run / …
+    message       TEXT    NOT NULL DEFAULT '',
+    confirmation  TEXT    NOT NULL DEFAULT '',
+    dry_run       INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_gasline_report_period ON gasline_report(period);
+
 -- 連續讀取（儀表板「連續讀 30 分鐘」，見 boost.py）。小計不存，每次從讀數算，改了讀數就跟著變
 CREATE TABLE IF NOT EXISTS boosts (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -750,3 +764,71 @@ def htgas_sync_status(data_dir: Path) -> dict:
 
 def now_iso() -> str:
     return datetime.now().isoformat(timespec="seconds")
+
+
+# ---------- 瓦斯抄表網頁回報 ----------
+def record_gasline_report(data_dir: Path, period: str, reading: int | None, ok: bool,
+                          outcome: str, message: str = "", confirmation: str = "",
+                          dry_run: bool = False) -> None:
+    with _lock:
+        con = connect(data_dir)
+        with con:
+            con.execute(
+                "INSERT INTO gasline_report (period, time, reading, ok, outcome, message, confirmation, dry_run) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (period, now_iso(), reading, 1 if ok else 0, outcome, message, confirmation, 1 if dry_run else 0),
+            )
+        con.close()
+
+
+def gasline_report_done(data_dir: Path, period: str) -> bool:
+    """這一期已經成功送過（試跑不算）。"""
+    if not period:
+        return False
+    with _lock:
+        con = connect(data_dir)
+        row = con.execute(
+            "SELECT 1 FROM gasline_report WHERE period = ? AND ok = 1 AND dry_run = 0 LIMIT 1",
+            (period,),
+        ).fetchone()
+        con.close()
+    return row is not None
+
+
+def last_gasline_report(data_dir: Path) -> dict | None:
+    with _lock:
+        con = connect(data_dir)
+        row = con.execute(
+            "SELECT period, time, reading, ok, outcome, message, confirmation, dry_run "
+            "FROM gasline_report ORDER BY id DESC LIMIT 1"
+        ).fetchone()
+        con.close()
+    return dict(row) if row else None
+
+
+def gasline_attempts_on(data_dir: Path, day: date, *, include_dry_run: bool = False) -> int:
+    """那天實際送出（或嘗試送出）幾次。試跑預設不算。"""
+    with _lock:
+        con = connect(data_dir)
+        if include_dry_run:
+            row = con.execute(
+                "SELECT COUNT(*) AS n FROM gasline_report WHERE substr(time, 1, 10) = ?",
+                (day.isoformat(),),
+            ).fetchone()
+        else:
+            row = con.execute(
+                "SELECT COUNT(*) AS n FROM gasline_report WHERE substr(time, 1, 10) = ? AND dry_run = 0",
+                (day.isoformat(),),
+            ).fetchone()
+        con.close()
+    return int(row["n"] if row else 0)
+
+
+def last_gasline_attempt_at(data_dir: Path) -> str:
+    with _lock:
+        con = connect(data_dir)
+        row = con.execute(
+            "SELECT time FROM gasline_report WHERE dry_run = 0 ORDER BY id DESC LIMIT 1"
+        ).fetchone()
+        con.close()
+    return row["time"] if row else ""

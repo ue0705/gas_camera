@@ -1,6 +1,6 @@
 [project]
 name = "gas-camera"
-version = "0.29.0"
+version = "0.30.0"
 description = "用 Tapo 攝影機定時截圖，辨識瓦斯表度數"
 requires-python = ">=3.12"
 dependencies = [
@@ -13,4 +13,30 @@ dependencies = [
     "certifi>=2024.2.2",     # 同上：HTTPS 根憑證
     "ddddocr>=1.5.0",        # 同上：驗證碼辨識（ONNX 模型，約 100 MB）
     "tesserocr>=2.13.0",     # 瓦斯表整數的本地 OCR 交叉檢查（要系統的 tesseract-ocr）
+    "playwright>=1.49.0",    # 抄表網頁 LINE 登入（無頭 Chromium）
 ]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0",
+    "ruff>=0.8",
+]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 120
+src = ["gas_meter", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W"]
+ignore = ["E501"]
+
+[tool.ruff.lint.per-file-ignores]
+# 舊檔既有寫法，這次不順便改
+"gas_meter/htgas.py" = ["F401"]
+"gas_meter/dashboard.py" = ["E741"]
+"tests/test_unknown_decimals.py" = ["F401"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

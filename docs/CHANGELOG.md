@@ -1,5 +1,15 @@
 # 變更紀錄
 
+## 0.30.0 — 2026-12-29
+
+恢復雙月自動回報度數，改送到抄表網頁（LINE 登入），不再走舊的欣泰自報頁：
+
+- 回報日預設雙月 25 日、12:00 過後，排程把最新確認的整數度數送出。每期只成功一次；當天失敗最多再試，Discord 失敗提醒一天一則。網站若說期間未開，會單獨講清楚。
+- LINE 帳密放 `.env` 的 `GASLINE_LINE_EMAIL`、`GASLINE_LINE_PASSWORD`。網址、月份、日期、時刻在 `[gasline]`。沒設帳密或網址就閒置。
+- 映像檔加 Playwright 的 Chromium headless shell（NAS 是 x86_64；只裝無頭殼，映像檔比較小）。登入狀態存在 `data/gasline/profile/`。第一次若要手機確認，Discord 會送驗證碼。
+- 命令列：`gasline-report --dry-run` 只登入填表截圖；不加 `--dry-run` 才真的送出。儀表板有最近一次結果和「立即回報」。
+- NAS 的 `config/config.toml` 不會被部署覆蓋，升級後要手動加上 `[gasline]`，並在 `.env` 補上 LINE 帳密。
+
 ## 0.29.0 — 2026-12-29
 
 移除自動自報度數，回報改由別的工具處理：

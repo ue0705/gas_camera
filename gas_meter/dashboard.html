@@ -686,6 +686,8 @@
             <div><div class="main" id="sDaily">–</div><div class="sub" id="sDailySub"></div></div></div>
           <div class="sched-row"><span class="row-ico sky" aria-hidden="true"><svg class="ico"><use href="#i-send"/></svg></span>
             <div><div class="main" id="sWeekly">–</div><div class="sub" id="sWeeklySub"></div></div></div>
+          <div class="sched-row"><span class="row-ico" aria-hidden="true"><svg class="ico"><use href="#i-receipt"/></svg></span>
+            <div><div class="main" id="sGasline">–</div><div class="sub" id="sGaslineSub"></div></div></div>
         </div>
       </div>
       <div class="sched-actions">
@@ -773,6 +775,15 @@
       </table>
     </div>
     <div class="muted" id="htgasStatus" style="margin-top:4px"></div>
+  </section>
+
+  <section class="card" style="margin-bottom:16px" aria-labelledby="gaslineTitle" id="gaslineCard">
+    <div class="card-head">
+      <h2 id="gaslineTitle"><span class="h-ico sun" aria-hidden="true"><svg class="ico"><use href="#i-send"/></svg></span>瓦斯度數回報</h2>
+      <button class="btn" id="gaslineReport" type="button" title="把最新確認的整數度數送到抄表網頁">立即回報</button>
+    </div>
+    <p class="caveat" id="gaslineCaveat"></p>
+    <div class="muted" id="gaslineStatus" style="margin-top:4px"></div>
   </section>
 
   <section class="card" style="margin-bottom:16px" id="decCard">
@@ -1103,6 +1114,7 @@ function render() {
   renderDecimal();
   renderBilling();
   renderHtgas();
+  renderGasline();
   drawUsage();
   if (DATA.trend_caption) $("trendCaption").textContent = DATA.trend_caption;
   renderTrendButtons();
@@ -1277,6 +1289,29 @@ function renderHtgas() {
   else parts.push("帳單歷史還沒成功查過");
   if (h.last_error) parts.push(`上一次失敗：${esc(h.last_error)}`);
   $("htgasStatus").innerHTML = parts.join("　・　");
+}
+
+function renderGasline() {
+  const g = DATA.gasline;
+  if (!g) { $("gaslineCard").hidden = true; return; }
+  $("gaslineCard").hidden = false;
+  $("gaslineReport").disabled = !g.configured || g.running;
+  if (g.idle_reason) {
+    $("gaslineCaveat").textContent = g.idle_reason + "。設好之後，" + (g.describe || "雙月 25 日 12:00") + " 會自動送一次。";
+  } else {
+    $("gaslineCaveat").textContent = `${g.describe} 過後自動送最新確認的整數度數，每期一次。失敗當天會再試，Discord 一天只提醒一則。`;
+  }
+  const last = g.last || {};
+  if (g.running) {
+    $("gaslineStatus").textContent = "正在回報…";
+  } else if (last.time) {
+    const ok = last.ok ? "成功" : (last.outcome === "not_open" ? "期間未開" : (last.dry_run ? "試跑" : "失敗"));
+    const reading = last.reading != null ? `・度數 ${last.reading} m³` : "";
+    const note = last.message ? `・${last.message}` : "";
+    $("gaslineStatus").textContent = `最近一次：${fmtWhen(last.time)}・${ok}${reading}${note}`;
+  } else {
+    $("gaslineStatus").textContent = "還沒回報過。";
+  }
 }
 
 const HTGAS_UI = { view: "chart", range: "2y" };
@@ -1678,6 +1713,13 @@ function renderSettings() {
   $("lineNote").textContent = s.discord_ready
     ? "「立即截圖 + Discord」會重新截圖再發 Discord；「純 DB」只用已存的紀錄，不截圖"
     : "Discord 沒有設定（.env 的 DISCORD_WEBHOOK_URL）";
+  if (!s.gasline_enabled) {
+    $("sGasline").textContent = "瓦斯度數自動回報已關閉";
+    $("sGaslineSub").textContent = "儀表板「立即回報」還是可以手動送";
+  } else {
+    $("sGasline").textContent = `${s.gasline_describe || "雙月 25 日 12:00"} 自動回報瓦斯度數`;
+    $("sGaslineSub").textContent = s.next_gasline ? `每期只送一次・下一次：${fmtWhen(s.next_gasline)}` : "每期只送一次";
+  }
 }
 
 function fillForm() {
@@ -1763,6 +1805,25 @@ async function discordReport(kind, btn) {
 }
 $("discordWeek").addEventListener("click", (e) => discordReport("weekly", e.currentTarget));
 $("discordMonth").addEventListener("click", (e) => discordReport("monthly", e.currentTarget));
+
+$("gaslineReport").addEventListener("click", async () => {
+  const reading = DATA.gasline && DATA.gasline.latest_reading;
+  const shown = reading != null ? `${reading} m³` : "最新確認的整數度數";
+  if (!confirm(`準備把 ${shown} 送到抄表網頁。\n\n會先用 LINE 登入。若手機要確認驗證碼，Discord 會通知。\n這次會真的送出。`)) return;
+  const b = $("gaslineReport");
+  b.disabled = true; $("toast").textContent = "正在登入抄表網頁並回報，可能要一兩分鐘…";
+  try {
+    const r = await fetch("/api/gasline/report", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ dry_run: false }) });
+    const j = await r.json();
+    $("toast").textContent = j.ok ? `✓ ${j.message}` : `沒有送出：${j.message}`;
+    await load();
+  } catch (err) {
+    $("toast").textContent = "失敗：" + err;
+  } finally {
+    b.disabled = false;
+  }
+});
 
 $("htgasSync").addEventListener("click", async () => {
   if (!confirm("要現在到欣泰網站查一次帳單歷史嗎？約 5～20 秒。")) return;

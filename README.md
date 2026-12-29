@@ -5,7 +5,7 @@
 **中文** ｜ [English](#english)
 
 用一台對著瓦斯表的 TP-Link Tapo C100 攝影機，自動讀出瓦斯表度數：
-每小時自動記錄、每天查一次欣泰帳單、每週一發一次 Discord 週報，並有網頁儀表板可以隨時看。
+每小時自動記錄、每天查一次欣泰帳單、雙月把度數回報到抄表網頁、每週一發一次 Discord 週報，並有網頁儀表板可以隨時看。
 辨識在本機完成：OpenCV 樣本比對為主，Tesseract 做離線交叉檢查，**不使用任何雲端 AI / OCR API**。
 
 ## 為什麼要做這個？
@@ -22,8 +22,7 @@
 這樣的公司不會理你什麼智慧瓦斯表；況且人工抄表一戶成本很低，換一顆智慧表卻貴得多，沒有人急著換。
 既然等不到，就自己做一個。
 
-有了這個專案，要回報時打開儀表板就有目前度數和瓦斯表照片，不用再跑去看表。（0.29.0 起不再自動把度數送給瓦斯公司，回報由別的工具處理。）
-平常每小時記一筆，儀表板把同一天收成「當天最後一筆減前一天」，看每日用量、走勢和瓦斯費估算。
+有了這個專案，平常每小時記一筆；雙月回報日會自動把確認過的整數度數送到抄表網頁（要先用 LINE 登入）。儀表板把同一天收成「當天最後一筆減前一天」，看每日用量、走勢和瓦斯費估算。
 
 ## 家庭數位孿生（Digital Twin）
 
@@ -78,6 +77,7 @@
 |---|---|
 | 每小時紀錄 | 預設每小時整點讀一次存進 SQLite（`[schedule] interval_min`）；失敗只在這個小時內重試，不會跨到下一筆 |
 | 欣泰帳單歷史 | 每天參考時間（預設 12:00）過後查一次[帳單查詢頁](https://www.htgas.com.tw/officialweb/OFFICIALWEB/UserQueryQ.aspx)，儀表板顯示每期度數、金額、繳費狀態 |
+| 雙月回報度數 | 預設雙月 25 日 12:00 過後，用無頭瀏覽器登入 LINE，把最新確認的整數度數送到抄表網頁。每期一次；儀表板可按「立即回報」 |
 | Discord 週報 | 每週一參考時間過後發一次：今天和前 7 天的每日度數、用量、估計瓦斯費。每週只發一次 |
 | 儀表板 | 目前度數（含最近一次讀取的時間和結果）、過去 24 小時 / 7 天 / 30 天用量、每日用量圖、走勢圖（兩週到兩年或全部，含帳單抄表的指針度數）、讀數紀錄（可選 50／100／400 筆）、欣泰帳單歷史、小數辨識（含最新截圖）、執行紀錄；預設夜色，右上角可切換日間 |
 | 入口頁（`/`） | 左側選單（手機收合成上方橫向 tab）+ iframe，可把家裡其他小幫手（電表、水表、TeslaMate…）的網頁拉進同一個畫面；清單設在 `config.toml` 的 `[[portal.links]]`，沒設定就不顯示；瓦斯儀表板本身在 `/dashboard` |
@@ -120,6 +120,8 @@ uv run python -m gas_meter --image a.jpg    # 用現有圖片測試，不連攝�
 uv run python -m gas_meter templates        # 列出有哪些整數樣本
 uv run python -m gas_meter label 1534 --image data/unknown/20261211_090000.jpg   # 建立整數樣本
 uv run python -m gas_meter htgas            # 查一次欣泰帳單歷史
+uv run python -m gas_meter gasline-report --dry-run   # 登入抄表網頁、填度數、截圖，不送出
+uv run python -m gas_meter gasline-report            # 真的把最新確認度數送出
 uv run python -m gas_meter set-align-ref                 # 用現在的畫面存對齊參考（格子要先對得上）
 uv run python -m gas_meter set-align-ref --image a.jpg  # 用一張舊的成功截圖存參考
 uv run python -m gas_meter test-align                    # 試對齊，存 data/align_debug.jpg，不寫資料庫
@@ -154,7 +156,8 @@ gas_meter/
   scheduler.py     每小時排程（或每天固定時刻）、學習用讀數
   weekly.py        Discord 週報
   htgas.py         欣泰石油氣：帳單歷史查詢（驗證碼用 ddddocr）
-  app.py           啟動入口：排程 + 儀表板 + Discord + 欣泰
+  gasline.py       雙月回報：LINE 登入後把整數度數送到抄表網頁
+  app.py           啟動入口：排程 + 儀表板 + Discord + 欣泰 + 瓦斯回報
   dashboard.py     儀表板 API（dashboard.html / logs.html / portal.html 是網頁）
   config.py        設定檔讀寫
 templates/         數字樣本（0~9、decimal/0~9）
@@ -181,18 +184,19 @@ docs/              arc42 架構文件、維運手冊
 | `[weekly]` | Discord 週報：開關、星期幾、往前幾天、是否附截圖 |
 | `[htgas]` | 欣泰帳單查詢（開關、驗證碼重試次數） |
 | `[htgas.read_day]` | 抄表日的月份、日期（預設雙月 20 日），用來分計費期間 |
+| `[gasline]` | 雙月回報：開關、網址、月份、日期、時刻、當天重試次數。沒有這個區段或網址空白就閒置 |
 | `[billing]` | 瓦斯公司、每度單價、基本費、幾個月一期、官方說明連結（單價和基本費也能在儀表板改） |
 | `[dashboard]` | 儀表板 host / port（8788） |
 | `[portal]` | 入口頁左側選單要拉進來的其他小幫手，`[[portal.links]]` 清單（`label`、`emoji`、`url`、`new_tab`）；要加新的就多加一段，url 留空或不寫就不顯示；`new_tab = true` 改成開新分頁（不嵌 iframe），給不准被別的網頁嵌入（X-Frame-Options／CSP frame-ancestors）又改不了設定的頁面用 |
 | `[storage]` | 資料與樣本資料夾 |
 
-`.env`：`RTSP_URL`、`DISCORD_WEBHOOK_URL`（Discord 通知）、`HTGAS_USER_NO`（9 碼）、`HTGAS_USER_NAME`（戶名）。
+`.env`：`RTSP_URL`、`DISCORD_WEBHOOK_URL`（Discord 通知）、`HTGAS_USER_NO`（9 碼）、`HTGAS_USER_NAME`（戶名）、`GASLINE_LINE_EMAIL`、`GASLINE_LINE_PASSWORD`（抄表網頁的 LINE 登入）。
 
 預覽 / 補發週報：`uv run python -m gas_meter weekly`（加 `--send` 才會發）。
 
 ## 版本
 
-版本號在 `pyproject.toml` 與 `gas_meter/__init__.py`（目前 0.18.1），儀表板標題旁會顯示版本與建置時間。變更紀錄見 [docs/CHANGELOG.md](docs/CHANGELOG.md)。
+版本號在 `pyproject.toml` 與 `gas_meter/__init__.py`（目前 0.30.0），儀表板標題旁會顯示版本與建置時間。變更紀錄見 [docs/CHANGELOG.md](docs/CHANGELOG.md)。
 
 ---
 
