@@ -29,7 +29,7 @@ from urllib.parse import urlparse
 log = logging.getLogger("gas_bot")
 
 DEFAULT_MONTHS = (2, 4, 6, 8, 10, 12)
-DEFAULT_DAY = 25
+DEFAULT_DAY = 28
 DEFAULT_TIME = "12:00"
 MIN_INTERVAL = 30          # 兩次真的開瀏覽器之間至少隔幾秒
 LOGIN_TIMEOUT_MS = 45_000
@@ -983,6 +983,58 @@ def run_report(cfg, reading: int | None = None, *, dry_run: bool = False,
     return result
 
 
+def discord_webhook() -> str:
+    from dotenv import load_dotenv
+    from .config import PROJECT_DIR
+    load_dotenv(PROJECT_DIR / ".env")
+    return os.environ.get("DISCORD_WEBHOOK_URL", "").strip()
+
+
+def notify_report_result(cfg, result: ReportResult, *, auto: bool, today: date | None = None) -> None:
+    """把回報結果發到 Discord。試跑不發。自動失敗／期間未開一天一則；手動每次都發。"""
+    if result.dry_run or result.error == "already_submitted":
+        return
+    today = today or date.today()
+    webhook = discord_webhook()
+    photo = Path(result.photo_path) if result.photo_path else None
+    text = discord_result_text(result, today, auto)
+    if not auto:
+        notify_discord(webhook, text, photo)
+        return
+    from .storage import add_notice, notice_sent
+    if result.ok:
+        notify_discord(webhook, text, photo)
+        return
+    key = (f"gasline-not-open-{today.isoformat()}" if result.outcome == "not_open"
+           else f"gasline-fail-{today.isoformat()}")
+    if notice_sent(cfg.data_dir, key):
+        return
+    add_notice(cfg.data_dir, key, "sent", result.message)
+    notify_discord(webhook, text, photo)
+
+
+def submit_and_notify(cfg, reading: int | None = None, *, dry_run: bool = False,
+                      period: str | None = None, force: bool = False,
+                      auto: bool = False) -> ReportResult:
+    """跑一次回報。真的送出（含手動）會發 Discord；試跑不發。"""
+    settings = load_settings()
+    webhook = discord_webhook()
+
+    def on_verify(code: str) -> None:
+        if dry_run:
+            return
+        notify_discord(webhook, discord_verify_text(code, settings.verify_wait_sec))
+
+    result = run_report(cfg, reading, dry_run=dry_run, period=period, force=force,
+                        on_verify=None if dry_run else on_verify)
+    notify_report_result(cfg, result, auto=auto)
+    if result.ok and not result.dry_run:
+        log.info("瓦斯回報：已送出 %s m³（%s）", result.reading, "自動" if auto else "手動")
+    elif not result.dry_run and result.error != "already_submitted":
+        log.warning("瓦斯回報失敗：%s", result.message)
+    return result
+
+
 def notify_discord(webhook: str, content: str, image: Path | None = None) -> None:
     if not webhook:
         log.warning("%s（沒有 Discord，不發）", content.replace("\n", " "))
@@ -1010,6 +1062,6 @@ def discord_result_text(result: ReportResult, today: date, auto: bool) -> str:
     if result.ok:
         extra = f"\n網站回覆：{result.confirmation}" if result.confirmation else ""
         return f"{head}\n✅ 已送出 **{reading}**。{extra}"
+    retry = "若是暫時失敗，今天稍後還會再試，這則提醒今天不會重複。" if auto else "可以再按一次「立即回報」，或自己打開抄表網頁填寫。"
     return (f"{head}\n❌ **回報失敗**：{result.message}\n"
-            f"度數 {reading}。請看儀表板或自己打開抄表網頁填寫。"
-            f"若是暫時失敗，今天稍後還會再試，這則提醒今天不會重複。")
+            f"度數 {reading}。請看儀表板或自己打開抄表網頁填寫。{retry}")

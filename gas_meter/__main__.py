@@ -277,7 +277,7 @@ def cmd_gasline_report(cfg: Config, dry_run: bool, reading: str | None) -> int:
     print(("試跑" if dry_run else "送出") + f"：帳號 {settings.email_masked}"
           + (f"、度數 {reading_int} m³" if reading_int is not None else "、用最新確認的整數度數")
           + "。截圖和 HTML 會存在 data/gasline/。")
-    result = gasline.run_report(cfg, reading_int, dry_run=dry_run, force=True)
+    result = gasline.submit_and_notify(cfg, reading_int, dry_run=dry_run, force=True, auto=False)
     if result.dump_dir:
         print(f"這次的畫面：{result.dump_dir}")
     if result.photo_path:

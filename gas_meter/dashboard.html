@@ -1297,7 +1297,7 @@ function renderGasline() {
   $("gaslineCard").hidden = false;
   $("gaslineReport").disabled = !g.configured || g.running;
   if (g.idle_reason) {
-    $("gaslineCaveat").textContent = g.idle_reason + "。設好之後，" + (g.describe || "雙月 25 日 12:00") + " 會自動送一次。";
+    $("gaslineCaveat").textContent = g.idle_reason + "。設好之後，" + (g.describe || "雙月 28 日 12:00") + " 會自動送一次。";
   } else {
     $("gaslineCaveat").textContent = `${g.describe} 過後自動送最新確認的整數度數，每期一次。失敗當天會再試，Discord 一天只提醒一則。`;
   }
@@ -1717,7 +1717,7 @@ function renderSettings() {
     $("sGasline").textContent = "瓦斯度數自動回報已關閉";
     $("sGaslineSub").textContent = "儀表板「立即回報」還是可以手動送";
   } else {
-    $("sGasline").textContent = `${s.gasline_describe || "雙月 25 日 12:00"} 自動回報瓦斯度數`;
+    $("sGasline").textContent = `${s.gasline_describe || "雙月 28 日 12:00"} 自動回報瓦斯度數`;
     $("sGaslineSub").textContent = s.next_gasline ? `每期只送一次・下一次：${fmtWhen(s.next_gasline)}` : "每期只送一次";
   }
 }

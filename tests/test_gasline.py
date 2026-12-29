@@ -13,10 +13,13 @@ from gas_meter.dashboard import create_dashboard
 from gas_meter.gasline import (
     FieldHint,
     GaslineSettings,
+    ReportResult,
     classify_page,
+    discord_result_text,
     extract_verify_code,
     find_report_photo,
     is_report_day,
+    notify_report_result,
     parse_form_fields,
     period_key,
     photo_attached,
@@ -26,6 +29,7 @@ from gas_meter.gasline import (
     reached_report_time,
     redact,
     required_field_errors,
+    submit_and_notify,
 )
 from gas_meter.storage import (
     Record,
@@ -38,48 +42,49 @@ from gas_meter.storage import (
 
 def _settings(**kw) -> GaslineSettings:
     base = dict(enabled=True, url="http://example.invalid/gas", months=(2, 4, 6, 8, 10, 12),
-                day=25, time="12:00", retries=3, verify_wait_sec=180,
+                day=28, time="12:00", retries=3, verify_wait_sec=180,
                 email="owner@example.com", password="secret")
     base.update(kw)
     return GaslineSettings(**base)
 
 
 class ReportDayTests(unittest.TestCase):
-    def test_default_is_the_25th_of_even_months(self):
+    def test_default_is_the_28th_of_even_months(self):
         s = _settings()
-        self.assertTrue(is_report_day(date(2026, 12, 25), s))
-        self.assertTrue(is_report_day(date(2026, 2, 25), s))
+        self.assertTrue(is_report_day(date(2026, 12, 28), s))
+        self.assertTrue(is_report_day(date(2026, 2, 28), s))
+        self.assertFalse(is_report_day(date(2026, 12, 25), s))
         self.assertFalse(is_report_day(date(2026, 12, 20), s))
-        self.assertFalse(is_report_day(date(2026, 11, 25), s))
-        self.assertFalse(is_report_day(date(2026, 12, 24), s))
+        self.assertFalse(is_report_day(date(2026, 11, 28), s))
+        self.assertFalse(is_report_day(date(2026, 12, 27), s))
 
     def test_31_means_month_end(self):
         self.assertTrue(is_report_day(date(2027, 2, 28), _settings(day=31)))
 
     def test_period_key_is_the_report_month(self):
         s = _settings()
-        self.assertEqual(period_key(date(2026, 12, 25), s), "2026-12")
-        self.assertEqual(period_key(date(2026, 11, 25), s), "")
+        self.assertEqual(period_key(date(2026, 12, 28), s), "2026-12")
+        self.assertEqual(period_key(date(2026, 11, 28), s), "")
 
     def test_time_gate_uses_slot_start(self):
         s = _settings(time="12:00")
-        self.assertFalse(reached_report_time(datetime(2026, 12, 25, 11, 0), s))
-        self.assertTrue(reached_report_time(datetime(2026, 12, 25, 12, 0), s))
-        self.assertTrue(reached_report_time(datetime(2026, 12, 25, 15, 0), s))
+        self.assertFalse(reached_report_time(datetime(2026, 12, 28, 11, 0), s))
+        self.assertTrue(reached_report_time(datetime(2026, 12, 28, 12, 0), s))
+        self.assertTrue(reached_report_time(datetime(2026, 12, 28, 15, 0), s))
 
 
 class PlanAutoReportTests(unittest.TestCase):
     def _plan(self, **kw):
-        args = dict(settings=_settings(), slot_start=datetime(2026, 12, 25, 12, 0),
+        args = dict(settings=_settings(), slot_start=datetime(2026, 12, 28, 12, 0),
                     already_done=False, attempts_today=0, last_attempt_at="", running=False)
         args.update(kw)
         return plan_auto_report(**args)
 
     def test_triggers_on_report_day_after_configured_time(self):
         self.assertEqual(self._plan(), "attempt")
-        self.assertEqual(self._plan(slot_start=datetime(2026, 12, 25, 11, 0)), "before_time")
+        self.assertEqual(self._plan(slot_start=datetime(2026, 12, 28, 11, 0)), "before_time")
         self.assertEqual(self._plan(slot_start=datetime(2026, 12, 20, 12, 0)), "not_report_day")
-        self.assertEqual(self._plan(slot_start=datetime(2026, 11, 25, 12, 0)), "not_report_day")
+        self.assertEqual(self._plan(slot_start=datetime(2026, 11, 28, 12, 0)), "not_report_day")
 
     def test_once_per_period(self):
         self.assertEqual(self._plan(already_done=True), "already_done")
@@ -91,12 +96,12 @@ class PlanAutoReportTests(unittest.TestCase):
 
     def test_does_not_retry_the_same_hour(self):
         self.assertEqual(
-            self._plan(attempts_today=1, last_attempt_at="2026-12-25T12:05:00",
-                       slot_start=datetime(2026, 12, 25, 12, 0)),
+            self._plan(attempts_today=1, last_attempt_at="2026-12-28T12:05:00",
+                       slot_start=datetime(2026, 12, 28, 12, 0)),
             "already_tried_slot")
         self.assertEqual(
-            self._plan(attempts_today=1, last_attempt_at="2026-12-25T12:05:00",
-                       slot_start=datetime(2026, 12, 25, 13, 0)),
+            self._plan(attempts_today=1, last_attempt_at="2026-12-28T12:05:00",
+                       slot_start=datetime(2026, 12, 28, 13, 0)),
             "attempt")
 
     def test_missing_credentials_stay_idle(self):
@@ -204,6 +209,53 @@ class StorageAndRedactTests(unittest.TestCase):
         self.assertNotIn("secret", text)
         self.assertNotIn("owner@example.com", text)
         self.assertIn("o***@example.com", text)
+
+
+class DiscordNotifyTests(unittest.TestCase):
+    def test_manual_label_and_auto_label(self):
+        result = ReportResult(ok=True, outcome="success", message="已送出", reading=1540)
+        today = date(2026, 12, 28)
+        self.assertIn("手動", discord_result_text(result, today, auto=False))
+        self.assertIn("自動", discord_result_text(result, today, auto=True))
+
+    def test_dry_run_does_not_notify(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = replace(load_config(need_camera=False), data_dir=Path(tmp), templates_dir=Path(tmp))
+            result = ReportResult(ok=True, outcome="dry_run", message="試跑", reading=1540, dry_run=True)
+            with patch("gas_meter.gasline.notify_discord") as notify:
+                notify_report_result(cfg, result, auto=False)
+                notify.assert_not_called()
+
+    def test_manual_always_notifies_auto_failure_once_per_day(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = replace(load_config(need_camera=False), data_dir=Path(tmp), templates_dir=Path(tmp))
+            fail = ReportResult(ok=False, outcome="failed", message="逾時", reading=1540, error="failed")
+            today = date(2026, 12, 28)
+            with patch("gas_meter.gasline.notify_discord") as notify:
+                notify_report_result(cfg, fail, auto=False, today=today)
+                notify_report_result(cfg, fail, auto=False, today=today)
+                self.assertEqual(notify.call_count, 2)
+                notify.reset_mock()
+                notify_report_result(cfg, fail, auto=True, today=today)
+                notify_report_result(cfg, fail, auto=True, today=today)
+                self.assertEqual(notify.call_count, 1)
+
+    def test_successful_manual_marks_period_done(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = replace(load_config(need_camera=False), data_dir=Path(tmp), templates_dir=Path(tmp))
+            ok = ReportResult(ok=True, outcome="success", message="已送出", reading=1540)
+            with patch("gas_meter.gasline.run_report", return_value=ok) as run, \
+                    patch("gas_meter.gasline.notify_discord"), \
+                    patch("gas_meter.gasline.load_settings", return_value=_settings()):
+                submit_and_notify(cfg, dry_run=False, period="2026-12", force=True, auto=False)
+                run.assert_called_once()
+            # submit_and_notify 本身不寫資料庫；run_report 成功且非試跑才會記成已送
+            record_gasline_report(cfg.data_dir, "2026-12", 1540, True, "success", "已送出")
+            self.assertTrue(gasline_report_done(cfg.data_dir, "2026-12"))
+            self.assertEqual(
+                plan_auto_report(settings=_settings(), slot_start=datetime(2026, 12, 28, 13, 0),
+                                 already_done=True, attempts_today=1),
+                "already_done")
 
 
 class DashboardGaslineTests(unittest.TestCase):
