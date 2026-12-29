@@ -118,71 +118,45 @@ class SideEffectTests(unittest.TestCase):
     def _plan(self, **kw):
         base = dict(slot_start_at=datetime(2026, 12, 20, 12, 0), anchor=(12, 0),
                     weekday_is_report_day=False, weekly_already_sent=False, bill_checked_today=False,
-                    is_submit_day=True, already_submitted=False, reading_int=1533, skipped=False, pending=False,
-                    failure_streak=0, alert_after=3, failure_alert_sent=False, submit_warning_sent=False)
+                    read_ok=True, skipped=False, pending=False,
+                    failure_streak=0, alert_after=3, failure_alert_sent=False)
         base.update(kw)
         return plan_side_effects(**base)
 
-    def test_submit_uses_the_noon_reading_once(self):
-        plan = self._plan()
-        self.assertEqual(plan.submit_reading, 1533)
-        self.assertFalse(plan.submit_warning)
-        again = self._plan(already_submitted=True, reading_int=1534)
-        self.assertIsNone(again.submit_reading)
-
     def test_skipped_slot_is_not_a_reading_failure(self):
-        # 舊 bug：同一天第二個時刻回 None（今天已經有紀錄），自報路徑把它當成讀表失敗。
-        plan = self._plan(slot_start_at=datetime(2026, 12, 20, 18, 0), skipped=True, reading_int=None,
+        # 舊 bug：同一天第二個時刻回 None（今天已經有紀錄），被當成讀表失敗。
+        plan = self._plan(slot_start_at=datetime(2026, 12, 20, 18, 0), skipped=True, read_ok=False,
                           failure_streak=5)
-        self.assertIsNone(plan.submit_reading)
-        self.assertFalse(plan.submit_warning)
         self.assertFalse(plan.failure_alert)
 
-    def test_later_hour_can_submit_after_noon_failed(self):
-        plan = self._plan(slot_start_at=datetime(2026, 12, 20, 13, 0), reading_int=1533, failure_streak=0)
-        self.assertEqual(plan.submit_reading, 1533)
-
-    def test_before_noon_does_not_submit_or_sync(self):
-        plan = self._plan(slot_start_at=datetime(2026, 12, 20, 11, 0), reading_int=1533)
-        self.assertIsNone(plan.submit_reading)
+    def test_before_noon_does_not_sync(self):
+        plan = self._plan(slot_start_at=datetime(2026, 12, 20, 11, 0), read_ok=True)
         self.assertFalse(plan.bill_sync)
         self.assertFalse(plan.weekly)
 
     def test_failure_alert_once_per_day_and_not_on_the_weekly(self):
-        plan = self._plan(is_submit_day=False, reading_int=None, failure_streak=3, bill_checked_today=True)
+        plan = self._plan(read_ok=False, failure_streak=3, bill_checked_today=True)
         self.assertTrue(plan.failure_alert)
-        again = self._plan(is_submit_day=False, reading_int=None, failure_streak=4,
+        again = self._plan(read_ok=False, failure_streak=4,
                            failure_alert_sent=True, bill_checked_today=True)
         self.assertFalse(again.failure_alert)
         # 週報那天改由週報帶失敗說明，不另發一則
-        monday = self._plan(is_submit_day=False, reading_int=None, failure_streak=3,
+        monday = self._plan(read_ok=False, failure_streak=3,
                             weekday_is_report_day=True, bill_checked_today=True)
         self.assertTrue(monday.weekly)
         self.assertFalse(monday.failure_alert)
 
-    def test_submit_warning_waits_for_several_failures(self):
-        early = self._plan(reading_int=None, failure_streak=1, bill_checked_today=True)
-        self.assertFalse(early.submit_warning)
-        later = self._plan(reading_int=None, failure_streak=3, bill_checked_today=True)
-        self.assertTrue(later.submit_warning)
-        self.assertFalse(later.failure_alert)
-        done = self._plan(reading_int=None, failure_streak=4, submit_warning_sent=True, bill_checked_today=True)
-        self.assertFalse(done.submit_warning)
-
     def test_weekly_only_after_anchor_and_only_once(self):
-        morning = self._plan(slot_start_at=datetime(2026, 12, 14, 8, 0), is_submit_day=False,
-                             weekday_is_report_day=True, bill_checked_today=True)
+        morning = self._plan(slot_start_at=datetime(2026, 12, 14, 8, 0), weekday_is_report_day=True, bill_checked_today=True)
         self.assertFalse(morning.weekly)
-        noon = self._plan(slot_start_at=datetime(2026, 12, 14, 12, 0), is_submit_day=False,
-                          weekday_is_report_day=True, bill_checked_today=True)
+        noon = self._plan(slot_start_at=datetime(2026, 12, 14, 12, 0), weekday_is_report_day=True, bill_checked_today=True)
         self.assertTrue(noon.weekly)
-        sent = self._plan(slot_start_at=datetime(2026, 12, 14, 13, 0), is_submit_day=False,
-                          weekday_is_report_day=True, weekly_already_sent=True, bill_checked_today=True)
+        sent = self._plan(slot_start_at=datetime(2026, 12, 14, 13, 0), weekday_is_report_day=True, weekly_already_sent=True, bill_checked_today=True)
         self.assertFalse(sent.weekly)
 
     def test_bill_sync_once(self):
-        self.assertTrue(self._plan(is_submit_day=False, bill_checked_today=False).bill_sync)
-        self.assertFalse(self._plan(is_submit_day=False, bill_checked_today=True).bill_sync)
+        self.assertTrue(self._plan(bill_checked_today=False).bill_sync)
+        self.assertFalse(self._plan(bill_checked_today=True).bill_sync)
 
 
 class CheckTests(unittest.TestCase):
@@ -293,7 +267,7 @@ class FailureTextTests(unittest.TestCase):
 
 
 class HandleTests(unittest.TestCase):
-    def test_skipped_submit_day_does_not_warn(self):
+    def test_skipped_slot_does_not_warn(self):
         with tempfile.TemporaryDirectory() as tmp:
             cfg = replace(load_config(need_camera=False), data_dir=Path(tmp), templates_dir=Path(tmp))
             weekly = _ns(ws=_ns(enabled=True, weekday=1, webhook="https://example.invalid/hook"),
@@ -302,10 +276,8 @@ class HandleTests(unittest.TestCase):
                                slot_end=datetime(2026, 12, 20, 19, 0), skipped=True, failure_streak=6)
             from gas_meter.app import handle_scheduled_run
             with patch("gas_meter.app._run_htgas_sync") as sync, \
-                    patch("gas_meter.app._run_htgas_submit") as submit, \
                     patch("gas_meter.app._notify_once") as notify:
                 handle_scheduled_run(cfg, weekly, run)
-                submit.assert_not_called()
                 notify.assert_not_called()
                 sync.assert_called_once()
 

@@ -1,0 +1,40 @@
+"""抄表日設定，以及自報度數已經整組移除。"""
+
+import tempfile
+import unittest
+from dataclasses import replace
+from datetime import date
+from pathlib import Path
+
+from gas_meter.config import load_config
+from gas_meter.dashboard import create_dashboard
+from gas_meter.htgas import ReadDaySettings, is_read_day
+
+
+class ReadDayTests(unittest.TestCase):
+    def test_default_is_the_20th_of_even_months(self):
+        s = ReadDaySettings()
+        self.assertTrue(is_read_day(date(2026, 12, 20), s))
+        self.assertFalse(is_read_day(date(2026, 12, 17), s))
+        self.assertFalse(is_read_day(date(2026, 11, 20), s))
+
+    def test_31_means_month_end(self):
+        self.assertTrue(is_read_day(date(2027, 2, 28), ReadDaySettings(day=31)))
+
+
+class NoSelfReportTests(unittest.TestCase):
+    def test_dashboard_has_no_self_report(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = replace(load_config(need_camera=False), data_dir=Path(tmp), templates_dir=Path(tmp))
+            client = create_dashboard(cfg).test_client()
+            self.assertEqual(client.post("/api/htgas/submit", json={"dry_run": True}).status_code, 404)
+            page = client.get("/dashboard").get_data(as_text=True)
+            self.assertNotIn("自報", page)
+            self.assertNotIn("MntGrcs_UserInput", page)
+            self.assertIn("UserQueryQ.aspx", page)
+            self.assertEqual(client.get("/api/settings").status_code, 200)
+            self.assertEqual(client.get("/api/data").status_code, 200)
+
+
+if __name__ == "__main__":
+    unittest.main()
