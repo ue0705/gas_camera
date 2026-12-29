@@ -9,7 +9,7 @@ flowchart TB
         app[app<br/>啟動入口]
         sched[scheduler<br/>每日排程]
         wk[weekly<br/>Discord 週報]
-        htgas[htgas<br/>欣泰：帳單 + 自報度數]
+        htgas[htgas<br/>欣泰：帳單查詢]
         dash[dashboard<br/>儀表板 API + 網頁]
         reading[reading<br/>讀一次度數]
         cap[capture<br/>截圖]
@@ -51,7 +51,7 @@ flowchart TB
 | 模組 | 職責 | 重要介面 |
 |---|---|---|
 | `align.py` | 讀數前用參考圖做單應（不行再多尺度模板）把度數窗對回格子；分數不夠就不採用 | `align_frame()`、`rectify()`、`save_reference()`、`test-align` |
-| `__main__.py` | 命令列：讀一次、`label`（建整數樣本）、`templates`、`set-align-ref`、`weekly`、`htgas`、`submit`、`run` | `main()` |
+| `__main__.py` | 命令列：讀一次、`label`（建整數樣本）、`templates`、`set-align-ref`、`weekly`、`htgas`、`run` | `main()` |
 | `config.py` | 讀 `config.toml` + `.env`；儀表板改設定時只改指定的鍵、保留註解 | `load_config()`、`load_section()`、`update_config()` |
 | `capture.py` | ffmpeg 從 RTSP 抓多張畫面 → 中位數合成 → 存原始解析度與 1280x720 兩張；串流備援與重試 | `grab_frame(urls, out, timeout, retries, frames)`、`full_path()` |
 | `digits.py` | 整數：切格子、和 `templates/0~9` 比對、自動判斷畫面是否上下顛倒 | `read_digits()`、`Templates`、`Reading` |
@@ -65,8 +65,8 @@ flowchart TB
 | `storage.py` | SQLite：讀數、聊天室、回報紀錄；自動補欄位；匯入舊 CSV | `append_record()`、`last_ok_record()`、`set_status()`… |
 | `scheduler.py` | 預設每小時整點讀一次（`interval_min`；0 則用 `daily_times`）。失敗只在該時段內重試。啟動時補現在這個時段。主排程已經夠密時，學習排程不再另外多讀 | `DailyScheduler.run()`、`execute_slot()`、`plan_side_effects()`、`LearnScheduler` |
 | `weekly.py` | Discord 週報：整理今天和前 7 天的每日度數、用量、估計氣費；中午失敗也發並提醒；每週只發一次 | `WeeklyReporter.on_scheduled_reading()`、`send_db_report()`、`send_reading()`、`build_message()`、`send_discord()` |
-| `htgas.py` | 欣泰石油氣：查帳單歷史（`run_sync`，一天一次）；自動自報度數（`submit_reading` / `run_submit`，雙月 20 日中午讀表成功後觸發）；ddddocr 認驗證碼、送出前比對 `HTGAS_USER_ADDR_CONTAINS` | `run_sync()`、`run_submit()`、`submit_reading()`、`is_submit_day()`、`load_settings()`、`load_submit_day_settings()` |
-| `app.py` | 啟動入口。排程讀完後由 `handle_scheduled_run` 決定副作用：週報每週一次、帳單每天一次、自報度數每期一次。時段被略過不算讀數失敗 | `run_app()`、`handle_scheduled_run()` |
+| `htgas.py` | 欣泰石油氣：查帳單歷史（`run_sync`，一天一次）；ddddocr 認驗證碼；抄表日設定 | `run_sync()`、`load_settings()`、`load_read_day_settings()`、`is_read_day()` |
+| `app.py` | 啟動入口。排程讀完後由 `handle_scheduled_run` 決定副作用：週報每週一次、帳單每天一次。時段被略過不算讀數失敗 | `run_app()`、`handle_scheduled_run()` |
 | `dashboard.py` + `dashboard.html` + `logs.html` + `portal.html` | 儀表板 API 與單頁網頁（純 HTML/SVG/JS，沒有前端框架）；`/` 是外殼頁（左側選單 + iframe，收合成手機上方橫向 tab），實際儀表板內容在 `/dashboard`；選單的其他連結來自 `config.toml` 的 `[[portal.links]]` 清單 | `create_dashboard()`、`build_payload()` |
 
 ## 5.3 第二層：`reading.take_reading()` 內部
@@ -91,8 +91,8 @@ flowchart LR
 
 | 位置 | 內容 | 版控 |
 |---|---|---|
-| `config.toml` | 所有可調參數（攝影機、格子位置、門檻、排程、週報、欣泰自動自報、儀表板） | ✅（NAS 上另有一份 `config/config.toml`） |
-| `.env` | `RTSP_URL`、`DISCORD_WEBHOOK_URL`、`HTGAS_USER_NO` / `_NAME` / `_PHONE` / `_ADDR_CONTAINS` | ❌ 機密 |
+| `config.toml` | 所有可調參數（攝影機、格子位置、門檻、排程、週報、欣泰帳單查詢、儀表板） | ✅（NAS 上另有一份 `config/config.toml`） |
+| `.env` | `RTSP_URL`、`DISCORD_WEBHOOK_URL`、`HTGAS_USER_NO` / `_NAME` | ❌ 機密 |
 | `templates/0~9/*.png` | 整數樣本（`auto_` 開頭是自動學的） | ✅ |
 | `templates/decimal/0~9/*.png` | 小數樣本（增強後的 28x40 灰階圖） | ✅ |
 | `data/gas.db` | 讀數、聊天室、回報紀錄 | ❌ |

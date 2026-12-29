@@ -93,7 +93,7 @@ slack = 0.3               # 額外容許的誤差（度）
 
 [sanity]
 # 存成「成功」之前再檢查一次：不能比上一筆成功讀數倒退，增加也不能快過這個速度。
-# 過不了就標成「可疑」（不算用量、不拿去自報、不自動學模板）。沒有這個區段時程式用同樣的預設。
+# 過不了就標成「可疑」（不算用量、不自動學模板）。沒有這個區段時程式用同樣的預設。
 max_rate_per_hour = 2.0   # 每小時最多增加幾度
 min_allowance = 0.5       # 間隔再短也至少允許增加這麼多（煮飯、洗澡的尖峰）
 drop_tolerance = 0.05     # 比上一筆少超過這個才算倒退（小數小幅抖動不算）
@@ -101,7 +101,7 @@ drop_tolerance = 0.05     # 比上一筆少超過這個才算倒退（小數小�
 [schedule]
 # 每隔幾分鐘讀一次，從當地午夜對齊。60 = 每小時整點一筆。0 = 改用下面的 daily_times（每天固定時刻）。
 # 重試只留在這個時段裡面（截圖大約 35～60 秒），不會跨到下一筆。
-# daily_times 在間隔模式是「副作用參考時間」：週報、查帳單、自報度數用最接近 12:00 的那個，各做一次，不會每小時重複。
+# daily_times 在間隔模式是「副作用參考時間」：週報、查帳單用最接近 12:00 的那個，各做一次，不會每小時重複。
 enabled = true
 interval_min = 60
 daily_times = ["12:00"]
@@ -135,24 +135,16 @@ basic_fee_url = "https://www.htgas.com.tw/gas_fee.aspx?p=%E7%93%A6%E6%96%AF%E8%A
 gov_url = "https://www.moeaea.gov.tw/ECW/populace/content/wHandMenuFile.ashx?menu_id=974&file_id=963&sub_menu_id=5682"
 
 [htgas]
-# 欣泰石油氣帳單查詢（https://www.htgas.com.tw/officialweb/OFFICIALWEB/UserQueryQ.aspx）
-# 和自報度數（https://www.htgas.com.tw/officialweb/OFFICIALWEB/MntGrcs_UserInput_Q.aspx）。
-# 用戶號碼 / 姓名 / 電話放在 .env（個資，不進 git）：
+# 欣泰石油氣帳單查詢（https://www.htgas.com.tw/officialweb/OFFICIALWEB/UserQueryQ.aspx）。
+# 用戶號碼 / 姓名放在 .env（個資，不進 git）：
 #   HTGAS_USER_NO           9 碼用戶號碼
 #   HTGAS_USER_NAME         戶名全名
-#   HTGAS_USER_PHONE        聯絡電話（自報度數表單必填）
-#   HTGAS_USER_ADDR_CONTAINS  地址片段（可選但強烈建議）：送出前比對欣泰回的地址必須包含它，
-#                             避免因使用者號碼寫錯而誤報到別人家
 # 驗證碼解析用 ddddocr（已在 pyproject.toml）。
 enabled = true
 max_captcha_retries = 5   # 驗證碼最多試幾次（ddddocr 約 70% 一次中，5 次足夠）
 
-[htgas.submit]
-# 什麼時候自動把度數送到欣泰自報度數網站。
-# 抄表日預設雙月 20 日。網站只在抄表日前三天開放，但各戶的抄表日頁面上沒有給，
-# 所以從抄表日前 3 天試到後 2 天（20 日時就是 17–22 日），每天中午過後試一次。
-# 回「尚未開放」就當天略過，不當失敗；真的送出失敗才發 Discord。每期只送成功一次。
-enabled = true
+[htgas.read_day]
+# 抄表日：用來分計費期間、標帳單的抄表日期。欣泰沒公布各戶的確切日期，暫定雙月 20 日。
 months = [2, 4, 6, 8, 10, 12]
 day = 20
 

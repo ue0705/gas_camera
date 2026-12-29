@@ -21,7 +21,7 @@ from .decimals import decimal_templates
 from .learn import forget
 from .reading import take_reading
 from .storage import (Record, all_htgas_bills, all_records, htgas_sync_status, get_record,
-                      last_htgas_submit, last_ok_record, last_shot_time, latest_with_cells,
+                      last_shot_time, latest_with_cells,
                       set_decimals, set_status)
 
 log = logging.getLogger("gas_bot")
@@ -136,20 +136,20 @@ def range_bounds(range_key: str, today: date) -> tuple[date, date]:
     return today - timedelta(days=days - 1), today
 
 
-def bill_read_date(ym: str, submit_day: int = 20, submit_months: tuple[int, ...] = (2, 4, 6, 8, 10, 12)) -> date:
+def bill_read_date(ym: str, read_day: int = 20, read_months: tuple[int, ...] = (2, 4, 6, 8, 10, 12)) -> date:
     """欣泰帳單沒有實際抄表日，只有收據年月（例如 202611）。
 
     指針度數是抄表當下的度數，帳單稍後才開。點放在收據月份 1 日之前、
-    最近的一個抄表日（[htgas.submit]，預設雙月 20 日）。202611 → 2026-10-20。
+    最近的一個抄表日（[htgas.read_day]，預設雙月 20 日）。202611 → 2026-10-20。
     """
     import calendar
     year, month = int(ym[:4]), int(ym[4:6])
     first = date(year, month, 1)
-    months = set(submit_months)
+    months = set(read_months)
     for i in range(1, 80):
         d = first - timedelta(days=i)
         last = calendar.monthrange(d.year, d.month)[1]
-        if d.month in months and d.day == min(int(submit_day), last):
+        if d.month in months and d.day == min(int(read_day), last):
             return d
     return first
 
@@ -165,7 +165,7 @@ def _bill_point(day: date, reading: float, *, ym: str, usage, amount, status: st
 
 
 def bill_series(bills: list, manuals: list[Record], range_key: str = "14d", today: date | None = None,
-                submit_day: int = 20, submit_months: tuple[int, ...] = (2, 4, 6, 8, 10, 12)) -> list[dict]:
+                read_day: int = 20, read_months: tuple[int, ...] = (2, 4, 6, 8, 10, 12)) -> list[dict]:
     """選定範圍內的帳單指針，加上沒有對上帳單的手動補讀。同一抄表不要畫兩次。"""
     today = today or date.today()
     start, end = range_bounds(range_key, today)
@@ -178,7 +178,7 @@ def bill_series(bills: list, manuals: list[Record], range_key: str = "14d", toda
         usage = float(b["usage"] if isinstance(b, dict) else b.usage)
         amount = float(b["amount"] if isinstance(b, dict) else b.amount)
         status = str(b["status"] if isinstance(b, dict) else b.status)
-        day = bill_read_date(ym, submit_day, submit_months)
+        day = bill_read_date(ym, read_day, read_months)
         if start <= day <= end:
             points.append(_bill_point(day, pointer, ym=ym, usage=usage, amount=amount, status=status, source="bill"))
     for r in manuals:
@@ -284,29 +284,21 @@ def decimal_payload(cfg: Config) -> dict:
 
 
 def htgas_payload(cfg: Config) -> dict:
-    """欣泰石油氣帳單歷史 + 同步狀態 + 自報度數狀態。"""
+    """欣泰石油氣帳單歷史 + 同步狀態。"""
     from . import htgas as htgas_mod
     s = htgas_mod.load_settings()
     status = htgas_sync_status(cfg.data_dir)
-    last_submit = last_htgas_submit(cfg.data_dir) or {}
-    submit_days = htgas_mod.load_submit_day_settings()
     return {
         "enabled": s.enabled,
         "configured": s.configured,
-        "configured_submit": s.configured_submit,
         "user_no_masked": s.user_no_masked if s.configured else "",
         "user_name_masked": s.user_name_masked if s.configured else "",
-        "user_phone_masked": s.user_phone_masked if s.configured_submit else "",
         "bills": all_htgas_bills(cfg.data_dir),  # 最新的在前
         "last_try_at": status["last_try_at"],
         "last_ok_at": status["last_ok_at"],
         "last_error": status["last_error"],
         "captcha_tries": status["captcha_tries"],
         "query_url": htgas_mod.PAGE_URL,
-        "submit_url": htgas_mod.SUBMIT_URL,
-        "last_submit": last_submit,
-        "read_day": htgas_mod.read_day_text(submit_days),
-        "submit_window": htgas_mod.submit_window_text(submit_days),
     }
 
 
@@ -322,10 +314,10 @@ def build_payload(cfg: Config) -> dict:
             u["cost"] = round(u["total"] * price)
     latest_ok = next((r for r in reversed(records) if r.status == "ok" and r.number is not None), None)
     trend, trend_base = trend_for_range(records, "14d")
-    from .htgas import load_submit_day_settings, read_day_text
-    submit = load_submit_day_settings()
-    bills = bill_series(all_htgas_bills(cfg.data_dir), records, "14d", date.today(), submit.day, submit.months)
-    trend_caption_text = trend_caption(trend_base, bills, read_day_text(submit))
+    from .htgas import load_read_day_settings, read_day_text
+    read_day = load_read_day_settings()
+    bills = bill_series(all_htgas_bills(cfg.data_dir), records, "14d", date.today(), read_day.day, read_day.months)
+    trend_caption_text = trend_caption(trend_base, bills, read_day_text(read_day))
     return {
         "generated": datetime.now().isoformat(timespec="seconds"),
         "version": __version__,
@@ -369,8 +361,6 @@ def _iso(t: datetime | None) -> str | None:
 
 
 def settings_payload(sv: Services) -> dict:
-    from . import htgas as htgas_mod
-
     from .scheduler import anchor_hm, _parse_times
 
     sched = load_section("schedule")
@@ -381,19 +371,12 @@ def settings_payload(sv: Services) -> dict:
     now = datetime.now()
     sch_enabled = bool(sched.get("enabled", True))
     next_record = sv.scheduler.next_run(now) if sv.scheduler and getattr(sv.scheduler, "enabled", True) else None
-    submit_s = htgas_mod.load_submit_day_settings()
-    next_submit = htgas_mod.next_submit_day(now.date(), h, m, submit_s) if sch_enabled else None
     return {
         "daily_time": f"{h:02d}:{m:02d}",
         "daily_times": times,
         "interval_min": interval_min,
         "schedule_enabled": sch_enabled,
         "next_record": _iso(next_record),
-        "submit_enabled": submit_s.enabled,
-        "submit_months": list(submit_s.months),
-        "submit_day": submit_s.day,
-        "submit_describe": htgas_mod.describe_submit_days(submit_s),
-        "next_submit": _iso(next_submit),
         "discord_ready": bool(sv.weekly and sv.weekly.ready),
         "weekly_enabled": bool(sv.weekly and sv.weekly.ws.enabled),
         "weekly_weekday": sv.weekly.ws.weekday_name if sv.weekly else "",
@@ -544,10 +527,10 @@ def create_dashboard(cfg: Config, services: Services | None = None) -> Flask:
             return jsonify({"error": "range 要是 14d、30d、182d、365d、730d 或 all"}), 400
         records = all_records(cfg.data_dir)
         series, base = trend_for_range(records, key)
-        from .htgas import load_submit_day_settings, read_day_text
-        submit = load_submit_day_settings()
-        bills = bill_series(all_htgas_bills(cfg.data_dir), records, key, date.today(), submit.day, submit.months)
-        return jsonify({"range": key, "caption": trend_caption(base, bills, read_day_text(submit)), "trend": series, "bills": bills})
+        from .htgas import load_read_day_settings, read_day_text
+        read_day = load_read_day_settings()
+        bills = bill_series(all_htgas_bills(cfg.data_dir), records, key, date.today(), read_day.day, read_day.months)
+        return jsonify({"range": key, "caption": trend_caption(base, bills, read_day_text(read_day)), "trend": series, "bills": bills})
 
     @app.post("/api/read-now")
     def read_now():
@@ -729,29 +712,6 @@ def create_dashboard(cfg: Config, services: Services | None = None) -> Flask:
             return jsonify({"error": f"{label}，沒有發出去：{out.display} {out.problem or out.text}".strip()}), 200
         err = sv.weekly.send_reading(out)
         return jsonify({"value": out.display, "discord": "sent" if err is None else err})
-
-    @app.post("/api/htgas/submit")
-    def htgas_submit():
-        """立即把最新度數送到欣泰自報度數網站（儀表板的「立即上傳」按鈕）。
-        body: {"dry_run": true|false}。預設 dry_run=true，使用者確認後才送真的。"""
-        from . import htgas as htgas_mod
-        from .storage import last_ok_record
-        body = request.get_json(silent=True) or {}
-        dry_run = bool(body.get("dry_run", True))
-        rec = last_ok_record(cfg.data_dir)
-        if rec is None or rec.number is None:
-            return jsonify({"ok": False, "message": "還沒有成功的讀數可送"}), 400
-        reading_int = int(rec.number)
-        result = htgas_mod.run_submit(cfg, reading_int, dry_run=dry_run)
-        return jsonify({
-            "ok": result.ok,
-            "dry_run": result.dry_run,
-            "reading": reading_int,
-            "address_shown": result.address_shown,
-            "captcha_tries": result.captcha_tries,
-            "error": result.error,
-            "message": result.message,
-        }), (429 if result.error == "rate_limited" else (200 if result.ok else 200))
 
     @app.post("/api/htgas/sync")
     def htgas_sync():

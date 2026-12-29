@@ -3,7 +3,7 @@
 [check] 仍負責「待確認 / 誤讀」。這裡只擋「本來會存成 ok」的讀數：
 整數變少，或度數比上一筆成功讀數少超過 drop_tolerance，或增加快過
 max_rate_per_hour（再短也至少留 min_allowance）。這種讀數改存成 suspect，
-不拿來算用量、不拿去自報、也不自動學模板。
+不拿來算用量、也不自動學模板。
 
 config.toml 沒有 [sanity] 時用這裡的預設（NAS 的設定檔不會被 deploy 覆蓋）。
 """
@@ -152,7 +152,7 @@ def alert_suspect(data_dir: Path, when: datetime, display: str, reason: str) -> 
     if notice_sent(data_dir, key):
         return
     content = (f"⚠️ **讀數可疑** {display} m³：{reason}。"
-               f"沒有當成成功讀數，也不會拿去自報。請到儀表板確認或修正。今天不會再重複提醒。")
+               f"沒有當成成功讀數。請到儀表板確認或修正。今天不會再重複提醒。")
     webhook = ""
     try:
         from .weekly import load_weekly_settings, send_discord

@@ -525,7 +525,6 @@
     <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="4" y="5.500" width="16" height="14.500" rx="3.500"/><path d="M4 10.500h16M8.500 3.500v4M15.500 3.500v4"/></symbol>
     <symbol id="i-camera" viewBox="0 0 24 24"><path d="M4 9a2 2 0 0 1 2-2h1.700l1.300-2h6l1.300 2H18a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><circle cx="12" cy="13" r="3.400"/></symbol>
     <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.500"/><path d="M12 7.500V12l3 2"/></symbol>
-    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 15.500v-10M8 9.500l4-4 4 4"/><path d="M5 15.500v2a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-2"/></symbol>
     <symbol id="i-send" viewBox="0 0 24 24"><path d="M20.500 3.500 10 14"/><path d="M20.500 3.500 14 20.500l-4-6.500-6.500-4z"/></symbol>
     <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.500V5M12 19v2.500M2.500 12H5M19 12h2.500M5.300 5.300l1.800 1.800M16.900 16.900l1.800 1.800M5.300 18.700l1.800-1.800M16.900 7.100l1.800-1.800"/></symbol>
     <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.300A8.500 8.500 0 1 1 9.700 4a7 7 0 0 0 10.300 10.300z"/></symbol>
@@ -551,7 +550,6 @@
         <h1>家庭數位孿生 <span class="en">Digital Twin</span></h1>
         <div class="subtitle">瓦斯篇・瓦斯小幫手 <span class="build" id="build"></span></div>
         <nav class="quick" aria-label="相關連結">
-          <a href="https://www.htgas.com.tw/officialweb/OFFICIALWEB/MntGrcs_UserInput_Q.aspx" target="_blank" rel="noopener" title="欣泰石油氣自報度數">自報度數 ↗</a>
           <a href="https://www.htgas.com.tw/officialweb/OFFICIALWEB/UserQueryQ.aspx" target="_blank" rel="noopener" title="欣泰石油氣帳單查詢">帳單資訊 ↗</a>
           <a href="https://github.com/ue0705/gas_camera" target="_blank" rel="noopener" title="GitHub repo">GitHub ↗</a>
         </nav>
@@ -686,8 +684,6 @@
         <div class="sched-rows">
           <div class="sched-row"><span class="row-ico" aria-hidden="true"><svg class="ico"><use href="#i-clock"/></svg></span>
             <div><div class="main" id="sDaily">–</div><div class="sub" id="sDailySub"></div></div></div>
-          <div class="sched-row"><span class="row-ico sun" aria-hidden="true"><svg class="ico"><use href="#i-upload"/></svg></span>
-            <div><div class="main" id="sSubmit">–</div><div class="sub" id="sSubmitSub"></div></div></div>
           <div class="sched-row"><span class="row-ico sky" aria-hidden="true"><svg class="ico"><use href="#i-send"/></svg></span>
             <div><div class="main" id="sWeekly">–</div><div class="sub" id="sWeeklySub"></div></div></div>
         </div>
@@ -708,9 +704,9 @@
         <div class="note">60 = 每小時整點一筆。0 = 改回每天只在下面的時間讀一次。</div>
       </div>
       <div class="field">
-        <label for="fTime">週報、查帳單、自報度數的參考時間</label>
+        <label for="fTime">週報、查帳單的參考時間</label>
         <input type="time" id="fTime" required>
-        <div class="note">自報試送（<span id="fSubmitDesc">雙月 17–22 日</span>）用這個時間之後的第一筆成功讀數。讀表間隔不是這個欄位。網站說尚未開放就當天略過，明天再試。</div>
+        <div class="note">過了這個時間才發週報、查帳單，各做一次。讀表間隔不是這個欄位。</div>
       </div>
       <div class="field field-row">
         <div><label for="fPrice">瓦斯每度單價（元/m³）</label><input type="number" id="fPrice" min="1" max="100" step="0.01"></div>
@@ -751,7 +747,6 @@
   <section class="card" style="margin-bottom:16px" aria-labelledby="htgasTitle" id="htgasCard" hidden>
     <div class="card-head">
       <h2 id="htgasTitle"><span class="h-ico sun" aria-hidden="true"><svg class="ico"><use href="#i-receipt"/></svg></span>欣泰瓦斯帳單歷史</h2>
-      <button class="btn" id="htgasSubmit" type="button" title="把最新成功讀到的度數送到欣泰自報度數網站">立即上傳</button>
       <button class="btn" id="htgasSync" type="button" title="到欣泰網站查一次最新帳單">立即更新</button>
     </div>
     <p class="caveat" id="htgasCaveat"></p>
@@ -777,7 +772,6 @@
         <tbody id="htgasBody"></tbody>
       </table>
     </div>
-    <div class="muted" id="htgasSubmitStatus" style="margin-top:12px"></div>
     <div class="muted" id="htgasStatus" style="margin-top:4px"></div>
   </section>
 
@@ -811,7 +805,7 @@
 
   <section class="card">
     <h2><span class="h-ico" aria-hidden="true"><svg class="ico"><use href="#i-list"/></svg></span>讀數紀錄</h2>
-    <p class="caveat"><span id="rowsCaption">最近 50 筆</span>。「可疑」是比上一筆成功讀數倒退，或增加比每小時上限還快：不算進用量，也不會拿去自報。按「編輯」可改正度數、改狀態或刪掉。</p>
+    <p class="caveat"><span id="rowsCaption">最近 50 筆</span>。「可疑」是比上一筆成功讀數倒退，或增加比每小時上限還快：不算進用量。按「編輯」可改正度數、改狀態或刪掉。</p>
     <div class="toolbar">
       <div class="seg" id="rowsLimit" role="group" aria-label="顯示筆數">
         <button type="button" data-limit="50" aria-pressed="true">50 筆</button>
@@ -1267,11 +1261,7 @@ function renderHtgas() {
     $("htgasStatus").textContent = "";
     return;
   }
-  const submitLine = h.configured_submit
-    ? "可自動自報度數 ✓"
-    : "<span class=\"warn-text\">尚未設 HTGAS_USER_PHONE，自動自報度數會略過</span>";
-  $("htgasCaveat").innerHTML = `欣泰帳號已設定 ✓・${submitLine}<br>資料來源：<a href="${esc(h.query_url)}" target="_blank" rel="noopener">帳單查詢頁</a>、<a href="${esc(h.submit_url)}" target="_blank" rel="noopener">自報度數頁</a>（每天參考時間過後自動查一次帳單；自報度數：抄表日暫定${esc(h.read_day)}，欣泰沒公布確切日期，所以${esc(h.submit_window)}中午過後每天試一次，網站尚未開放就略過，成功才停）`;
-  $("htgasSubmit").disabled = !h.configured_submit;
+  $("htgasCaveat").innerHTML = `欣泰帳號已設定 ✓・資料來源：<a href="${esc(h.query_url)}" target="_blank" rel="noopener">帳單查詢頁</a>（每天參考時間過後自動查一次）`;
   const hasBills = h.bills && h.bills.length > 0;
   $("htgasControls").hidden = !hasBills;
   if (!hasBills) {
@@ -1287,19 +1277,6 @@ function renderHtgas() {
   else parts.push("帳單歷史還沒成功查過");
   if (h.last_error) parts.push(`上一次失敗：${esc(h.last_error)}`);
   $("htgasStatus").innerHTML = parts.join("　・　");
-
-  const ls = h.last_submit || {};
-  if (ls.time) {
-    const ok = Number(ls.ok) === 1;
-    const icon = ok ? "✓" : "✗";
-    const color = ok ? "var(--good-ink)" : "var(--critical-ink)";
-    const period = ls.period ? `${ls.period}・` : "手動・";
-    const addr = ls.address_shown ? `・地址 ${esc(ls.address_shown)}` : "";
-    const note = ls.note ? `・${esc(ls.note)}` : (ls.error ? `・${esc(ls.error)}` : "");
-    $("htgasSubmitStatus").innerHTML = `<b style="color:${color}">${icon} 最近一次自報度數：</b>${period}${fmtWhen(ls.time)}・度數 ${ls.reading} m³${addr}${note}`;
-  } else {
-    $("htgasSubmitStatus").textContent = "還沒自報過度數。";
-  }
 }
 
 const HTGAS_UI = { view: "chart", range: "2y" };
@@ -1686,13 +1663,6 @@ function renderSettings() {
     $("sDaily").textContent = `每天 ${s.daily_times.join("、")} 自動記錄一次`;
     $("sDailySub").textContent = `下一次：${fmtWhen(s.next_record)}`;
   }
-  if (s.submit_enabled && s.next_submit) {
-    $("sSubmit").textContent = `${s.submit_describe}，${s.daily_time} 之後第一筆成功讀數自動上傳到欣泰（每期一次）`;
-    $("sSubmitSub").textContent = `下一次：${fmtWhen(s.next_submit)}・連續讀失敗才會在 Discord 提醒，一天一次`;
-  } else {
-    $("sSubmit").textContent = "自動自報度數已關閉";
-    $("sSubmitSub").textContent = "";
-  }
   if (!s.discord_ready) {
     $("sWeekly").textContent = "Discord 沒有設定";
     $("sWeeklySub").textContent = "在 .env 填 DISCORD_WEBHOOK_URL 後重啟";
@@ -1717,7 +1687,6 @@ function fillForm() {
   $("fTime").value = s.daily_time;
   $("fPrice").value = s.price_per_m3 ?? "";
   $("fFee").value = s.basic_fee_per_month ?? "";
-  $("fSubmitDesc").textContent = s.submit_describe;
   $("formErr").textContent = "";
 }
 
@@ -1803,44 +1772,6 @@ $("htgasSync").addEventListener("click", async () => {
     const r = await fetch("/api/htgas/sync", { method: "POST" });
     const j = await r.json();
     $("toast").textContent = j.ok ? `✓ ${j.message}` : `沒有更新：${j.message}`;
-    await load();
-  } catch (err) {
-    $("toast").textContent = "失敗：" + err;
-  } finally {
-    b.disabled = false;
-  }
-});
-
-$("htgasSubmit").addEventListener("click", async () => {
-  const latest = DATA?.summary?.latest?.display;
-  if (!latest) { alert("還沒有成功的讀數可送。"); return; }
-  const readingInt = Math.floor(Number(latest));
-  if (!confirm(`準備把最新度數 ${readingInt} m³ 送到欣泰自報度數網站。\n\n先做「試跑」：會做到驗證碼 + 地址檢查就停，不會真的送出。\n按確定開始試跑。`)) return;
-  const b = $("htgasSubmit");
-  b.disabled = true; $("toast").textContent = "試跑中（驗證碼 + 地址檢查，約 5～15 秒）…";
-  try {
-    let r = await fetch("/api/htgas/submit", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ dry_run: true }),
-    });
-    let j = await r.json();
-    if (!j.ok) {
-      const tries = j.captcha_tries ? `（驗證碼第 ${j.captcha_tries} 次）` : "";
-      $("toast").textContent = `試跑失敗：${j.message}${tries}`;
-      await load();
-      return;
-    }
-    if (!confirm(`試跑成功：\n・度數：${j.reading} m³\n・欣泰地址：${j.address_shown}\n・驗證碼第 ${j.captcha_tries} 次過關\n\n地址正確嗎？按確定才會把 ${j.reading} m³ 正式送到欣泰。`)) {
-      $("toast").textContent = "已取消，未送出";
-      return;
-    }
-    $("toast").textContent = "正式送出中…";
-    r = await fetch("/api/htgas/submit", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ dry_run: false }),
-    });
-    j = await r.json();
-    $("toast").textContent = j.ok ? `✓ ${j.message}` : `沒有送出：${j.message}`;
     await load();
   } catch (err) {
     $("toast").textContent = "失敗：" + err;

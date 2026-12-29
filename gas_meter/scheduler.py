@@ -3,7 +3,7 @@
 - 每個時段最多一筆成功或待確認的讀數；同一天的其他時段仍會讀，不會被「今天已經有紀錄」擋掉
 - 截圖失敗會在這個時段內重試。重試若會跨到下一個時段（截圖約 35～60 秒）就停止，避免兩筆疊在一起
 - 啟動時若這個時段還沒有紀錄，會補讀一次（只補現在這個時段，補不回已經過去的度數）
-- 週報、欣泰帳單、自報度數不在這裡發；讀完後把 ScheduledRun 交給 app.py，由那邊決定要不要做（每週 / 每天 / 每期各一次）
+- 週報、欣泰帳單不在這裡發；讀完後把 ScheduledRun 交給 app.py，由那邊決定要不要做（每週 / 每天各一次）
 """
 
 import logging
@@ -33,7 +33,7 @@ def _parse_times(values: list[str]) -> list[tuple[int, int]]:
 
 
 def anchor_hm(times: list[tuple[int, int]]) -> tuple[int, int]:
-    """副作用（週報、查帳單、自報度數）的參考時刻：最接近中午 12:00 的那個，一樣近取較早的。"""
+    """副作用（週報、查帳單）的參考時刻：最接近中午 12:00 的那個，一樣近取較早的。"""
     if not times:
         return 12, 0
     return min(times, key=lambda hm: (abs(hm[0] * 60 + hm[1] - 12 * 60), hm[0] * 60 + hm[1]))
@@ -125,33 +125,23 @@ class SideEffectPlan:
     """這一次排程讀完之後，哪些副作用可以做。被略過的時段不會被當成讀數失敗。"""
     weekly: bool = False
     bill_sync: bool = False
-    submit_reading: int | None = None
-    submit_warning: bool = False
     failure_alert: bool = False
 
 
 def plan_side_effects(*, slot_start_at: datetime, anchor: tuple[int, int],
                       weekday_is_report_day: bool, weekly_already_sent: bool,
-                      bill_checked_today: bool, is_submit_day: bool, already_submitted: bool,
-                      reading_int: int | None, skipped: bool, pending: bool,
+                      bill_checked_today: bool, read_ok: bool, skipped: bool, pending: bool,
                       failure_streak: int, alert_after: int,
-                      failure_alert_sent: bool, submit_warning_sent: bool,
-                      submit_closed_today: bool = False) -> SideEffectPlan:
+                      failure_alert_sent: bool) -> SideEffectPlan:
     reached = slot_reaches_anchor(slot_start_at, anchor[0], anchor[1])
     weekly = bool(reached and weekday_is_report_day and not weekly_already_sent)
     bill_sync = bool(reached and not bill_checked_today)
-    can_submit = is_submit_day and not already_submitted and not submit_closed_today
-    submit = reading_int if reached and can_submit and reading_int is not None else None
-    hard_fail = (not skipped) and (not pending) and reading_int is None
-    submit_warning = bool(
-        reached and can_submit and submit is None
-        and hard_fail and not submit_warning_sent
-        and alert_after > 0 and failure_streak >= alert_after)
-    # 週報本身會帶失敗說明；自報度數的那則提醒也已經講了讀表失敗。不要再各發一則。
+    hard_fail = (not skipped) and (not pending) and not read_ok
+    # 週報本身會帶失敗說明，不要再另發一則。
     failure_alert = bool(
-        hard_fail and not failure_alert_sent and not weekly and not submit_warning
+        hard_fail and not failure_alert_sent and not weekly
         and alert_after > 0 and failure_streak >= alert_after)
-    return SideEffectPlan(weekly, bill_sync, submit, submit_warning, failure_alert)
+    return SideEffectPlan(weekly, bill_sync, failure_alert)
 
 
 def execute_slot(*, attempts: int, retry_interval_sec: int, slot_end: datetime,
@@ -238,7 +228,7 @@ class DailyScheduler(threading.Thread):
             slot_sec = self.interval_min * 60
             tries = attempts_that_fit(slot_sec, self.retry_interval_sec, self.retries + 1, self.capture_budget)
             return (f"每 {self.interval_min} 分鐘自動讀一次（對齊整點；失敗每 {retry_min} 分鐘重試，"
-                    f"一個時段最多 {tries} 次）。週報 / 查帳單 / 自報度數在 {h:02d}:{m:02d} 之後各做一次")
+                    f"一個時段最多 {tries} 次）。週報 / 查帳單在 {h:02d}:{m:02d} 之後各做一次")
         times = "、".join(f"{hh:02d}:{mm:02d}" for hh, mm in self.times)
         return (f"每天 {times} 自動讀一次（失敗每 {retry_min} 分鐘重試，最多 {self.retries} 次）。"
                 f"副作用接在 {h:02d}:{m:02d} 那次")

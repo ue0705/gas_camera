@@ -51,7 +51,7 @@ class Outcome:
         return f"{self.value}.{self.decimals}" if self.decimals else str(self.value)
 
     def decimals_unknown(self) -> bool:
-        """小數沒讀全（?? 或 4?）。這種讀數只拿整數來比、來自報。"""
+        """小數沒讀全（?? 或 4?）。這種讀數只拿整數來比。"""
         return "?" in (self.decimals or "")
 
     @property

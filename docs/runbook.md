@@ -21,7 +21,6 @@
 - 預設每小時整點讀一次存進資料庫（`[schedule] interval_min = 60`）。失敗每 5 分鐘重試，但只留在這個小時裡（截圖大約 35～60 秒，重試不會跨到下一筆）。`interval_min = 0` 才退回 `daily_times` 的每天固定時刻。
 - 參考時間（`daily_times`，預設 12:00，取最接近中午的那個）過後才做下面三件事，而且都不會因為每小時讀表而重複：
   - 查一次[欣泰石油氣帳單歷史](https://www.htgas.com.tw/officialweb/OFFICIALWEB/UserQueryQ.aspx)（`[htgas]`），一天一次。驗證碼用 `ddddocr`，失敗只是這天不更新。
-  - **雙月 20 日**（`[htgas.submit]`）用中午過後第一筆成功讀數，自動送到[欣泰自報度數網站](https://www.htgas.com.tw/officialweb/OFFICIALWEB/MntGrcs_UserInput_Q.aspx)，每期一次。這個時段「已經有紀錄所以略過」不會被當成讀表失敗。連續多次都讀失敗才發一則 Discord，同一天不重複；後來的整點若讀成功仍會補送。
   - 每週一發一次 Discord 週報（`[weekly]`）。那天已經有成功讀數時，不把後來某一個小時的失敗寫成整份週報失敗。
 - 連續 `failure_alert_after`（預設 3）個時段讀數失敗，才另發一則 Discord，同一天最多一則。
 - 儀表板按鈕：「立即截圖 + Discord 回報」會截圖再發；「在 Discord 中週報 / 月報（純 DB）」只用資料庫整理，不截圖。
@@ -40,19 +39,6 @@
 - 手動測試（Mac 上直接跑，不經過 NAS）：`uv run python -m gas_meter htgas`，會印出 12 期帳單並寫入 `data/gas.db`。
 - 線上手動更新：儀表板「欣泰瓦斯帳單歷史」區塊右上角的**「立即更新」**按鈕，走 `POST /api/htgas/sync`，和排程同一條路。
 - 頻率是**一天一次**（參考時間過後觸發，不會每個小時都查），而且程式本身有 60 秒的 rate limit。不要為了除錯去改這個頻率，欣泰網站不想被機器頻繁打擾。
-
-### 欣泰自報度數沒送出 / 失敗
-
-- 看 Discord 訊息和日誌關鍵字 `自報度數`。
-- 常見原因：
-  - **沒設電話**：`.env` 的 `HTGAS_USER_PHONE` 沒填。帳單查詢不受影響，但自動自報度數會略過；儀表板「欣泰瓦斯帳單歷史」卡片會顯示「尚未設 HTGAS_USER_PHONE」。
-  - **地址比對失敗**：`.env` 設了 `HTGAS_USER_ADDR_CONTAINS`，但欣泰回的地址不含它。多半是用戶號碼寫錯或 `HTGAS_USER_ADDR_CONTAINS` 設得太嚴。到 NAS 的 `.env` 確認並重啟容器。
-  - **已經送過了**：`htgas_submit` 表這一期（例如 2026-12）有成功紀錄，就不會重複送。手動補送：用儀表板按鈕（會另記為 period=''）或 `docker exec gas-meter python -m gas_meter submit <度數>`。
-  - **讀表失敗**：中午過後連續多次都沒讀成功才提醒一次（避免送錯度數，也不要每小時洗版）。後來的整點若讀成功仍會自動補送。某個時段因為「已經有紀錄」而略過，不是失敗。
-- 線上手動測試：儀表板「欣泰瓦斯帳單歷史」卡片的**「立即上傳」**按鈕。按下去會先 dry-run（走完驗證碼和地址檢查，不會真的送），讓你看地址正確後再按確認才真送。
-- 命令列 dry-run（Mac 本機）：`uv run python -m gas_meter submit 1533 --dry-run`
-- 自動自報度數的頻率是**一期一次**（雙月 20 日、中午過後第一筆成功讀數；當天後來的小時還會再試，隔天就不再補）；程式本身有 30 秒的 rate limit。
-
 
 ### 出現「數字不確定」（整數有 `?`）
 
@@ -89,7 +75,7 @@
 ### 出現「可疑」（度數倒退或增加太快）
 
 - 意思：這筆本來會存成成功，但比上一筆成功讀數少超過 0.05（或整數變少），或增加快過 `[sanity] max_rate_per_hour`（預設每小時 2 度，再短也至少留 0.5 度）。
-- 不算進每日用量，也不會拿去欣泰自報。截圖留在 `data/suspect/`。同一天的 Discord 提醒最多一則。
+- 不算進每日用量。截圖留在 `data/suspect/`。同一天的 Discord 提醒最多一則。
 - 處理：儀表板讀數紀錄按「編輯」，改正度數後存成成功，或標成誤讀、或刪掉。有留下整張截圖時，可以勾「用這筆修正來學習模板」。
 - 一次把過去的成功讀數掃出來：儀表板「掃描倒退／暴增」，或
   `docker exec gas-meter python -m gas_meter scan-anomalies`（只列出）。確認後加 `--apply` 才會改成可疑。
@@ -154,8 +140,8 @@ ssh qnap-gas 'PATH=/share/CACHEDEV12_DATA/.qpkg/container-station/bin:$PATH dock
 ## 修改設定
 
 - **從儀表板**：排程時間、瓦斯單價、基本費 → 「修改設定」，存檔立即生效（會寫回 NAS 的 `config/config.toml`，留 `.bak`）。
-- **其他參數**（包括自報度數的月份/日期）：直接改 NAS 的 `/share/Container/gas-meter/config/config.toml`，再重啟容器。
-- **機密**（攝影機帳密、Discord Webhook、`HTGAS_USER_NO` / `HTGAS_USER_NAME` / `HTGAS_USER_PHONE` / `HTGAS_USER_ADDR_CONTAINS`）：改 NAS 的 `/share/Container/gas-meter/.env`，再重啟容器。
+- **其他參數**（包括抄表日）：直接改 NAS 的 `/share/Container/gas-meter/config/config.toml`，再重啟容器。
+- **機密**（攝影機帳密、Discord Webhook、`HTGAS_USER_NO` / `HTGAS_USER_NAME`）：改 NAS 的 `/share/Container/gas-meter/.env`，再重啟容器。
 
 ### 新增設定區段
 
@@ -170,7 +156,7 @@ ssh qnap-gas 'PATH=/share/CACHEDEV12_DATA/.qpkg/container-station/bin:$PATH dock
 
 ## 發新版本
 
-1. 改程式，在 Mac 上用 `uv run python -m gas_meter --image <截圖>` 測試辨識。自報度數：`uv run python -m gas_meter submit <度數> --dry-run`。
+1. 改程式，在 Mac 上用 `uv run python -m gas_meter --image <截圖>` 測試辨識。
 2. 有功能變動就把 `pyproject.toml` 和 `gas_meter/__init__.py` 的版本一起加一，執行 `uv lock`。
 3. 需要的話更新 NAS 設定（見上一節）。
 4. `./deploy.sh`；儀表板標題旁會顯示新版本與建置時間。部署完會自動刪掉 gas-meter 的舊映像檔（`<none>`，每個約 900 MB，只清這個專案的），也會清掉建置快取（每次約 0.7～1.2 GB；NAS 上所有專案共用，清掉只會讓下次建置慢一點）。實測一般部署約 40 秒，完全從頭建置約 5 分鐘。
