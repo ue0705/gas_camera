@@ -280,8 +280,13 @@ def cmd_gasline_report(cfg: Config, dry_run: bool, reading: str | None) -> int:
     result = gasline.run_report(cfg, reading_int, dry_run=dry_run, force=True)
     if result.dump_dir:
         print(f"這次的畫面：{result.dump_dir}")
+    if result.photo_path:
+        attached = "已附上" if result.photo_data_url_len else "沒附上"
+        print(f"照片：{attached}（{result.photo_path}"
+              + (f"，data URL {result.photo_data_url_len} 字" if result.photo_data_url_len else "")
+              + "）")
     if result.ok:
-        print(f"✅ {result.message}" + (f"（{result.confirmation}）" if result.confirmation else ""))
+        print(f"✅ {result.message}" + (f"（{result.confirmation}）" if result.confirmation and result.confirmation != result.message else ""))
         return 0
     print(f"❌ {result.message}")
     return 1

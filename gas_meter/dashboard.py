@@ -762,6 +762,8 @@ def create_dashboard(cfg: Config, services: Services | None = None) -> Flask:
             "reading": result.reading,
             "dump_dir": result.dump_dir,
             "dry_run": result.dry_run,
+            "photo_attached": bool(result.photo_data_url_len),
+            "photo_data_url_len": result.photo_data_url_len,
         }), 200
 
     @app.post("/api/htgas/sync")
