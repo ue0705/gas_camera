@@ -80,7 +80,7 @@
 | 自動自報度數 | 2、4、6、8、10、12 月 **20 日**中午過後的第一筆成功讀數，自動把度數送到[欣泰自報度數網站](https://www.htgas.com.tw/officialweb/OFFICIALWEB/MntGrcs_UserInput_Q.aspx)（驗證碼用 ddddocr 本地辨識、送出前用地址片段比對避免誤報），每期只送一次；連續讀失敗才在 Discord 提醒，一天一則 |
 | 欣泰帳單歷史 | 每天參考時間（預設 12:00）過後查一次[帳單查詢頁](https://www.htgas.com.tw/officialweb/OFFICIALWEB/UserQueryQ.aspx)，儀表板顯示每期度數、金額、繳費狀態 |
 | Discord 週報 | 每週一參考時間過後發一次：今天和前 7 天的每日度數、用量、估計瓦斯費。每週只發一次 |
-| 儀表板 | 目前度數、7 天 / 本月用量、每日用量圖、走勢圖（兩週到兩年或全部，含帳單抄表的指針度數）、讀數紀錄（可選 50／100／400 筆）、欣泰帳單歷史、小數辨識（含最新截圖）、執行紀錄；預設夜色，右上角可切換日間 |
+| 儀表板 | 目前度數（含最近一次讀取的時間和結果）、過去 24 小時 / 7 天 / 30 天用量、每日用量圖、走勢圖（兩週到兩年或全部，含帳單抄表的指針度數）、讀數紀錄（可選 50／100／400 筆）、欣泰帳單歷史、小數辨識（含最新截圖）、執行紀錄；預設夜色，右上角可切換日間 |
 | 入口頁（`/`） | 左側選單（手機收合成上方橫向 tab）+ iframe，可把家裡其他小幫手（電表、水表、TeslaMate…）的網頁拉進同一個畫面；清單設在 `config.toml` 的 `[[portal.links]]`，沒設定就不顯示；瓦斯儀表板本身在 `/dashboard` |
 | 儀表板按鈕 | 「立即讀取一次」、「立即截圖 + Discord 回報」、「立即上傳到欣泰」（dry-run 先檢查地址，確認後才真送）、「立即更新帳單歷史」、Discord 週報 / 月報（純 DB） |
 | 連續讀 30 分鐘 | 儀表板按一下，每分鐘讀一筆、共 30 筆，最後一筆底下算出這段的用量和費用小計。進行中再按一次多 30 分鐘，最多 360 分鐘。提早結束也會算。讀錯會自動排除，不用確認 |
@@ -284,7 +284,7 @@ premium look — about NT$100. XD
 | Auto self-report | On the **20th** of Feb/Apr/Jun/Aug/Oct/Dec, the first successful reading at or after noon is submitted once to the gas company's self-report page (CAPTCHA solved locally with ddddocr; the returned address is checked against a configured substring). A Discord warning is sent at most once that day, and only after several failed reads |
 | Bill history | Once a day, after the anchor time (default 12:00), pulls the [bill query page](https://www.htgas.com.tw/officialweb/OFFICIALWEB/UserQueryQ.aspx) |
 | Weekly Discord summary | Once every Monday after the anchor time: each day's reading, usage and estimated cost for today and the previous 7 days |
-| Dashboard | Current reading, 7-day / month usage, daily usage chart, trend chart, reading history, latest snapshot, Hsin-Tai bill history, logs; dark by default, with a day/night toggle |
+| Dashboard | Current reading (with the time and result of the last read), usage over the past 24 hours / 7 days / 30 days, daily usage chart, trend chart, reading history, latest snapshot, Hsin-Tai bill history, logs; dark by default, with a day/night toggle |
 | Dashboard buttons | "Read now", "Snapshot + Discord now", "Submit to Hsin-Tai now" (dry-run checks the address first; real submit is a second click), "Refresh bill history", and manual Discord weekly / 30-day summaries |
 | Settings in the browser | Change the schedule, gas price and basic fee; applied immediately |
 | Decimals | Reads two decimal places (the red drums); digits it is not sure about are left out rather than guessed; teach new digits on the dashboard |

@@ -102,8 +102,9 @@ class TrendEndpointTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             data = Path(tmp)
             cfg = replace(load_config(need_camera=False), data_dir=data, templates_dir=data / "templates")
-            append_record(data, reading("2026-12-14T12:00:00", 100.0))
-            append_record(data, reading("2026-12-14T13:00:00", 90.0, status="suspect"))
+            today = date.today().isoformat()  # API 用真的今天算範圍，日期寫死過兩週就會壞
+            append_record(data, reading(f"{today}T00:00:00", 100.0))
+            append_record(data, reading(f"{today}T00:00:01", 90.0, status="suspect"))
             client = create_dashboard(cfg).test_client()
             ok = client.get("/api/trend?range=14d")
             self.assertEqual(ok.status_code, 200)
