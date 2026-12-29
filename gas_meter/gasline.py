@@ -936,7 +936,7 @@ def run_browser_report(cfg, reading: int, *, dry_run: bool,
 
 def run_report(cfg, reading: int | None = None, *, dry_run: bool = False,
                period: str | None = None, force: bool = False,
-               on_verify=None) -> ReportResult:
+               on_verify=None, auto: bool | None = None) -> ReportResult:
     """對外入口：檢查設定、本期是否已送、節流，再跑瀏覽器。"""
     global _last_run_ts, _running
     settings = load_settings()
@@ -979,7 +979,8 @@ def run_report(cfg, reading: int | None = None, *, dry_run: bool = False,
             _running = False
 
     record_gasline_report(cfg.data_dir, period, reading, result.ok and not dry_run,
-                          result.outcome, result.message, result.confirmation, dry_run=dry_run)
+                          result.outcome, result.message, result.confirmation, dry_run=dry_run,
+                          auto=auto)
     return result
 
 
@@ -1026,7 +1027,7 @@ def submit_and_notify(cfg, reading: int | None = None, *, dry_run: bool = False,
         notify_discord(webhook, discord_verify_text(code, settings.verify_wait_sec))
 
     result = run_report(cfg, reading, dry_run=dry_run, period=period, force=force,
-                        on_verify=None if dry_run else on_verify)
+                        on_verify=None if dry_run else on_verify, auto=auto)
     notify_report_result(cfg, result, auto=auto)
     if result.ok and not result.dry_run:
         log.info("瓦斯回報：已送出 %s m³（%s）", result.reading, "自動" if auto else "手動")
@@ -1062,6 +1063,6 @@ def discord_result_text(result: ReportResult, today: date, auto: bool) -> str:
     if result.ok:
         extra = f"\n網站回覆：{result.confirmation}" if result.confirmation else ""
         return f"{head}\n✅ 已送出 **{reading}**。{extra}"
-    retry = "若是暫時失敗，今天稍後還會再試，這則提醒今天不會重複。" if auto else "可以再按一次「立即回報」，或自己打開抄表網頁填寫。"
+    retry = "若是暫時失敗，今天稍後還會再試，這則提醒今天不會重複。" if auto else "可以再按一次「立即回報瓦斯度數」，或自己打開抄表網頁填寫。"
     return (f"{head}\n❌ **回報失敗**：{result.message}\n"
             f"度數 {reading}。請看儀表板或自己打開抄表網頁填寫。{retry}")

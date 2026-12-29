@@ -31,7 +31,8 @@ class DashboardReportUiTests(unittest.TestCase):
             page = client.get("/dashboard").get_data(as_text=True)
             self.assertNotIn("MntGrcs_UserInput", page)
             self.assertIn("UserQueryQ.aspx", page)
-            self.assertIn("立即回報", page)
+            self.assertIn("立即回報瓦斯度數", page)
+            self.assertNotIn("立即截圖 + Discord 回報", page)
             self.assertEqual(client.get("/api/settings").status_code, 200)
             self.assertEqual(client.get("/api/data").status_code, 200)
 

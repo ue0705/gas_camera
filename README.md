@@ -51,11 +51,11 @@
 </tr>
 <tr>
 <td width="50%" align="center"><img src="docs/images/dashboard.png" alt="網頁儀表板：目前度數、瓦斯費估算、排程、每日用量與走勢" width="420"><br><sub><b>儀表板</b>：NAS 上的實際畫面，含本期瓦斯費估算、欣泰帳單歷史（舊版畫面）</sub></td>
-<td width="50%"></td>
+<td width="50%" align="center"><img src="docs/images/web_report.png" alt="抄表網頁：已填整數度數 1540，並附上瓦斯表照片" width="420"><br><sub><b>抄表網頁</b>：程式自動登入 LINE、填入整數度數（1540）並附上攝影機拍到的瓦斯表照片。電話、地址、社區名稱與表號已打馬賽克。</sub></td>
 </tr>
 </table>
 
-<sub>照片中的瓦斯表表號與檢定貼紙已打馬賽克。</sub>
+<sub>照片中的瓦斯表表號與檢定貼紙已打馬賽克。抄表網頁畫面裡的電話、地址、社區名稱與表號也已打馬賽克。</sub>
 
 - 📐 架構文件（arc42）：[docs/arc42/](docs/arc42/README.md)
 - 🛠 維運手冊：[docs/runbook.md](docs/runbook.md)
@@ -78,11 +78,11 @@
 | 每小時紀錄 | 預設每小時整點讀一次存進 SQLite（`[schedule] interval_min`）；失敗只在這個小時內重試，不會跨到下一筆 |
 | 欣泰帳單歷史 | 每天參考時間（預設 12:00）過後查一次[帳單查詢頁](https://www.htgas.com.tw/officialweb/OFFICIALWEB/UserQueryQ.aspx)，儀表板顯示每期度數、金額、繳費狀態 |
 | 氣價自動更新 | 同一時間看一次[欣泰官網](https://www.htgas.com.tw/)首頁「最新氣費價格」。一般／商業用戶單價變了且生效日已到，就更新設定並發 Discord。`[billing] auto_price` 可關 |
-| 雙月回報度數 | 預設雙月 28 日 12:00 過後，用無頭瀏覽器登入 LINE，把最新確認的整數度數送到抄表網頁。每期一次；儀表板可按「立即回報」。自動和手動送出都會發 Discord |
+| 雙月回報度數 | 預設雙月 28 日 12:00 過後，用無頭瀏覽器登入 LINE，把最新確認的整數度數送到抄表網頁。每期一次；儀表板可按「立即回報瓦斯度數」。自動和手動送出都會發 Discord |
 | Discord 週報 | 每週一參考時間過後發一次：今天和前 7 天的每日度數、用量、估計瓦斯費。每週只發一次 |
 | 儀表板 | 目前度數（含最近一次讀取的時間和結果）、過去 24 小時 / 7 天 / 30 天用量、每日用量圖、走勢圖（兩週到兩年或全部，含帳單抄表的指針度數）、讀數紀錄（可選 50／100／400 筆）、欣泰帳單歷史、小數辨識（含最新截圖）、執行紀錄；預設夜色，右上角可切換日間 |
 | 入口頁（`/`） | 左側選單（手機收合成上方橫向 tab）+ iframe，可把家裡其他小幫手（電表、水表、TeslaMate…）的網頁拉進同一個畫面；清單設在 `config.toml` 的 `[[portal.links]]`，沒設定就不顯示；瓦斯儀表板本身在 `/dashboard` |
-| 儀表板按鈕 | 「立即讀取一次」、「立即截圖 + Discord 回報」、「立即更新帳單歷史」、Discord 週報 / 月報（純 DB） |
+| 儀表板按鈕 | 「立即讀取一次」、「立即截圖傳到 Discord」、「立即回報瓦斯度數」、「立即更新帳單歷史」、Discord 週報 / 月報（純 DB） |
 | 連續讀 30 分鐘 | 儀表板按一下，每分鐘讀一筆、共 30 筆，最後一筆底下算出這段的用量和費用小計。進行中再按一次多 30 分鐘，最多 360 分鐘。提早結束也會算。讀錯會自動排除，不用確認 |
 | 線上設定 | 儀表板改排程時間、瓦斯單價、基本費，馬上生效 |
 | 小數 | 讀小數點後兩位（看不清楚的位數不猜，顯示 `1533.??`，不當成 `.0`），在儀表板教新數字 |
@@ -198,7 +198,7 @@ docs/              arc42 架構文件、維運手冊
 
 ## 版本
 
-版本號在 `pyproject.toml` 與 `gas_meter/__init__.py`（目前 0.31.1），儀表板標題旁會顯示版本與建置時間。變更紀錄見 [docs/CHANGELOG.md](docs/CHANGELOG.md)。
+版本號在 `pyproject.toml` 與 `gas_meter/__init__.py`（目前 0.31.3），儀表板標題旁會顯示版本與建置時間。變更紀錄見 [docs/CHANGELOG.md](docs/CHANGELOG.md)。
 
 ---
 
@@ -209,8 +209,9 @@ docs/              arc42 架構文件、維運手冊
 [中文](#top) ｜ **English**
 
 A TP-Link Tapo C100 camera pointed at a household gas meter reads the meter automatically.
-It records a reading every hour, fetches the gas bill history once a day, posts a weekly summary to Discord
-once every Monday, and has a web dashboard with usage charts and a gas bill estimate.
+It records a reading every hour, fetches the gas bill history once a day, submits the confirmed integer reading
+to the meter-reading webpage every two months, posts a weekly summary to Discord once every Monday, and has a
+web dashboard with usage charts and a gas bill estimate.
 
 ## Why?
 
@@ -231,8 +232,9 @@ Control Yuan has investigated it ([The News Lens](https://www.thenewslens.com/ar
 [Newtalk](https://newtalk.tw/news/view/2016-12-28/80487)). Nobody there is going to care about smart gas meters.
 Rather than wait, I built one.
 
-With this project the current reading and a photo of the meter are always on the dashboard when it is time to report.
-(Since 0.29.0 it no longer submits the reading to the gas company itself.) It also logs usage every day.
+With this project the current reading and a photo of the meter are always on the dashboard. On the bimonthly
+reporting day it logs into the meter-reading webpage with LINE and submits the confirmed integer reading, with
+the meter photo attached. It also logs usage every day.
 
 ## Home digital twin
 
@@ -261,8 +263,20 @@ something you can actually manage.
 Recognition runs on-device: OpenCV template matching, cross-checked by a local Tesseract install. **No cloud AI or OCR API, no per-request cost**.
 It runs 24/7 in Docker on a QNAP NAS at home; a Mac is used only for development.
 
-The photos at the top show the real installation, the camera's view and the live dashboard. The dashboard and docs
-are in Traditional Chinese.
+<table>
+<tr>
+<td width="50%" align="center"><img src="docs/images/setup.jpg" alt="Tapo C100 mounted in front of the gas meter" width="420"><br><sub><b>Installation</b>: Tapo C100 on a bracket, aimed at the digit window (reading 1467 when photographed)</sub></td>
+<td width="50%" align="center"><img src="docs/images/camera.jpg" alt="Camera view of the gas meter, reading 1533.46" width="420"><br><sub><b>Camera view</b>: integer 1533 from the 1280×720 frame; decimals .46 from the original 1080p frame after enhancement</sub></td>
+</tr>
+<tr>
+<td width="50%" align="center"><img src="docs/images/dashboard.png" alt="Web dashboard: current reading, bill estimate, schedule, daily usage and trend" width="420"><br><sub><b>Dashboard</b>: live view on the NAS, including the current-period bill estimate and Hsin-Tai bill history (older screenshot)</sub></td>
+<td width="50%" align="center"><img src="docs/images/web_report.png" alt="Meter-reading page filled with integer reading 1540 and a photo of the gas meter" width="420"><br><sub><b>Meter-reading page</b>: the program logs into LINE, fills in the integer reading (1540), and attaches the camera photo of the gas meter. Phone, address, community name and meter serial are mosaicked.</sub></td>
+</tr>
+</table>
+
+<sub>Meter serial numbers and inspection stickers in the photos are mosaicked. Phone, address, community name and meter serial on the meter-reading page are mosaicked too.</sub>
+
+The dashboard and docs are in Traditional Chinese.
 
 ## Hardware and cost
 
@@ -282,9 +296,10 @@ premium look — about NT$100. XD
 |---|---|
 | Hourly log | Reads the meter at the top of every hour into SQLite (`[schedule] interval_min`, default 60). Retries stay inside that hour so they don't overlap the next slot |
 | Bill history | Once a day, after the anchor time (default 12:00), pulls the [bill query page](https://www.htgas.com.tw/officialweb/OFFICIALWEB/UserQueryQ.aspx) |
+| Bimonthly reading submission | After 12:00 on the 28th of even months (default), a headless browser logs into LINE and submits the latest confirmed integer reading to the meter-reading webpage, with the meter photo. Once per period. The dashboard button is "立即回報瓦斯度數". Automatic and manual submissions both notify Discord |
 | Weekly Discord summary | Once every Monday after the anchor time: each day's reading, usage and estimated cost for today and the previous 7 days |
 | Dashboard | Current reading (with the time and result of the last read), usage over the past 24 hours / 7 days / 30 days, daily usage chart, trend chart, reading history, latest snapshot, Hsin-Tai bill history, logs; dark by default, with a day/night toggle |
-| Dashboard buttons | "Read now", "Snapshot + Discord now", "Refresh bill history", and manual Discord weekly / 30-day summaries |
+| Dashboard buttons | "Read now", "Snapshot to Discord", "Submit gas reading now", "Refresh bill history", and manual Discord weekly / 30-day summaries |
 | Settings in the browser | Change the schedule, gas price and basic fee; applied immediately |
 | Decimals | Reads two decimal places (the red drums); digits it is not sure about are left out rather than guessed; teach new digits on the dashboard |
 | Plausibility check | A reading may not go down, and the increase must fit past usage. A value that goes backwards or rises faster than the hourly cap is saved as "suspect" and left out of usage. Past rows can be edited or deleted on the dashboard |

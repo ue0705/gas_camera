@@ -36,6 +36,7 @@ from gas_meter.storage import (
     append_record,
     gasline_attempts_on,
     gasline_report_done,
+    last_gasline_report,
     record_gasline_report,
 )
 
@@ -200,8 +201,11 @@ class StorageAndRedactTests(unittest.TestCase):
             self.assertEqual(gasline_attempts_on(data, date.today()), 1)
             record_gasline_report(data, "2026-12", 1533, True, "dry_run", "試跑", dry_run=True)
             self.assertFalse(gasline_report_done(data, "2026-12"))
-            record_gasline_report(data, "2026-12", 1533, True, "success", "已送出")
+            record_gasline_report(data, "2026-12", 1533, True, "success", "已送出", auto=True)
             self.assertTrue(gasline_report_done(data, "2026-12"))
+            last = last_gasline_report(data)
+            self.assertEqual(last["auto"], 1)
+            self.assertEqual(last["reading"], 1533)
 
     def test_redact_hides_secrets(self):
         s = _settings()
@@ -266,8 +270,12 @@ class DashboardGaslineTests(unittest.TestCase):
                                                value=1533.0))
             client = create_dashboard(cfg).test_client()
             page = client.get("/dashboard").get_data(as_text=True)
-            self.assertIn("立即回報", page)
-            self.assertIn("瓦斯度數回報", page)
+            self.assertIn("立即回報瓦斯度數", page)
+            self.assertIn("排程與通知", page)
+            self.assertIn("立即截圖傳到 Discord", page)
+            self.assertNotIn("瓦斯度數回報", page)
+            self.assertNotIn("立即截圖 + Discord 回報", page)
+            self.assertNotIn("排程與 Discord 回報", page)
             data = client.get("/api/data").get_json()
             self.assertIn("gasline", data)
             self.assertFalse(data["gasline"]["configured"])

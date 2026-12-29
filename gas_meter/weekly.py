@@ -281,7 +281,7 @@ class WeeklyReporter:
         return err
 
     def send_reading(self, out: Outcome) -> str | None:
-        """儀表板「立即截圖 + Discord 回報」：剛讀到的度數＋截圖發到 Discord。"""
+        """儀表板「立即截圖傳到 Discord」：剛讀到的度數＋截圖發到 Discord。"""
         if not self.ws.webhook:
             return ".env 沒有設定 DISCORD_WEBHOOK_URL"
         content = f"📷 **瓦斯表度數：{out.display} m³**（截圖時間 {out.time:%m/%d %H:%M}，儀表板立即讀取）"
