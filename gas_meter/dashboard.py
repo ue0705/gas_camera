@@ -752,7 +752,7 @@ def create_dashboard(cfg: Config, services: Services | None = None) -> Flask:
         dry_run = bool(body.get("dry_run"))
         if gasline_mod.is_running():
             return jsonify({"ok": False, "error": "running", "message": "正在回報，請稍候"}), 200
-        result = gasline_mod.run_report(cfg, dry_run=dry_run, force=True)
+        result = gasline_mod.submit_and_notify(cfg, dry_run=dry_run, force=True, auto=False)
         return jsonify({
             "ok": result.ok,
             "outcome": result.outcome,

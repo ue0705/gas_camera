@@ -12,7 +12,6 @@ import socket
 import threading
 import time
 from logging.handlers import RotatingFileHandler
-from pathlib import Path
 
 from .config import Config, load_section
 
@@ -68,39 +67,13 @@ def _notify_once(cfg: Config, webhook: str, key: str, content: str) -> None:
 
 
 def _run_gasline_report(cfg: Config, today, auto: bool = True) -> None:
-    """背景把最新確認度數送到抄表網頁。失敗的 Discord 一天只發一則；期間未開另外講清楚。"""
+    """背景把最新確認度數送到抄表網頁。Discord 通知走 gasline.submit_and_notify。"""
     def job():
         from . import gasline
-        from .storage import add_notice, notice_sent
-        from .weekly import WeeklyReporter
         try:
             settings = gasline.load_settings()
-            webhook = WeeklyReporter(cfg).ws.webhook
             period = gasline.period_key(today, settings) or today.strftime("%Y-%m")
-
-            def on_verify(code: str) -> None:
-                gasline.notify_discord(webhook, gasline.discord_verify_text(code, settings.verify_wait_sec))
-
-            result = gasline.run_report(cfg, dry_run=False, period=period, on_verify=on_verify)
-            if result.error == "already_submitted":
-                return
-            photo = Path(result.photo_path) if result.photo_path else None
-            if result.outcome == "not_open":
-                key = f"gasline-not-open-{today.isoformat()}"
-                if not notice_sent(cfg.data_dir, key):
-                    add_notice(cfg.data_dir, key, "sent", result.message)
-                    gasline.notify_discord(webhook, gasline.discord_result_text(result, today, auto), photo)
-                log.info("瓦斯回報：目前不是回報期間")
-                return
-            if result.ok:
-                gasline.notify_discord(webhook, gasline.discord_result_text(result, today, auto), photo)
-                log.info("瓦斯回報：已送出 %s m³", result.reading)
-                return
-            key = f"gasline-fail-{today.isoformat()}"
-            if not notice_sent(cfg.data_dir, key):
-                add_notice(cfg.data_dir, key, "sent", result.message)
-                gasline.notify_discord(webhook, gasline.discord_result_text(result, today, auto), photo)
-            log.warning("瓦斯回報失敗：%s", result.message)
+            gasline.submit_and_notify(cfg, dry_run=False, period=period, auto=auto)
         except Exception:  # noqa: BLE001
             log.exception("瓦斯回報執行緒錯誤")
     threading.Thread(target=job, daemon=True, name="gasline-report").start()
