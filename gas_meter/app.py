@@ -39,14 +39,24 @@ def _ensure_port_free(port: int) -> None:
                              f"查看是誰：lsof -iTCP:{port} -sTCP:LISTEN")
 
 
+def _daily_bill_and_price(cfg: Config) -> None:
+    """每天一次：先查帳單，再核對官網氣價。兩邊各自 try，互不影響，也不擋讀表。"""
+    try:
+        from . import htgas
+        htgas.run_sync(cfg)
+    except Exception:  # noqa: BLE001
+        log.exception("欣泰帳單查詢執行緒錯誤")
+    try:
+        from . import gasprice
+        gasprice.run_daily(cfg)
+    except Exception:  # noqa: BLE001
+        log.exception("官網氣價查詢執行緒錯誤")
+
+
 def _run_htgas_sync(cfg: Config) -> None:
-    """查一次欣泰帳單；背景執行緒，不擋主流程、錯誤只記 log。呼叫端要自己擋成一天一次。"""
+    """查一次欣泰帳單並核對官網氣價；背景執行緒，不擋主流程、錯誤只記 log。呼叫端要自己擋成一天一次。"""
     def job():
-        try:
-            from . import htgas
-            htgas.run_sync(cfg)
-        except Exception:  # noqa: BLE001
-            log.exception("欣泰帳單查詢執行緒錯誤")
+        _daily_bill_and_price(cfg)
     threading.Thread(target=job, daemon=True, name="htgas-sync").start()
 
 
@@ -111,7 +121,10 @@ def handle_scheduled_run(cfg: Config, weekly, run) -> None:
         weekly.on_scheduled_reading(run.outcome)
     if plan.bill_sync:
         add_notice(cfg.data_dir, f"htgas-sync-{today.isoformat()}", "sent", "已排程")
-        _run_htgas_sync(cfg)
+        try:
+            _run_htgas_sync(cfg)
+        except Exception:  # noqa: BLE001 — 帳單／氣價失敗不可影響讀表、週報、自動回報
+            log.exception("每日帳單與氣價排程錯誤")
     webhook = weekly.ws.webhook
     if plan.failure_alert:
         status = run.outcome.status if run.outcome else "沒有讀取"

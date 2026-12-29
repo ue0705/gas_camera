@@ -711,7 +711,7 @@
         <div class="note">過了這個時間才發週報、查帳單，各做一次。讀表間隔不是這個欄位。</div>
       </div>
       <div class="field field-row">
-        <div><label for="fPrice">瓦斯每度單價（元/m³）</label><input type="number" id="fPrice" min="1" max="100" step="0.01"></div>
+        <div><label for="fPrice">瓦斯每度單價（元/m³）</label><input type="number" id="fPrice" min="1" max="100" step="0.01"><div class="note" id="fPriceNote">開著自動更新時，會以官網為準。</div></div>
         <div><label for="fFee">基本費（元/月）</label><input type="number" id="fFee" min="0" max="5000" step="1"></div>
       </div>
       <div class="form-actions">
@@ -1436,6 +1436,13 @@ function drawHtgasChart(bills) {
   });
 }
 
+function priceCheckNote(b) {
+  if (!b || b.auto_price === false) return "";
+  if (b.price_using_old) return "沿用舊價";
+  if (b.price_checked_at) return `官網最後核對 ${fmtWhen(b.price_checked_at)}`;
+  return "";
+}
+
 function renderBilling() {
   const b = DATA.billing;
   $("billCard").hidden = !b || !b.enabled;
@@ -1443,8 +1450,10 @@ function renderBilling() {
   $("billCaveat").textContent = `${b.company}的計費方式：每 ${b.months_per_bill} 個月一期，氣費 = 基本費 + 用量 × 每度單價。`
     + "這裡用目前單價估算，期間內調價時帳單會依天數加權平均，金額以帳單為準。";
   $("bPrice").innerHTML = `${b.price.toFixed(2)}<small>元 / m³</small>`;
-  $("bPriceSub").textContent = (b.price_since ? `${fmtDate(b.price_since)} 起・` : "")
-    + `基本費 ${b.basic_fee_per_month} 元/月（每期 ${b.basic_fee_per_bill} 元）`;
+  const priceNote = priceCheckNote(b);
+  $("bPriceSub").innerHTML = esc((b.price_since ? `${fmtDate(b.price_since)} 起・` : "")
+    + `基本費 ${b.basic_fee_per_month} 元/月（每期 ${b.basic_fee_per_bill} 元）`)
+    + (priceNote ? `<br>${esc(priceNote)}` : "");
   const p = b.period;
   if (!p) {
     $("bNow").textContent = "–"; $("bNowSub").textContent = "還沒有確認的讀數";
@@ -1729,6 +1738,7 @@ function fillForm() {
   $("fTime").value = s.daily_time;
   $("fPrice").value = s.price_per_m3 ?? "";
   $("fFee").value = s.basic_fee_per_month ?? "";
+  $("fPriceNote").textContent = s.auto_price === false ? "" : "開著自動更新時，會以官網為準。";
   $("formErr").textContent = "";
 }
 
