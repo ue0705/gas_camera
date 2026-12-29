@@ -58,8 +58,8 @@ flowchart TB
 > 但要啟用新功能需要手動把新區段加進 NAS 的設定（見 [維運手冊](../runbook.md#新增設定區段)）。
 
 > 每次 `docker compose up --build` 都會讓舊的 `gas-meter:latest` 變成 `<none>` 映像檔（約 900 MB）。
-> `deploy.sh` 部署完會用 `docker image prune --filter label=com.docker.compose.project=gas-meter` 只清這個專案的舊映像檔，
-> 再用 `docker builder prune -f` 清掉建置快取（不常部署，寧可每次慢一點；實測一般約 40 秒、完全從頭約 5 分鐘）。
+> `deploy.sh` 建置失敗會重試；確認 `/api/data` 的 version 與本機相同後，才用 `docker image prune --filter label=com.docker.compose.project=gas-meter` 只清這個專案的舊映像檔，
+> 再用 `docker builder prune -f` 清掉建置快取（不常部署，寧可每次慢一點；實測一般約 40 秒、完全從頭約 5 分鐘）。建置三次都失敗時不清，也不印「已更新」。
 
 ## 7.4 環境對照
 

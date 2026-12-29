@@ -41,7 +41,7 @@ description: 瓦斯小幫手專案（Tapo 攝影機讀瓦斯表 + Discord 週報
    - 只改 `dashboard.html` / `logs.html` / `portal.html` 時不用重建容器：網頁每次請求都重讀檔案，用 `docker exec -i gas-meter sh -c 'cat > /app/gas_meter/<檔名>'` 換掉（NAS 專案資料夾的 `gas_meter/` 也要一起更新）
 3. 有功能變動：`pyproject.toml` 與 `gas_meter/__init__.py` 的版本一起加，`uv lock`。
 4. 需要的話更新 NAS 設定（規則 4）。
-5. `./deploy.sh`（會自動清掉 gas-meter 的舊 `<none>` 映像檔（用 compose 標籤過濾，不要用不帶 filter 的 `docker image prune`，NAS 上還有其他專案），再 `docker builder prune -f` 清建置快取；一般約 40 秒，首次或改了 Dockerfile 前段約 5 分鐘），然後確認：
+5. `./deploy.sh`（建置失敗會重試最多 3 次；確認 `/api/data` 的 version 與本機相同後才印「已更新」。成功後會自動清掉 gas-meter 的舊 `<none>` 映像檔（用 compose 標籤過濾，不要用不帶 filter 的 `docker image prune`，NAS 上還有其他專案），再 `docker builder prune -f` 清建置快取；一般約 40 秒，首次或改了 Dockerfile 前段約 5 分鐘），然後確認：
 
    ```bash
    curl -s http://192.168.51.230:8788/api/data | python3 -c "import json,sys; d=json.load(sys.stdin); print(d['version'], d['build_time'], d['summary']['latest'])"
