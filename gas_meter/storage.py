@@ -77,7 +77,8 @@ CREATE TABLE IF NOT EXISTS gasline_report (
     outcome       TEXT    NOT NULL,             -- success / not_open / failed / dry_run / …
     message       TEXT    NOT NULL DEFAULT '',
     confirmation  TEXT    NOT NULL DEFAULT '',
-    dry_run       INTEGER NOT NULL DEFAULT 0
+    dry_run       INTEGER NOT NULL DEFAULT 0,
+    auto          INTEGER                       -- 1 = 排程自動，0 = 手動；舊資料沒有這一欄
 );
 CREATE INDEX IF NOT EXISTS idx_gasline_report_period ON gasline_report(period);
 
@@ -210,6 +211,9 @@ def _migrate(con: sqlite3.Connection) -> None:
         for name, decl in EXTRA_COLUMNS.items():
             if name not in have:
                 con.execute(f"ALTER TABLE readings ADD COLUMN {name} {decl}")
+        gasline_cols = {r["name"] for r in con.execute("PRAGMA table_info(gasline_report)")}
+        if gasline_cols and "auto" not in gasline_cols:
+            con.execute("ALTER TABLE gasline_report ADD COLUMN auto INTEGER")
         # 小數讀成 ?? 時 value 要留 NULL，不能補成整數.0（否則會被當成比 1533.46 還小）
         con.execute("UPDATE readings SET value = reading WHERE value IS NULL AND reading IS NOT NULL "
                     "AND INSTR(COALESCE(decimals, ''), '?') = 0 "
@@ -769,14 +773,15 @@ def now_iso() -> str:
 # ---------- 瓦斯抄表網頁回報 ----------
 def record_gasline_report(data_dir: Path, period: str, reading: int | None, ok: bool,
                           outcome: str, message: str = "", confirmation: str = "",
-                          dry_run: bool = False) -> None:
+                          dry_run: bool = False, auto: bool | None = None) -> None:
     with _lock:
         con = connect(data_dir)
         with con:
             con.execute(
-                "INSERT INTO gasline_report (period, time, reading, ok, outcome, message, confirmation, dry_run) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                (period, now_iso(), reading, 1 if ok else 0, outcome, message, confirmation, 1 if dry_run else 0),
+                "INSERT INTO gasline_report (period, time, reading, ok, outcome, message, confirmation, dry_run, auto) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (period, now_iso(), reading, 1 if ok else 0, outcome, message, confirmation,
+                 1 if dry_run else 0, None if auto is None else (1 if auto else 0)),
             )
         con.close()
 
@@ -799,7 +804,7 @@ def last_gasline_report(data_dir: Path) -> dict | None:
     with _lock:
         con = connect(data_dir)
         row = con.execute(
-            "SELECT period, time, reading, ok, outcome, message, confirmation, dry_run "
+            "SELECT period, time, reading, ok, outcome, message, confirmation, dry_run, auto "
             "FROM gasline_report ORDER BY id DESC LIMIT 1"
         ).fetchone()
         con.close()
