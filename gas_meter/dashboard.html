@@ -1082,13 +1082,11 @@ function render() {
     const decPart = dot >= 0 ? disp.slice(dot) : "";
     $("tLatest").innerHTML = `${esc(intPart)}${decPart ? `<span class="frac">${esc(decPart)}</span>` : ""}<small>m³</small>`;
     // 時間和狀態是「最近一次讀取」；那次沒讀到完整度數時，下面註明大字是哪一次讀到的
-    const sub = [];
+    let sub = "";
     if (s.last_attempt && s.last_attempt.time > s.latest.time && s.last_attempt.status !== "ok") {
-      sub.push(`度數沿用 ${fmtTime(s.latest.time)} 的讀數`);
+      sub = `度數沿用 ${fmtTime(s.latest.time)} 的讀數`;
     }
-    if (s.pending) sub.push(`有 ${s.pending} 筆待確認`);
-    if (s.suspect) sub.push(`有 ${s.suspect} 筆可疑`);
-    $("tLatestSub").textContent = sub.join("・");
+    $("tLatestSub").textContent = sub;
   }
   if (s.last_attempt) {
     $("tLast").innerHTML = `<span class="when">${fmtTime(s.last_attempt.time)}</span>${statusHtml(s.last_attempt.status)}`;
