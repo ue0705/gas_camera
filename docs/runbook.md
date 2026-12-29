@@ -10,7 +10,7 @@
 | 看儀表板 | http://192.168.51.230:8788 |
 | 看執行紀錄（不用 SSH） | http://192.168.51.230:8788/logs |
 | 下載所有讀數 | 儀表板「下載 CSV」 |
-| 更新程式到 NAS | 在 Mac 專案資料夾執行 `./deploy.sh`（約 40 秒） |
+| 更新程式到 NAS | 在 Mac 專案資料夾執行 `./deploy.sh`（約 40 秒）。建置失敗會重試；確認儀表板版本與本機相同後才印「已更新」 |
 | SSH 進 NAS | `ssh qnap-gas`（port 2201、金鑰 `~/.ssh/qnap_gas`） |
 | NAS 上的 docker 指令 | `/share/CACHEDEV12_DATA/.qpkg/container-station/bin/docker` |
 | 看容器狀態 | `ssh qnap-gas '/share/CACHEDEV12_DATA/.qpkg/container-station/bin/docker ps --filter name=gas-meter'` |
@@ -29,6 +29,15 @@
 - 每日用量 = 當天最後一筆成功讀數 − 前一天最後一筆。一天只有舊的中午那筆時，數字和以前一樣。
 
 ## 處理狀況
+
+### 部署失敗，沒有印「已更新」
+
+- `deploy.sh` 以前把 `docker compose … | tail -3` 的結束代碼當成成功，建置失敗仍會印「已更新」。現在會看 compose 真正的結束代碼。
+- 若 NAS 連 Docker Hub 逾時（例如 `auth.docker.io` TLS handshake timeout），腳本會隔 15 秒重試，最多 3 次。只重跑 compose，不會重傳檔案，也不會覆蓋 NAS 的 `config/`、`data/`、`templates/`、`.env`。
+- 三次都失敗會印「部署失敗，NAS 仍在跑舊版」，結束代碼非 0。這時舊容器還在跑，可以等網路恢復後再執行一次 `./deploy.sh`。
+- 建置成功但 90 秒內 `/api/data` 的 `version` 沒對上本機，也會報錯、結束代碼非 0。先看容器有沒有起來，再用  
+  `curl -s http://192.168.51.230:8788/api/data | python3 -c "import json,sys; print(json.load(sys.stdin)['version'])"`  
+  核對版本。
 
 ### 瓦斯度數沒有自動回報
 
@@ -183,16 +192,18 @@ ssh qnap-gas 'PATH=/share/CACHEDEV12_DATA/.qpkg/container-station/bin:$PATH dock
 1. 改程式，在 Mac 上用 `uv run python -m gas_meter --image <截圖>` 測試辨識。
 2. 有功能變動就把 `pyproject.toml` 和 `gas_meter/__init__.py` 的版本一起加一，執行 `uv lock`。
 3. 需要的話更新 NAS 設定（見上一節）。
-4. `./deploy.sh`；儀表板標題旁會顯示新版本與建置時間。部署完會自動刪掉 gas-meter 的舊映像檔（`<none>`，每個約 900 MB，只清這個專案的），也會清掉建置快取（每次約 0.7～1.2 GB；NAS 上所有專案共用，清掉只會讓下次建置慢一點）。實測一般部署約 40 秒，完全從頭建置約 5 分鐘。
+4. `./deploy.sh`。腳本會先傳程式，再在 NAS 上 `docker compose up -d --build`。建置失敗會隔 15 秒重試，最多 3 次，只重跑 compose、不重傳檔案。三次都失敗會印「部署失敗，NAS 仍在跑舊版」，結束代碼非 0，不會清舊映像檔，也不會印「已更新」。
+   建置成功後最多等 90 秒，確認 `http://192.168.51.230:8788/api/data` 的 `version` 和本機 `gas_meter/__init__.py` 相同，才印「已更新」和版本號。版本不同或逾時會報錯，結束代碼非 0。
+   確認成功後會自動刪掉 gas-meter 的舊映像檔（`<none>`，每個約 900 MB，只清這個專案的），也會清掉建置快取（每次約 0.7～1.2 GB；NAS 上所有專案共用，清掉只會讓下次建置慢一點）。實測一般部署約 40 秒，完全從頭建置約 5 分鐘。
    只改 `dashboard.html` / `logs.html` 時可以不重建，見 SKILL.md。
-5. 確認：儀表板標題顯示新版本與 build time、「立即讀取一次」成功。
+5. 確認：儀表板標題顯示新版本與 build time、「立即讀取一次」成功。若 `deploy.sh` 已印「已更新」和版本號，代表 `/api/data` 的版本已經對上。
 6. `git commit` 並 `git push`。
 
 ### NAS 空間：舊映像檔與建置快取
 
 - 查看：`docker system df`（NAS 上的 docker 在 `/share/CACHEDEV12_DATA/.qpkg/container-station/bin/docker`）。
-- 手動清 gas-meter 的舊映像檔：`docker image prune -f --filter label=com.docker.compose.project=gas-meter`（deploy.sh 每次都會做）。
-- 建置快取（Build Cache）是 NAS 上所有專案共用的，清掉只會讓下次 build 變慢、不會掉資料。deploy.sh 每次部署完都會 `docker builder prune -f`（使用者 2026-12-12 決定：這個專案不常部署，寧可慢一點也不留快取）。
+- 手動清 gas-meter 的舊映像檔：`docker image prune -f --filter label=com.docker.compose.project=gas-meter`（deploy.sh 在版本確認成功後才會做）。
+- 建置快取（Build Cache）是 NAS 上所有專案共用的，清掉只會讓下次 build 變慢、不會掉資料。deploy.sh 在版本確認成功後才會 `docker builder prune -f`（使用者 2026-12-12 決定：這個專案不常部署，寧可慢一點也不留快取）。建置三次都失敗時不會清。
 
 ## 備份
 
