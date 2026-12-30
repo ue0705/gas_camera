@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Home Digital Twin</title>
+<title>Digital Twin</title>
 <script>
   document.documentElement.dataset.theme = localStorage.getItem("gas-theme") === "light" ? "light" : "dark";
 </script>
@@ -71,7 +71,11 @@
     text-align: left;
   }
   nav.side button[hidden] { display: none; }
-  nav.side button .emoji { font-size: 16px; }
+  nav.side button .emoji { display: inline-flex; justify-content: center; flex: 0 0 26px; font-size: 16px; }
+  /* 瓦斯的圖示：LNG（液化天然氣）儲槽 */
+  nav.side .lng { width: 26px; height: 20px; display: block; }
+  nav.side .lng .tank { fill: #1f78b4; }
+  nav.side .lng text { fill: #fff; font: 800 10px var(--font-body); }
   nav.side button .ext { color: var(--text-secondary); font-size: 12px; }
   nav.side button:hover { background: var(--accent-wash); }
   nav.side button.active { background: var(--accent-wash); color: var(--accent); }
@@ -98,8 +102,8 @@
 <body>
 <div class="shell">
   <nav class="side" id="nav">
-    <div class="brand">Home Digital Twin</div>
-    <button type="button" data-src="/dashboard" class="active"><span class="emoji">🔥</span>瓦斯</button>
+    <div class="brand">Digital Twin</div>
+    <button type="button" data-src="/dashboard" class="active"><span class="emoji"><svg class="lng" viewBox="0 0 28 22" role="img" aria-label="LNG 液化天然氣"><path class="tank" d="M2 21V8.5C2 4 7.5 1 14 1s12 3 12 7.5V21z"/><text x="14" y="16.8" text-anchor="middle">LNG</text></svg></span>瓦斯</button>
   </nav>
   <main class="view"><iframe id="frame" src="/dashboard" title="瓦斯小幫手"></iframe></main>
 </div>
