@@ -62,7 +62,7 @@ flowchart TB
 | `align.py` | 讀數前用參考圖做單應（不行再多尺度模板）把度數窗對回格子；分數不夠就不採用 | `align_frame()`、`rectify()`、`save_reference()`、`test-align` |
 | `__main__.py` | 命令列：讀一次、`label`（建整數樣本）、`templates`、`set-align-ref`、`weekly`、`htgas`、`gasline-report`、`run` | `main()` |
 | `config.py` | 讀 `config.toml` + `.env`；儀表板改設定時只改指定的鍵、保留註解 | `load_config()`、`load_section()`、`update_config()` |
-| `capture.py` | ffmpeg 從 RTSP 抓多張畫面 → 中位數合成 → 存原始解析度與 1280x720 兩張；串流備援與重試 | `grab_frame(urls, out, timeout, retries, frames)`、`full_path()` |
+| `capture.py` | ffmpeg 從 RTSP 連上後先丟掉暖機張數，再抓多張畫面 → 中位數合成 → 存原始解析度與 1280x720 兩張；串流備援與重試 | `grab_frame(urls, out, timeout, retries, frames, warmup_frames)`、`full_path()` |
 | `digits.py` | 整數：切格子、和 `templates/0~9` 比對、自動判斷畫面是否上下顛倒 | `read_digits()`、`Templates`、`Reading` |
 | `ocr.py` | 對齊後的整數窗送進本機 Tesseract，和樣本比對逐位對過。小數預設不跑 | `cross_check_integers()`、`reconcile_integer()`、`preprocess_counter()` |
 | `boost.py` | 連續讀取：每分鐘一筆，頭尾兩筆讀不好會重拍；結束時挑出彼此接得上的最長一串，算小計。存在 `boosts`、`boost_shots` 兩張表 | `Booster`、`boost_payload()` |

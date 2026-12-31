@@ -19,7 +19,7 @@ sequenceDiagram
         B->>B: 直接用上次的結果
     else
         B->>R: take_reading(retries=0, source="line")
-        R->>C: ffmpeg 抓 8 張（stream1，逾時改 stream2）
+        R->>C: ffmpeg 先丟前 9 張再抓 8 張（stream1，逾時改 stream2）
         R-->>B: Outcome（ok / pending / unknown_digit / capture_failed…）
     end
     B->>B: 截圖複製到 data/public/<隨機名>.jpg

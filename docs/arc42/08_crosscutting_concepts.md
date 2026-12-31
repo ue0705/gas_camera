@@ -5,7 +5,7 @@
 - 所有格子位置都用 **1280x720** 的座標（`config.toml` 的 `[meter]`、`[decimal]`）。
 - 不管用哪個串流，`capture.py` 都會存一張縮放成 1280x720 的 `latest.jpg`（整數用），
   並另存原始解析度的 `latest_full.jpg`（stream1 是 1920x1080，小數用；座標乘上倍率 1.5）。
-- 每次截圖連抓 `[camera] frames` 張（預設 8），取**逐像素中位數**合成一張，去掉壓縮雜訊與閃爍。
+- 每次截圖在同一條 ffmpeg 連線裡先丟掉 `[camera] warmup_frames` 張（預設 9；沒寫這個鍵也當作 9），再抓 `[camera] frames` 張（預設 8），取**逐像素中位數**合成一張，去掉壓縮雜訊與閃爍。剛連上 RTSP 時前幾張常還沒等到完整關鍵影格，丟掉它們可避開花屏。暖機後張數不夠就當這次失敗，走串流備援與重試。設成 0 就不丟。
 - 讀整數之前先對齊（`align.py`、`[align]`）：有 `templates/align_ref.png` 時，先用 SIFT 特徵點和單應把畫面拉回參考座標（透視、旋轉、縮放），再以原本的格子辨識。單應通過檢查就採用。不過關才做多尺度模板比對（`max_shift_px = 0` 搜整張圖），並把格子縮放、平移，切下來的數字拉回樣本大小。沒有參考圖就完全不對齊。分數低於 `min_score` 時不採用；若整數也讀不出來，狀態是 `misaligned`，截圖存 `data/misaligned/`，Discord 當天只提醒一次。
 - 串流順序：`stream` → `fallback_stream`；每一輪都先試第一個。`retries` 是失敗後再來幾輪。
 
@@ -109,7 +109,7 @@
 
 ## 8.5 設定
 
-- 全部可調參數在 `config.toml`（有中文註解），機密在 `.env`。
+- 全部可調參數在 `config.toml`（有中文註解），機密在 `.env`。`[camera] warmup_frames` 沒寫時當作 9，NAS 舊設定檔不必先合併。
 - 儀表板改設定：`config.update_config()` 只改指定的鍵、保留註解與排版，先寫 `.tmp`、驗證可以解析，再取代，並留 `.bak`。
 - 改完立即生效：排程用 `threading.Event` 提早醒來重排；回報重新讀設定。
 - 設定檔位置可用環境變數 `GAS_CONFIG` 指定（Docker 用 `/app/config/config.toml`）。

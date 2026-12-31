@@ -41,8 +41,22 @@ def full_path(out_path: Path) -> Path:
     return out_path.with_name(out_path.stem + "_full" + out_path.suffix)
 
 
-def _ffmpeg_frames(url: str, folder: Path, frames: int, timeout_sec: int) -> tuple[bool, str]:
-    """抓 frames 張原始解析度的畫面到 folder/f01.jpg…"""
+def _frame_files(folder: Path) -> list[Path]:
+    return sorted(folder.glob("f*.jpg"))
+
+
+def _ffmpeg_frames(url: str, folder: Path, frames: int, timeout_sec: int,
+                   warmup_frames: int = 0) -> tuple[bool, str]:
+    """同一條 ffmpeg 連線抓畫面到 folder/f01.jpg…
+
+    先多抓 warmup_frames 張再刪掉，後面才留下 frames 張給中位數合成。
+    剛連上 RTSP 時前幾張常還沒等到完整關鍵影格，解出來會花屏；丟掉它們比套
+    select 濾鏡穩，因為不必依賴 -vsync / -fps_mode 在不同 ffmpeg 版本的差異。
+    暖機張數 > 0 時，實際張數不夠就當失敗，讓呼叫端走既有重試。
+    """
+    warmup_frames = max(0, int(warmup_frames))
+    frames = max(1, int(frames))
+    want = frames + warmup_frames
     for f in folder.glob("f*.jpg"):
         f.unlink()
     cmd = [
@@ -50,15 +64,28 @@ def _ffmpeg_frames(url: str, folder: Path, frames: int, timeout_sec: int) -> tup
         "-rtsp_transport", "tcp",
         "-timeout", str(timeout_sec * 1_000_000),  # 連線逾時（微秒）
         "-i", url,
-        "-frames:v", str(frames), "-q:v", "1", "-y", str(folder / "f%02d.jpg"),
+        "-frames:v", str(want), "-q:v", "1", "-y", str(folder / "f%02d.jpg"),
     ]
+    # 多抓的暖機張數通常不到 1 秒；Wi-Fi 不穩時每張都可能拖比較久，逾時多留 warmup 秒
+    wait_sec = timeout_sec + 5 + warmup_frames
     try:
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout_sec + 5)
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=wait_sec)
     except subprocess.TimeoutExpired:
-        return False, f"超過 {timeout_sec + 5} 秒沒有完成"
+        return False, f"超過 {wait_sec} 秒沒有完成"
     except FileNotFoundError:
         raise CaptureError("找不到 ffmpeg，請先執行：brew install ffmpeg") from None
-    ok = r.returncode == 0 and any(folder.glob("f*.jpg"))
+    files = _frame_files(folder)
+    if warmup_frames:
+        if len(files) < want:
+            err = mask_credentials(r.stderr.strip())[-300:]
+            got = f"只拿到 {len(files)} 張，需要先捨棄 {warmup_frames} 張再取 {frames} 張"
+            return False, err or got
+        for f in files[:warmup_frames]:
+            f.unlink()
+        files = _frame_files(folder)
+        if len(files) < frames:
+            return False, f"捨棄前 {warmup_frames} 張後只剩 {len(files)} 張，需要 {frames} 張"
+    ok = r.returncode == 0 and bool(files)
     return ok, mask_credentials(r.stderr.strip())[-300:] or ("" if ok else "沒有產生圖片")
 
 
@@ -80,16 +107,19 @@ def _compose(folder: Path, out_path: Path) -> int:
 
 
 def grab_frame(urls: str | list[str], out_path: Path, timeout_sec: int = 30, retries: int = 1,
-               frames: int = 1) -> Path:
+               frames: int = 1, warmup_frames: int = 9) -> Path:
     """截圖存到 out_path（1280x720），原始解析度另存 latest_full.jpg。
 
     urls 可以給多個串流（例如 [stream1, stream2]）：每一輪先試第一個，失敗再試下一個。
-    frames > 1 時抓多張取中位數。retries 是失敗後再來幾輪。全部失敗時丟出 CaptureError。
+    frames > 1 時抓多張取中位數。warmup_frames 是連上後先丟掉的張數（預設 9，從第 10 張開始取用）。
+    retries 是失敗後再來幾輪。全部失敗時丟出 CaptureError。
     """
     import tempfile
 
     if isinstance(urls, str):
         urls = [urls]
+    warmup_frames = max(0, int(warmup_frames))
+    frames = max(1, int(frames))
     out_path.parent.mkdir(parents=True, exist_ok=True)
     errors = []
     with tempfile.TemporaryDirectory(prefix="gas_frames_") as tmpdir:
@@ -98,10 +128,15 @@ def grab_frame(urls: str | list[str], out_path: Path, timeout_sec: int = 30, ret
             for url in urls:
                 name = url.rstrip("/").rsplit("/", 1)[-1]
                 t0 = time.monotonic()
-                ok, err = _ffmpeg_frames(url, folder, frames, timeout_sec)
+                ok, err = _ffmpeg_frames(url, folder, frames, timeout_sec, warmup_frames)
                 if ok:
                     n = _compose(folder, out_path)
-                    _say(f"截圖成功（{name}，第 {attempt} 輪，{n} 張合成，{time.monotonic() - t0:.1f} 秒）→ {out_path.name}")
+                    if warmup_frames and n < frames:
+                        err = f"捨棄前 {warmup_frames} 張後只合成 {n} 張，需要 {frames} 張"
+                        errors.append(f"第 {attempt} 輪 {name}：{err}")
+                        _say(f"截圖失敗 {errors[-1]}")
+                        continue
+                    _say(f"截圖成功（{name}，第 {attempt} 輪，捨棄前 {warmup_frames} 張，{n} 張合成，{time.monotonic() - t0:.1f} 秒）→ {out_path.name}")
                     return out_path
                 errors.append(f"第 {attempt} 輪 {name}：{err}")
                 _say(f"截圖失敗 {errors[-1]}")

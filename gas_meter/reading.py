@@ -144,7 +144,8 @@ def _take_reading(cfg: Config, image: Path | None, save: bool, retries: int | No
         try:
             streams = [cfg.stream] + ([cfg.fallback_stream] if cfg.fallback_stream not in ("", cfg.stream) else [])
             image = grab_frame([with_stream(cfg.rtsp_url, s) for s in streams], cfg.data_dir / "latest.jpg",
-                               cfg.timeout_sec, cfg.retries if retries is None else retries, cfg.frames)
+                               cfg.timeout_sec, cfg.retries if retries is None else retries, cfg.frames,
+                               cfg.warmup_frames)
         except CaptureError as e:
             problem = str(e).splitlines()[-1]
             rec_id = record(Record(ts, None, "capture_failed", problem))

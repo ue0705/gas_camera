@@ -128,7 +128,7 @@
 1. 執行紀錄頁看錯誤訊息（`Connection refused` / 逾時 / 401）。
 2. Tapo App 確認攝影機在線、Wi-Fi 訊號；攝影機帳戶密碼有沒有改（改了要更新 NAS 的 `.env` 再重啟）。
 3. 從 NAS 測試 port：`ssh qnap-gas 'nc -zv 192.168.51.42 554'`。
-4. 「超過 N 秒沒有完成」通常是攝影機 Wi-Fi 不穩：`ssh qnap-gas 'ping -c 20 -q 192.168.51.42'`，正常應該 0% 掉包、幾 ms；2026-12-12 量到掉包 25%、平均 60 ms，8 張截圖要 35～50 秒。先把 NAS `config/config.toml` 的 `[camera] timeout_sec` 調大（已從 30 調成 60，要重啟容器才生效），根本解法是改善攝影機那邊的 Wi-Fi（靠近分享器 / 加中繼器）。
+4. 「超過 N 秒沒有完成」通常是攝影機 Wi-Fi 不穩：`ssh qnap-gas 'ping -c 20 -q 192.168.51.42'`，正常應該 0% 掉包、幾 ms；2026-12-12 量到掉包 25%、平均 60 ms，8 張截圖要 35～50 秒。0.31.5 起每次還會先多抓 9 張暖機（通常不到 1 秒）。先把 NAS `config/config.toml` 的 `[camera] timeout_sec` 調大（已從 30 調成 60，要重啟容器才生效），根本解法是改善攝影機那邊的 Wi-Fi（靠近分享器 / 加中繼器）。
 
 ### Discord 週報沒收到
 
@@ -179,6 +179,8 @@ ssh qnap-gas 'PATH=/share/CACHEDEV12_DATA/.qpkg/container-station/bin:$PATH dock
 `deploy.sh` 不會覆蓋 NAS 的 `config/config.toml`。程式新增了 `config.toml` 區段（例如 0.3.0 的 `[decimal]`、`[check]`、`[camera] frames`，0.4.0 的 `[billing]`，0.13.0 的 `[schedule] interval_min` / `failure_alert_after` / `capture_budget_sec`，0.30.0 的 `[gasline]`，以及 2026-12-14 的格子座標）時：
 
 0.31.0 的 `[billing] auto_price` 例外：沒寫這個鍵也當作 true，舊設定檔不必先合併。但 NAS 上的 `basic_fee_per_month` 仍是舊值 60 的話，要手動改成 100（只改這一個值即可）。
+
+0.31.5 的 `[camera] warmup_frames` 例外：沒寫這個鍵也當作 9，舊設定檔不必先合併。要改成別的張數或關掉（0）再寫進 NAS 的設定。
 
 0.18.0 的 `[ocr]` 例外：沒有這個區段也會用程式預設（整數交叉檢查開、小數關、單字信心 70、否決信心 90）。0.18.1 的 `veto_confidence` 沒寫也是 90。要改門檻再合併，不合併也能跑。
 
