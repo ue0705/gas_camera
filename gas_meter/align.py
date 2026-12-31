@@ -446,8 +446,86 @@ def locate_multiscale(gray: np.ndarray, template: np.ndarray, origin: tuple[int,
     return AlignResult(reason == "", dx, dy, scale, score, reason, "template", None, None, None, box)
 
 
-def align_frame(gray: np.ndarray, templates_dir: Path, settings: AlignSettings | None = None) -> AlignResult:
-    """先單應，不過關再模板。分數不夠或位移超出 max_shift 時不採用，但仍回傳量到的值。"""
+def layout_from_meta(meta: dict) -> tuple[DigitLayout | None, DecimalLayout | None]:
+    meter = meta.get("meter") or {}
+    layout = None
+    if meter.get("digit_centers_x"):
+        layout = DigitLayout(
+            centers_x=tuple(int(x) for x in meter["digit_centers_x"]),
+            top=int(meter["digit_top"]), bottom=int(meter["digit_bottom"]),
+            half_width=int(meter["digit_half_width"]),
+            search_margin=int(meter.get("search_margin", 6)),
+        )
+    dec = meta.get("decimal") or None
+    decimal = None
+    if dec and dec.get("centers_x"):
+        decimal = DecimalLayout(
+            read_digits=min(2, len(dec["centers_x"])),
+            centers_x=tuple(int(x) for x in dec["centers_x"]),
+            top=int(dec["top"]), bottom=int(dec["bottom"]),
+            half_width=int(dec["half_width"]), search_margin=3,
+            min_score=0.80, min_margin=0.05,
+        )
+    return layout, decimal
+
+
+def window_sanity(gray: np.ndarray, layout: DigitLayout,
+                  decimal: DecimalLayout | None = None) -> tuple[bool, float]:
+    """切出來的數字窗是否像瓦斯表：左半要有黑底整數輪、對比夠、不是灰牆或螺絲。
+
+    回傳 (通過, 分數)。分數愈高愈像正確的度數窗。
+    """
+    from .decimals import counter_crop
+
+    if gray.ndim == 3:
+        gray = cv2.cvtColor(gray, cv2.COLOR_BGR2GRAY)
+    strip = counter_crop(gray, layout, decimal, pad=4)
+    if strip.size == 0:
+        return False, 0.0
+    mid = max(1, strip.shape[1] // 2)
+    left = strip[:, :mid]
+    dark = float((left < 90).mean())
+    contrast = float(left.std())
+    mean = float(left.mean())
+    # 灰牆／螺絲：偏亮、幾乎沒有黑輪
+    if dark < 0.35 and mean > 120:
+        return False, dark * 0.3 + min(contrast / 50.0, 1.0) * 0.2
+    ok = contrast >= 12.0 and (dark >= 0.35 or contrast >= 25.0)
+    score = dark * 0.65 + min(contrast / 40.0, 1.0) * 0.35
+    return ok, float(score)
+
+
+def apply_align(gray: np.ndarray, result: AlignResult, layout: DigitLayout,
+                decimal: DecimalLayout | None) -> tuple[np.ndarray, DigitLayout, DecimalLayout | None, float]:
+    """依對齊結果得到要比對的畫面與格子。"""
+    work = gray
+    digit_scale = 1.0
+    out_layout, out_dec = layout, decimal
+    if result.applied and result.method == "homography" and result.homography is not None:
+        work = rectify(gray, result.homography)
+    elif result.applied and result.method == "template" and result.origin and result.dx is not None:
+        origin = (result.origin[0], result.origin[1])
+        digit_scale = result.scale or 1.0
+        out_layout = transform_layout(layout, origin, result.dx, result.dy or 0, digit_scale)
+        out_dec = transform_decimal(decimal, origin, result.dx, result.dy or 0, digit_scale)
+    return work, out_layout, out_dec, digit_scale
+
+
+def _candidate_sane(gray: np.ndarray, found: AlignResult, layout: DigitLayout | None,
+                    decimal: DecimalLayout | None) -> tuple[bool, float]:
+    if layout is None:
+        return True, 1.0
+    work, lay, dec, _scale = apply_align(gray, found, layout, decimal)
+    return window_sanity(work, lay, dec)
+
+
+def align_frame(gray: np.ndarray, templates_dir: Path, settings: AlignSettings | None = None,
+                layout: DigitLayout | None = None, decimal: DecimalLayout | None = None) -> AlignResult:
+    """先單應，不過關再模板。分數不夠或位移超出 max_shift 時不採用，但仍回傳量到的值。
+
+    切出數字窗後做健全性檢查：左半必須像黑底整數輪。不通過就改試其他參考／階段／模板後備，
+    同一張圖重切，不重新截圖。1.30 這種大縮放只要窗是對的仍接受；窗不對就丟掉，不管分數多高。
+    """
     settings = settings or load_align()
     if gray.ndim == 3:
         gray = cv2.cvtColor(gray, cv2.COLOR_BGR2GRAY)
@@ -459,6 +537,11 @@ def align_frame(gray: np.ndarray, templates_dir: Path, settings: AlignSettings |
     if not refs:
         return AlignResult(False, None, None, None, None, "no_ref", "none")
 
+    if layout is None:
+        layout, meta_dec = layout_from_meta(refs[0][2])
+        if decimal is None:
+            decimal = meta_dec
+
     def consider(found: AlignResult | None, label: str) -> AlignResult | None:
         if found is None:
             return None
@@ -467,38 +550,75 @@ def align_frame(gray: np.ndarray, templates_dir: Path, settings: AlignSettings |
             log.info("對齊採用%s參考（%s，分數 %.2f）", name, found.method, found.score or 0)
         return found
 
-    best_applied: AlignResult | None = None
-    best_fail: AlignResult | None = None
     stages = (
         lambda g, t: (g, t),
         lambda g, t: (cv2.equalizeHist(g), cv2.equalizeHist(t)),
         lambda g, t: (cv2.bitwise_not(g), cv2.bitwise_not(t)),
     )
+    sane: list[tuple[float, float, AlignResult, str]] = []
+    best_fail: AlignResult | None = None
+    unsound: AlignResult | None = None
     for stage in stages:
         for template, box, meta, label in refs:
             vg, vt = stage(gray, template)
             found = _match_homography(vg, vt, box, meta, settings)
-            if found is not None and found.applied:
-                if best_applied is None or (found.score or 0) > (best_applied.score or 0):
-                    best_applied = found
-                    best_applied_label = label
-            elif found is not None and (best_fail is None or (found.score or 0) > (best_fail.score or 0)):
+            if found is None:
+                continue
+            if found.applied:
+                ok, sanity = _candidate_sane(gray, found, layout, decimal)
+                if ok:
+                    sane.append((sanity, found.score or 0.0, found, label))
+                else:
+                    log.warning("對齊候選窗不健全（分數 %.2f 縮放 %.2f），改試其他候選",
+                                found.score or 0, found.scale or 0)
+                    if unsound is None or (found.score or 0) > (unsound.score or 0):
+                        unsound = found
+            elif best_fail is None or (found.score or 0) > (best_fail.score or 0):
                 best_fail = found
-        if best_applied is not None:
-            return consider(best_applied, best_applied_label)
+        if sane:
+            sane.sort(key=lambda x: (x[0], x[1]), reverse=True)
+            _san, _sc, found, label = sane[0]
+            return consider(found, label)
+
     best_template: AlignResult | None = None
     best_template_label = ""
+    best_template_sanity = -1.0
     for template, box, _meta, label in refs:
         backup = locate_multiscale(gray, template, (box[0], box[1]), settings)
-        if best_template is None or (backup.score or 0) > (best_template.score or 0):
+        if not backup.applied:
+            if best_template is None or (backup.score or 0) > (best_template.score or 0):
+                best_template = backup
+                best_template_label = label
+            continue
+        ok, sanity = _candidate_sane(gray, backup, layout, decimal)
+        if ok and sanity > best_template_sanity:
             best_template = backup
             best_template_label = label
-    if best_template is not None and best_template.applied:
+            best_template_sanity = sanity
+        elif not ok:
+            log.warning("模板對齊窗不健全（分數 %.2f），不採用", backup.score or 0)
+    if best_template is not None and best_template.applied and best_template_sanity >= 0:
         return consider(best_template, best_template_label)
+
+    # 原本格子就切得到黑底整數輪：不必硬套一個窗不對的大變換
+    if layout is not None:
+        ok, sanity = window_sanity(gray, layout, decimal)
+        if ok:
+            ident = AlignResult(True, 0, 0, 1.0, max(0.5, sanity), "", "none", None, None, None,
+                                refs[0][1])
+            log.info("對齊候選都不健全，原本格子的數字窗通過檢查，改用固定位置")
+            return ident
+
+    if unsound is not None:
+        log.warning("對齊找到畫面但數字窗不健全，不採用（縮放 %.2f 分數 %.2f）",
+                    unsound.scale or 0, unsound.score or 0)
+        return AlignResult(False, unsound.dx, unsound.dy, unsound.scale, unsound.score,
+                           "bad_window", unsound.method, unsound.inliers, unsound.homography,
+                           unsound.quad, unsound.origin)
     found = best_fail
     if best_template is not None and (found is None or (best_template.score or 0) >= (found.score or 0)):
         return best_template
-    return found if found is not None else best_template
+    return found if found is not None else (best_template or AlignResult(False, None, None, None, 0.0, "low_score", "none"))
 
 
 def transform_layout(layout: DigitLayout, origin: tuple[int, int], dx: int, dy: int, scale: float) -> DigitLayout:
@@ -621,6 +741,75 @@ def _rectified_window(gray: np.ndarray, result: AlignResult) -> np.ndarray | Non
             return None
         return cv2.resize(crop, (tw, th), interpolation=cv2.INTER_CUBIC)
     return None
+
+
+STATE_NAME = "align_state.json"
+REALIGN_AFTER = 3  # 沿用參數連續這麼多次連整數都讀不出來，才重跑自動對齊
+
+
+def state_path(data_dir: Path) -> Path:
+    return data_dir / STATE_NAME
+
+
+def load_align_state(data_dir: Path) -> dict | None:
+    path = state_path(data_dir)
+    if not path.is_file():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    if not isinstance(data, dict) or not data.get("method"):
+        return None
+    data["fail_streak"] = int(data.get("fail_streak") or 0)
+    return data
+
+
+def save_align_state(data_dir: Path, result: AlignResult, fail_streak: int, mode: str) -> None:
+    data_dir.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "method": result.method,
+        "dx": result.dx,
+        "dy": result.dy,
+        "scale": result.scale,
+        "score": result.score,
+        "inliers": result.inliers,
+        "reason": result.reason,
+        "applied": result.applied,
+        "origin": list(result.origin) if result.origin else None,
+        "homography": None if result.homography is None else result.homography.tolist(),
+        "fail_streak": int(fail_streak),
+        "mode": mode,
+    }
+    tmp = state_path(data_dir).with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    tmp.replace(state_path(data_dir))
+
+
+def result_from_state(state: dict) -> AlignResult:
+    H = None
+    if state.get("homography"):
+        H = np.array(state["homography"], dtype=np.float64)
+    origin = tuple(state["origin"]) if state.get("origin") else None
+    return AlignResult(
+        bool(state.get("applied", True)),
+        state.get("dx"), state.get("dy"), state.get("scale"), state.get("score"),
+        state.get("reason") or "", state.get("method") or "none",
+        state.get("inliers"), H, None, origin,
+    )
+
+
+def bump_fail_streak(data_dir: Path, state: dict | None) -> int:
+    streak = int((state or {}).get("fail_streak") or 0) + 1
+    if state:
+        result = result_from_state(state)
+        save_align_state(data_dir, result, streak, state.get("mode") or "沿用對齊")
+    else:
+        data_dir.mkdir(parents=True, exist_ok=True)
+        path = state_path(data_dir)
+        payload = {"method": "none", "applied": False, "fail_streak": streak, "mode": "沿用對齊"}
+        path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    return streak
 
 
 def alert_misaligned(data_dir: Path, when) -> None:

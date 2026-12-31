@@ -160,6 +160,36 @@ def from_previous(gray: np.ndarray, reading: Reading, layout: DigitLayout, templ
     return Inference(value, teach_at, cands, f"上一筆 {last:.2f}，接著小數是 .{dec_text or '?'}，整數推得 {value}")
 
 
+def half_wheel(cell: np.ndarray, ref: tuple[float, float] | None) -> bool:
+    """字不在格子正中間，比較像轉到一半。沒有參考上下緣時不當成半格。"""
+    if ref is None:
+        return False
+    return not centered(cell, ref)
+
+
+def carry_from_decimals(last_int: int, last_dec: str, now_dec: str) -> int | None:
+    """半格時用小數進位判斷整數要不要加 1。
+
+    上一筆小數接近 .9、這次小數回到 .0x → 進位。
+    這次小數仍在高位（.8x/.9x）→ 還沒進位。
+    小數讀不全就回 None，不猜。
+    """
+    if not last_dec or not now_dec or "?" in last_dec or "?" in now_dec:
+        return None
+    try:
+        prev = int(last_dec) / 10 ** len(last_dec)
+        now = int(now_dec) / 10 ** len(now_dec)
+    except ValueError:
+        return None
+    if prev >= 0.85 and now <= 0.20:
+        return last_int + 1
+    if now >= 0.80:
+        return last_int
+    if now + 0.02 >= prev:
+        return last_int
+    return None
+
+
 def auto_tag(stamp: str, position: int) -> str:
     """stamp 例如 20261212_080311（讀數時間）。"""
     return f"auto_{stamp}_p{position + 1}"

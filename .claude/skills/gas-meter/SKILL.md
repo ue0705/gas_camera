@@ -67,6 +67,7 @@ description: 瓦斯小幫手專案（Tapo 攝影機讀瓦斯表 + Discord 週報
 - 座標系：1280x720（`[meter]`、`[decimal]`）；小數從原始解析度切（stream1 = 倍率 1.5）。
 - 截圖暖機：`[camera] warmup_frames` 預設 9（沒寫這個鍵也一樣）。同一條 ffmpeg 連線先丟掉前 9 張，再取 `frames` 張做中位數。NAS 舊設定不必先合併。設 0 就不丟。成功紀錄會寫「捨棄前 N 張」。
 - 整數門檻 `min_score 0.85 / min_margin 0.02`；小數 `0.80 / 0.05`（0.24.2）。`[ocr]` 預設關。門檻只擋「真的不像」，讀錯靠合理性檢查把關，不要再把門檻調高或加 OCR 來補。
+- 對齊：平常沿用 `data/align_state.json`。連續 3 次整數讀不出來才重跑自動對齊；新參數要數字窗健全、整數也和上一筆接得上才取代舊的。失敗次數寫在同一個檔，重啟不歸零。沿用失敗時同一張圖可改試固定位置，但不因此改寫參數。升級 0.32.0 後在容器內執行 `python -m gas_meter templates-fix --apply`，用已確認讀數重切樣本。離線評估：`python -m gas_meter eval --data <資料集>`。
 - 合理性檢查 `[check]`：前 14 天每天上限 5 度；之後 p90 × 2.5，平日 / 週末分開。每天先收成最接近中午的一筆再算每日用量。不滿 24 小時照實際時數，另外至少留 1 度給煮飯洗澡，不把每個小時放大成一整天。`max_increase` 50 以上一定是誤讀。
 - 抄表日：`[htgas.read_day]`，預設雙月 20 日。計費期間（`billing.period_bounds`）讀這個設定。
 - Discord：`weekly.py`、`[weekly]`，每週一參考時間（預設 12:00）之後發一次；Webhook 在 `.env` 的 `DISCORD_WEBHOOK_URL`（機密）；`notices` 表防重複。連續讀數失敗另有一天一則的提醒（`failure_alert_after`）。儀表板「立即截圖傳到 Discord」會截圖再發；「週報 / 月報（純 DB）」只讀資料庫（`/api/discord-report`）。「立即回報瓦斯度數」才是送到抄表網頁。
