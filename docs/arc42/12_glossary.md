@@ -22,6 +22,7 @@
 | 差距（margin） | 最像的數字和第二像的數字的分數差 |
 | CLAHE | Contrast Limited Adaptive Histogram Equalization，局部對比增強，讓低對比的小數浮出來 |
 | 中位數合成 | 多張畫面每個像素取中位數，去掉雜訊 |
+| 截圖暖機張數 | 連上 RTSP 後先丟掉的畫面張數（`[camera] warmup_frames`，預設 9），避免剛連上的花屏進入合成 |
 | stream1 / stream2 | Tapo 攝影機的兩個 RTSP 串流：1080p / 720p |
 | 基準（base） | 合理性檢查時拿來比較的上一筆確認讀數 |
 | 暖機期（warmup） | 累積滿 14 天每日用量之前，用寬鬆上限的期間 |

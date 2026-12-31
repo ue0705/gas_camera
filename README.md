@@ -94,8 +94,8 @@
 
 ## 運作方式
 
-1. **截圖**：ffmpeg 從 RTSP `stream1`（1080p）連抓 8 張，失敗才改用 `stream2`（720p）；取中位數去雜訊，
-   存原始解析度（小數用）與 1280x720（整數用）各一張。
+1. **截圖**：ffmpeg 從 RTSP `stream1`（1080p）連上後先丟掉前 9 張（`[camera] warmup_frames`，避開剛連上的花屏），
+   再抓 8 張取中位數去雜訊；失敗才改用 `stream2`（720p）。存原始解析度（小數用）與 1280x720（整數用）各一張。
 2. **對齊**：可存白天、夜視各一張參考（`set-align-ref --when day` 或 `night`；舊的 `align_ref.png` 仍可用）。每次先把畫面轉灰階、拉對比，再用特徵點單應對到分數最高的那張；對不到就先做亮度均衡和黑白反相，再退回多尺度模板比對。沒有參考圖就跳過。
 3. **整數**：4 位各切一個固定格子，和 `templates/0~9` 的樣本比對。比對前格子和樣本都做同樣的對比拉齊。某一位沒有整數樣本時，改用同一數字的小數樣本。分數要到 0.85 且比第二名高 0.02 以上（讀錯由後面的合理性檢查把關）。滾輪轉到一半、上緣留著上一個數字時，用格子中段來比；若只剩下相鄰兩個數字分不出來，再用上一筆讀數（不能變少）選定。畫面上下顛倒會自動轉正。
    同一條整數窗會再送進本機 Tesseract（`[ocr]`，0.24.2 起預設關，開了才會跑；先用單行模式）。兩邊一致會在讀數備註寫「模板與 OCR 一致」；模板有 `?` 而 OCR 四位都讀到時由 OCR 補上（備註寫「OCR 協助」），仍要通過合理性檢查。OCR 有 `?`，或有一位信心不到 90，不否決樣本比對。四位信心都夠但數字不同才整筆不採用。
@@ -175,7 +175,7 @@ docs/              arc42 架構文件、維運手冊
 
 | 區段 | 內容 |
 |---|---|
-| `[camera]` | 串流（`stream` / `fallback_stream`）、逾時、重試、一次抓幾張（`frames`） |
+| `[camera]` | 串流（`stream` / `fallback_stream`）、逾時、重試、暖機先丟幾張（`warmup_frames`，預設 9）、一次抓幾張（`frames`） |
 | `[meter]` | 整數格子位置（1280x720 座標）、比對門檻、`max_increase` |
 | `[align]` | 讀數前對齊：開關、模板搜尋半徑（0 = 整張圖）、最低分數、參考圖外擴、縮放範圍。沒有參考圖或不採用時不移動格子 |
 | `[decimal]` | 小數格子位置、讀幾位、比對門檻 |
@@ -309,7 +309,7 @@ premium look — about NT$100. XD
 
 ## How it works
 
-1. **Capture**: ffmpeg grabs 8 frames from RTSP `stream1` (1080p), falling back to `stream2` (720p) on timeout.
+1. **Capture**: after the RTSP session starts, ffmpeg discards the first 9 frames (`[camera] warmup_frames`) so a late keyframe cannot leave a corrupt picture, then grabs 8 frames from `stream1` (1080p), falling back to `stream2` (720p) on timeout.
    A per-pixel median removes noise; a full-resolution image (for decimals) and a 1280×720 image (for integers) are saved.
 2. **Integers**: each of the 4 digits is cut from a fixed cell and matched against samples in `templates/0~9`
    (`cv2.matchTemplate`, TM_CCOEFF_NORMED). A low score shows `?`. An upside-down image is rotated automatically.

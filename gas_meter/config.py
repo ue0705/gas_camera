@@ -79,6 +79,7 @@ class Config:
     timeout_sec: int
     retries: int
     frames: int
+    warmup_frames: int
     layout: DigitLayout
     decimal: DecimalLayout | None
     check: CheckSettings
@@ -155,6 +156,7 @@ def load_config(path: Path = CONFIG_PATH, need_camera: bool = True) -> Config:
         timeout_sec=int(raw["camera"]["timeout_sec"]),
         retries=int(raw["camera"]["retries"]),
         frames=max(1, int(raw["camera"].get("frames", 1))),
+        warmup_frames=max(0, int(raw["camera"].get("warmup_frames", 9))),
         decimal=_decimal_layout(raw.get("decimal", {})),
         check=CheckSettings(**{k: type(getattr(CheckSettings, k))(v) for k, v in raw.get("check", {}).items()
                                if k in CheckSettings.__dataclass_fields__}),

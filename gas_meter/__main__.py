@@ -114,7 +114,7 @@ def cmd_set_align_ref(cfg: Config, image: Path | None, label: str = "") -> int:
     if image is None:
         streams = [s for s in (cfg.stream, cfg.fallback_stream) if s]
         image = grab_frame([with_stream(cfg.rtsp_url, s) for s in streams], cfg.data_dir / "latest.jpg",
-                           cfg.timeout_sec, cfg.retries, cfg.frames)
+                           cfg.timeout_sec, cfg.retries, cfg.frames, cfg.warmup_frames)
     gray = load_gray(image)
     png, (x0, y0, x1, y1) = save_reference(
         gray, cfg.templates_dir, cfg.layout, cfg.decimal, load_align(), label)
@@ -135,7 +135,7 @@ def cmd_test_align(cfg: Config, image: Path | None) -> int:
         if not image.exists():
             streams = [s for s in (cfg.stream, cfg.fallback_stream) if s]
             image = grab_frame([with_stream(cfg.rtsp_url, s) for s in streams], image,
-                               cfg.timeout_sec, cfg.retries, cfg.frames)
+                               cfg.timeout_sec, cfg.retries, cfg.frames, cfg.warmup_frames)
     out = take_reading(cfg, image, save=False)
     aligned = out.align
     if aligned is None or aligned.score is None:
