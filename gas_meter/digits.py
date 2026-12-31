@@ -228,6 +228,8 @@ def _center_band(img: np.ndarray, frac: float = 0.2) -> np.ndarray:
 def _score_glyph(search: np.ndarray, tmpl: np.ndarray, resize: bool) -> float:
     """全圖、中段、以及上下各移幾個像素，取最高分。滾輪殘影多半在格子的上緣或下緣。"""
     sample = _fit_fallback(tmpl, search.shape) if resize else tmpl
+    if not resize and (sample.shape[0] > search.shape[0] or sample.shape[1] > search.shape[1]):
+        sample = _fit_fallback(sample, search.shape)
     s = normalize_for_match(search)
     t = normalize_for_match(sample)
     inv = cv2.bitwise_not(s)
@@ -342,12 +344,16 @@ def _read(gray: np.ndarray, layout: DigitLayout, templates: Templates, rotated: 
     return Reading(matches, rotated)
 
 
-def read_digits(gray: np.ndarray, layout: DigitLayout, templates: Templates, scale: float = 1.0) -> Reading:
+def read_digits(gray: np.ndarray, layout: DigitLayout, templates: Templates, scale: float = 1.0,
+                lock_upright: bool = False) -> Reading:
     """正向和轉 180° 都比對，取分數較高的那個方向（攝影機的「畫面翻轉」被切換也讀得到）。
 
     scale 是對齊後畫面上的倍率。不是 1 時，格子先拉回樣本的大小再比對。
+    lock_upright：對齊參考是正的，對齊成功後畫面已經轉正，不要再因為分數略高就當成上下顛倒。
     """
     normal = _read(gray, layout, templates, rotated=False, scale=scale)
+    if lock_upright:
+        return normal
     flipped = _read(cv2.rotate(gray, cv2.ROTATE_180), layout, templates, rotated=True, scale=scale)
     return flipped if flipped.mean_score > normal.mean_score else normal
 
@@ -383,10 +389,94 @@ def save_digit_templates(templates: Templates, gray: np.ndarray, layout: DigitLa
 
 
 def meter_gray(path: Path, templates: Templates, layout: DigitLayout) -> np.ndarray:
-    """讀整數用的灰階圖：不是 1280x720 就縮小，畫面上下顛倒就轉正。"""
+    """讀整數／切樣本用的灰階圖：縮小、對齊到參考座標，對齊成功就保持正向。"""
+    from .align import align_frame, apply_align
+
     gray = load_gray(path)
     if gray.shape[1] != 1280 or gray.shape[0] != 720:
         gray = cv2.resize(gray, (1280, 720), interpolation=cv2.INTER_AREA)
-    if templates.known_digits and read_digits(gray, layout, templates).rotated:
-        gray = cv2.rotate(gray, cv2.ROTATE_180)
-    return gray
+    aligned = align_frame(gray, templates.root, layout=layout)
+    work, layout_used, _dec, scale = apply_align(gray, aligned, layout, None)
+    if aligned.applied:
+        if abs(scale - 1.0) > 0.02 and aligned.method == "template":
+            # 模板後備只移格子，樣本仍用原尺寸；呼叫端若要切樣本應走 reading 同一條
+            return work
+        return work
+    if templates.known_digits and read_digits(work, layout_used, templates).rotated:
+        work = cv2.rotate(work, cv2.ROTATE_180)
+    return work
+
+
+def cell_score_table(gray: np.ndarray, layout: DigitLayout, templates: Templates,
+                     scale: float = 1.0) -> list[dict[int, float]]:
+    """每一位對 0～9 的最高分，給受限解碼用。"""
+    pad = layout.search_margin + TEMPLATE_INSET
+    table = []
+    for i in range(len(layout.centers_x)):
+        search = _resize_to_template(_crop(gray, layout.cell_box(i, pad)), scale)
+        scores: dict[int, float] = {}
+        for digit, samples in templates.samples.items():
+            best = -1.0
+            for sample in samples:
+                best = max(best, _score_glyph(search, sample, False))
+            if best >= 0:
+                scores[digit] = best
+        for digit, samples in templates.fallback.items():
+            best = scores.get(digit, -1.0)
+            for sample in samples:
+                best = max(best, _score_glyph(search, sample, True))
+            if best >= 0:
+                scores[digit] = best
+        table.append(scores)
+    return table
+
+
+def constrained_decode(score_table: list[dict[int, float]], last: int | None, max_step: int,
+                       min_digit: float = 0.82, min_gap: float = 0.03) -> tuple[int | None, str]:
+    """在 {上一筆, +1, …, +max_step} 裡選最符合影像的整數。沒有影像證據就拒讀。
+
+    某一位若明顯比該格最高分差一截（樣本是歪的、或根本不像），這個候選直接淘汰，
+    避免 2 的樣本太差時被 3 的高分拐去 1543。
+    """
+    if last is None or not score_table:
+        return None, ""
+    n = len(score_table)
+    ranked: list[tuple[float, float, int]] = []
+    for value in range(last, min(last + max(0, max_step), 10 ** n - 1) + 1):
+        digits = [int(ch) for ch in str(value).zfill(n)]
+        scores = [score_table[i].get(d, 0.0) for i, d in enumerate(digits)]
+        if min(scores) < min_digit:
+            continue
+        # 上一筆那一組放寬一點：4 被認成 5 時，4 仍可能只比最高分低 0.05
+        gap = 0.06 if value == last else 0.04
+        if any(scores[i] < max(score_table[i].values(), default=0.0) - gap for i in range(n)):
+            continue
+        ranked.append((sum(scores), min(scores), value))
+    if not ranked:
+        return None, "候選度數和畫面都對不上"
+    ranked.sort(reverse=True)
+    last_row = next((row for row in ranked if row[2] == last), None)
+    if last_row is not None:
+        # 上一筆還對得上畫面時，除非更大的候選明顯更好，否則不跳號（4/5、9/2 常只差一點）
+        ups = [row for row in ranked if row[2] > last]
+        if not ups or ups[0][0] < last_row[0] + max(min_gap, 0.05):
+            return last, f"受限解碼維持 {last}（最低分 {last_row[1]:.2f}）"
+        if len(ups) > 1 and ups[0][0] - ups[1][0] < min_gap:
+            return None, f"候選 {ups[0][2]} 和 {ups[1][2]} 分不出來"
+        return ups[0][2], f"受限解碼選 {ups[0][2]}（最低分 {ups[0][1]:.2f}）"
+    # 上一筆對不上畫面：只接受每一位都幾乎是該格最高分的進位，避免 2 沒證據時跳去 1543
+    strict: list[tuple[float, float, int]] = []
+    for value in range(last + 1, min(last + max(0, max_step), 10 ** n - 1) + 1):
+        digits = [int(ch) for ch in str(value).zfill(n)]
+        scores = [score_table[i].get(d, 0.0) for i, d in enumerate(digits)]
+        if min(scores) < min_digit:
+            continue
+        if any(scores[i] < max(score_table[i].values(), default=0.0) - 0.015 for i in range(n)):
+            continue
+        strict.append((sum(scores), min(scores), value))
+    if not strict:
+        return None, "候選度數和畫面都對不上"
+    strict.sort(reverse=True)
+    if len(strict) > 1 and strict[0][0] - strict[1][0] < min_gap:
+        return None, f"候選 {strict[0][2]} 和 {strict[1][2]} 分不出來"
+    return strict[0][2], f"受限解碼選 {strict[0][2]}（最低分 {strict[0][1]:.2f}）"

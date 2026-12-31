@@ -1059,7 +1059,7 @@ function alignText(r) {
 function rowNote(r) {
   const align = alignText(r);
   const note = r.note || "";
-  if (!align || /對齊 [+\-]?\d/.test(note)) return note;
+  if (!align || /對齊 [+\-]?\d/.test(note) || /沿用對齊|重新對齊/.test(note)) return note;
   return note ? `${align}；${note}` : align;
 }
 

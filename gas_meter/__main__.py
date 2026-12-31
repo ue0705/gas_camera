@@ -353,6 +353,11 @@ def main() -> int:
     sc.add_argument("--apply", action="store_true", help="把找到的讀數標成可疑")
     fx = sub.add_parser("fix-unknown-decimals", help="小數讀成 ?? 卻被存成整數.0 的，預設只列出")
     fx.add_argument("--apply", action="store_true", help="把這些讀數的 value 清成空白（不改手動修正過的）")
+    ev = sub.add_parser("eval", help="用資料集離線評估辨識正確率（不寫入正式資料庫）")
+    ev.add_argument("--data", type=Path, required=True, help="資料集目錄，含 config/、templates/、data/")
+    ev.add_argument("--json", type=Path, dest="eval_json", help="把明細寫成 JSON")
+    tf = sub.add_parser("templates-fix", help="用已確認讀數在對齊後重切整數樣本，並刪掉對不準的舊樣本")
+    tf.add_argument("--apply", action="store_true", help="真的寫入 templates/；預設只預覽")
 
     args = ap.parse_args()
 
@@ -376,6 +381,12 @@ def main() -> int:
         return cmd_scan(load_config(need_camera=False), args.apply)
     if args.cmd == "fix-unknown-decimals":
         return cmd_fix_unknown_decimals(load_config(need_camera=False), args.apply)
+    if args.cmd == "eval":
+        from .eval import cmd_eval
+        return cmd_eval(args.data, args.eval_json)
+    if args.cmd == "templates-fix":
+        from .templates_fix import cmd_templates_fix
+        return cmd_templates_fix(load_config(need_camera=False), args.apply)
     if args.cmd == "set-align-ref":
         cfg = load_config(need_camera=args.align_image is None)
         return cmd_set_align_ref(cfg, args.align_image, args.when or "")

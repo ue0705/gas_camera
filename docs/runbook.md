@@ -70,6 +70,19 @@
 - 線上手動更新：儀表板「欣泰瓦斯帳單歷史」區塊右上角的**「立即更新」**按鈕，走 `POST /api/htgas/sync`，和排程同一條路。
 - 頻率是**一天一次**（參考時間過後觸發，不會每個小時都查），而且程式本身有 60 秒的 rate limit。不要為了除錯去改這個頻率，欣泰網站不想被機器頻繁打擾。
 
+### 升級 0.32.0 之後（對齊與樣本）
+
+部署不會覆蓋 NAS 的 `templates/`、`data/`。升級後在容器內重切樣本（先預覽再寫入）：
+
+```bash
+ssh qnap-gas '/share/CACHEDEV12_DATA/.qpkg/container-station/bin/docker exec gas-meter \
+  python -m gas_meter templates-fix'
+ssh qnap-gas '/share/CACHEDEV12_DATA/.qpkg/container-station/bin/docker exec gas-meter \
+  python -m gas_meter templates-fix --apply'
+```
+
+之後讀表會把成功的對齊參數寫在 `data/align_state.json`（含位移、縮放、單應、連續失敗次數）。平常沿用這組參數；連續 3 次整數讀不出來才重跑自動對齊。讀數備註會寫「沿用對齊」或「重新對齊」。不要刪這個檔，除非要強迫下次重跑自動對齊。
+
 ### 出現「數字不確定」（整數有 `?`）
 
 從 0.5.0 起大多會自動學（`[learn]`）：用上一次的度數推出這次是多少，把那格存成 `templates/<數字>/auto_*.png`，讀數備註會寫「自動學會 第 4 位=6」，截圖在 `data/learned/`。0～9 還沒學齊前每 2 小時（:30）多讀一次，來源顯示「學習用讀數」。
