@@ -555,6 +555,11 @@ def create_dashboard(cfg: Config, services: Services | None = None) -> Flask:
     def dashboard_page():
         return Response(HTML.read_text(encoding="utf-8"), mimetype="text/html")
 
+    @app.get("/theme.js")
+    def theme_js():
+        path = Path(__file__).with_name("theme.js")
+        return Response(path.read_text(encoding="utf-8"), mimetype="application/javascript")
+
     @app.get("/api/portal")
     def portal_links():
         """入口頁側邊選單：家裡其他小幫手（電表、水表…）。url 留空的不列出。"""
