@@ -841,6 +841,17 @@ def gasline_attempts_on(data_dir: Path, day: date, *, include_dry_run: bool = Fa
     return int(row["n"] if row else 0)
 
 
+def last_gasline_ok_at(data_dir: Path) -> str:
+    """最近一次成功送出的時間（試跑不算）。沒有就回空字串。"""
+    with _lock:
+        con = connect(data_dir)
+        row = con.execute(
+            "SELECT time FROM gasline_report WHERE ok = 1 AND dry_run = 0 ORDER BY id DESC LIMIT 1"
+        ).fetchone()
+        con.close()
+    return row["time"] if row else ""
+
+
 def last_gasline_attempt_at(data_dir: Path) -> str:
     with _lock:
         con = connect(data_dir)

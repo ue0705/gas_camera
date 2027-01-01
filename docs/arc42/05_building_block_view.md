@@ -81,7 +81,7 @@ flowchart TB
 | `htgas.py` | 欣泰石油氣：查帳單歷史（`run_sync`，一天一次）；ddddocr 認驗證碼；抄表日設定 | `run_sync()`、`load_settings()`、`load_read_day_settings()`、`is_read_day()` |
 | `gasline.py` | 雙月回報：Playwright 登入 LINE、填整數度數、存截圖與 HTML；每期成功一次 | `run_report()`、`plan_auto_report()`、`classify_page()` |
 | `app.py` | 啟動入口。排程讀完後由 `handle_scheduled_run` 決定副作用：週報每週一次、帳單與官網氣價每天一次、回報日送度數。時段被略過不算讀數失敗 | `run_app()`、`handle_scheduled_run()` |
-| `health.py` | 儀表板整體健康：最新讀表是否成功且未過期、每日帳單／氣價是否成功、雙月回報是否失敗未補 | `evaluate_health()`、`dashboard_health()` |
+| `health.py` | 儀表板整體健康：最新讀表是否成功且未過期、每日帳單／氣價是否成功、雙月回報是否失敗未補；並提供每項同步的時間與原因 | `evaluate_health()`、`dashboard_health()` |
 | `dashboard.py` + `dashboard.html` + `logs.html` + `portal.html` | 儀表板 API 與單頁網頁（純 HTML/SVG/JS，沒有前端框架）；`/` 是外殼頁（左側選單 + iframe，收合成手機上方橫向 tab），實際儀表板內容在 `/dashboard`；選單的其他連結來自 `config.toml` 的 `[[portal.links]]` 清單。`/api/data` 含 `health`；風景上的太陽／月亮用笑臉或哭臉表示 | `create_dashboard()`、`build_payload()` |
 
 ## 5.3 第二層：`reading.take_reading()` 內部

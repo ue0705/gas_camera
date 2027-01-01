@@ -181,8 +181,46 @@ class EvaluateHealthTests(unittest.TestCase):
     def test_gasline_success(self):
         h = self.healthy(gasline_last={
             "ok": 1, "outcome": "success", "period": "2026-12", "dry_run": 0,
+            "time": ago(hours=3),
         })
         self.assertTrue(h["ok"])
+
+    def test_items_include_sync_fields(self):
+        h = self.healthy()
+        names = [it["name"] for it in h["items"]]
+        self.assertEqual(names, ["讀表", "欣泰帳單", "瓦斯價格", "瓦斯度數回報"])
+        for it in h["items"]:
+            self.assertIn("ok", it)
+            self.assertIn("last_run", it)
+            self.assertIn("last_ok", it)
+            self.assertIn("reason", it)
+        reading = h["items"][0]
+        self.assertTrue(reading["ok"])
+        self.assertEqual(reading["last_run"], ago(hours=1))
+        self.assertEqual(reading["last_ok"], ago(hours=1))
+        self.assertTrue(h["last_sync"])
+
+    def test_never_run_item_has_empty_times(self):
+        h = evaluate_health(now=NOW, records=[], htgas_enabled=True, htgas_configured=True,
+                            htgas_status={}, gasprice_enabled=True, gasprice_state={},
+                            gasline_enabled=True, gasline_configured=True)
+        self.assertTrue(h["ok"])
+        bill = next(it for it in h["items"] if it["name"] == "欣泰帳單")
+        self.assertTrue(bill["ok"])
+        self.assertEqual(bill["last_run"], "")
+        self.assertEqual(bill["last_ok"], "")
+
+    def test_failed_item_has_reason_and_times(self):
+        h = self.healthy(htgas_status={
+            "last_try_at": ago(hours=1), "last_ok_at": ago(hours=25), "last_error": "驗證碼失敗",
+        })
+        bill = next(it for it in h["items"] if it["name"] == "欣泰帳單")
+        self.assertFalse(bill["ok"])
+        self.assertEqual(bill["reason"], "驗證碼失敗")
+        self.assertEqual(bill["last_run"], ago(hours=1))
+        self.assertEqual(bill["last_ok"], ago(hours=25))
+        self.assertFalse(h["ok"])
+        self.assertIn("problems", h)
 
 
 class DashboardHealthApiTests(unittest.TestCase):
@@ -201,11 +239,20 @@ class DashboardHealthApiTests(unittest.TestCase):
             self.assertIn("health", payload)
             self.assertIn("ok", payload["health"])
             self.assertIn("problems", payload["health"])
+            self.assertIn("items", payload["health"])
+            self.assertTrue(payload["health"]["items"])
+            item = payload["health"]["items"][0]
+            for key in ("name", "ok", "last_run", "last_ok", "reason"):
+                self.assertIn(key, item)
             page = client.get("/dashboard").get_data(as_text=True)
             self.assertIn("sunHealth", page)
             self.assertIn("moonHealth", page)
             self.assertIn("face-smile", page)
             self.assertIn("face-cry", page)
+            self.assertIn("healthCard", page)
+            self.assertNotIn("cursor: help", page)
+            self.assertNotIn("sunHealthTitle", page)
+            self.assertNotIn("moonHealthTitle", page)
 
     def test_api_reports_failed_gasline(self):
         with tempfile.TemporaryDirectory() as tmp:

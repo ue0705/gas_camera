@@ -257,8 +257,35 @@
   .scene .halo { fill: var(--sun-halo); }
   .scene .halo.h1 { opacity: .38; } .scene .halo.h2 { opacity: .18; }
   .scene .moon-body { fill: var(--sun); }
-  .scene .health-sky { pointer-events: auto; cursor: help; }
+  .scene .health-sky { pointer-events: auto; cursor: default; }
   .scene .health-sky .hit { fill: transparent; }
+  .health-card {
+    position: absolute; top: 16px; right: 230px; z-index: 4;
+    width: min(300px, calc(100% - 260px));
+    background: color-mix(in srgb, var(--surface-1) 94%, transparent);
+    color: var(--text-primary); border: 1px solid var(--border); border-radius: 16px;
+    padding: 12px 14px 11px; box-shadow: var(--shadow-pop);
+    font-size: 13px; line-height: 1.45;
+    -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+  }
+  .health-card[hidden] { display: none; }
+  .health-card .health-sum {
+    font-family: var(--font-round); font-weight: 700; font-size: 14px; margin: 0 0 8px;
+  }
+  .health-card .health-row { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 8px; margin: 0 0 7px; }
+  .health-card .health-row .mark { line-height: 1.3; }
+  .health-card .health-name { font-weight: 700; }
+  .health-card .health-meta { color: var(--text-secondary); font-size: 12px; white-space: nowrap; }
+  .health-card .health-reason { color: var(--warning-ink); font-size: 12px; }
+  .health-card .health-row.bad .health-reason { color: var(--critical-ink); }
+  .health-card .health-last { margin: 4px 0 0; color: var(--text-secondary); font-size: 12px; }
+  @media (max-width: 979px) {
+    .health-card {
+      position: relative; top: auto; right: auto; left: auto; bottom: auto;
+      width: auto; margin: 12px 0 0; order: 1;
+    }
+    .health-card .health-meta { white-space: normal; }
+  }
   .scene .face { pointer-events: none; }
   .scene .face-cry { display: none; }
   .scene.health-bad .face-smile { display: none; }
@@ -606,7 +633,6 @@
         <circle cx="450" cy="34" r="1.400"/><circle cx="320" cy="70" r="1.200"/><circle cx="200" cy="30" r="1.500"/><circle cx="520" cy="60" r="1.100"/>
       </g>
       <g class="night-only health-sky" id="moonHealth" transform="translate(1010 92)">
-        <title id="moonHealthTitle">一切正常</title>
         <circle r="66" class="halo h2"/>
         <circle r="36" class="moon-body" mask="url(#moonMask)"/>
         <circle class="hit" r="40"/>
@@ -626,7 +652,6 @@
         </g>
       </g>
       <g class="day-only health-sky" id="sunHealth" transform="translate(1010 92)">
-        <title id="sunHealthTitle">一切正常</title>
         <circle r="88" class="halo h2"/><circle r="63" class="halo h1"/><circle r="40" class="sun-body"/>
         <circle class="hit" r="44"/>
         <g class="face face-smile" aria-hidden="true">
@@ -698,6 +723,7 @@
 
       <path class="hill-front" d="M0 310C300 298 600 312 900 302 1050 297 1140 300 1200 306V320H0z"/>
     </svg>
+    <div class="health-card" id="healthCard" hidden role="status" aria-live="polite"></div>
     <div class="hero-text">
       <div class="label"><svg class="ico" aria-hidden="true"><use href="#i-leaf"/></svg>目前度數</div>
       <div class="last" id="tLast" aria-label="最近一次讀取"></div>
@@ -1114,10 +1140,60 @@ function statusHtml(s) {
   return `<span class="status s-${esc(s)}"><i aria-hidden="true">${icon}</i>${label}</span>`;
 }
 
-function healthTip(h) {
-  if (!h || h.ok) return "一切正常";
-  const items = (h.problems || []).filter(Boolean);
-  return items.length ? items.join("；") : "運作有問題";
+function fmtSyncTime(iso) {
+  const m = String(iso || "").match(/^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/);
+  if (!m) return "";
+  return `${+m[2]}/${+m[3]} ${m[4]}:${m[5]}`;
+}
+
+function healthItems(h) {
+  if (h && Array.isArray(h.items) && h.items.length) return h.items;
+  return [];
+}
+
+function healthSummary(h) {
+  const items = healthItems(h);
+  const n = items.length;
+  const bad = items.filter((it) => it && it.ok === false).length;
+  if (!n) return (h && h.ok === false) ? "運作有問題" : "一切正常";
+  if (!bad && h && h.ok !== false) return `一切正常，共 ${n} 項同步`;
+  return `${n} 項中有 ${bad || (h.problems || []).length} 項有問題`;
+}
+
+function healthCardHtml(h) {
+  const items = healthItems(h);
+  const rows = items.map((it) => {
+    const ok = it.ok !== false;
+    const run = fmtSyncTime(it.last_run);
+    const done = fmtSyncTime(it.last_ok);
+    let meta;
+    if (!it.last_run && !it.last_ok) meta = "尚未執行";
+    else meta = `最後執行 ${run || "—"}・最後成功 ${done || "—"}`;
+    const reason = (!ok && it.reason) ? `<div class="health-reason">${esc(it.reason)}</div>`
+      : (ok && it.reason ? `<div class="health-reason">${esc(it.reason)}</div>` : "");
+    return `<div class="health-row${ok ? "" : " bad"}"><span class="mark" aria-hidden="true">${ok ? "✅" : "⚠️"}</span><div><div class="health-name">${esc(it.name || "")}</div><div class="health-meta">${esc(meta)}</div>${reason}</div></div>`;
+  }).join("");
+  const last = fmtSyncTime(h && h.last_sync) || "—";
+  return `<p class="health-sum">${esc(healthSummary(h))}</p>${rows}<p class="health-last">最後同步：${esc(last)}</p>`;
+}
+
+let healthCardOpen = false;
+let healthCardPinned = false;
+
+function showHealthCard() {
+  const card = $("healthCard");
+  if (!card || !DATA) return;
+  card.innerHTML = healthCardHtml(DATA.health || { ok: true, problems: [], items: [] });
+  card.hidden = false;
+  healthCardOpen = true;
+}
+
+function hideHealthCard(force) {
+  if (healthCardPinned && !force) return;
+  const card = $("healthCard");
+  if (card) card.hidden = true;
+  healthCardOpen = false;
+  if (force) healthCardPinned = false;
 }
 
 function renderHealth() {
@@ -1127,16 +1203,39 @@ function renderHealth() {
   const ok = h.ok !== false && !(h.problems && h.problems.length);
   scene.classList.toggle("health-ok", ok);
   scene.classList.toggle("health-bad", !ok);
-  const tip = healthTip(ok ? { ok: true } : h);
-  for (const id of ["sunHealthTitle", "moonHealthTitle"]) {
-    const el = $(id);
-    if (el) el.textContent = tip;
-  }
+  const label = healthSummary(h);
   for (const id of ["sunHealth", "moonHealth"]) {
     const el = $(id);
-    if (el) el.setAttribute("aria-label", tip);
+    if (el) el.setAttribute("aria-label", label);
   }
+  if (healthCardOpen) showHealthCard();
 }
+
+function bindHealthCard() {
+  const card = $("healthCard");
+  const targets = ["sunHealth", "moonHealth"].map($).filter(Boolean);
+  const coarse = window.matchMedia("(hover: none), (pointer: coarse)").matches;
+  for (const el of targets) {
+    el.addEventListener("mouseenter", () => { if (!coarse) showHealthCard(); });
+    el.addEventListener("mouseleave", () => { if (!coarse) hideHealthCard(); });
+    el.addEventListener("click", (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (healthCardOpen && healthCardPinned) hideHealthCard(true);
+      else { healthCardPinned = true; showHealthCard(); }
+    });
+  }
+  if (card) {
+    card.addEventListener("mouseenter", () => { if (!coarse) showHealthCard(); });
+    card.addEventListener("mouseleave", () => { if (!coarse) hideHealthCard(); });
+    card.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      if (coarse || healthCardPinned) hideHealthCard(true);
+    });
+  }
+  document.addEventListener("click", () => { if (healthCardPinned) hideHealthCard(true); });
+}
+bindHealthCard();
 
 function render() {
   const s = DATA.summary;
