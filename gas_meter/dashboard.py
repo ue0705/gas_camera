@@ -339,6 +339,15 @@ def _billing_with_price_check(points, latest_ok, cfg: Config) -> dict:
     return payload
 
 
+def _health_payload(cfg: Config, records) -> dict:
+    from .health import dashboard_health
+    try:
+        return dashboard_health(cfg, records)
+    except Exception:  # noqa: BLE001 — 健康狀態失敗不可讓儀表板整頁掛掉
+        log.exception("健康狀態計算失敗")
+        return {"ok": False, "problems": ["健康狀態讀取失敗"]}
+
+
 def build_payload(cfg: Config) -> dict:
     records = all_records(cfg.data_dir)
     points = daily_points(records)
@@ -372,6 +381,7 @@ def build_payload(cfg: Config) -> dict:
         "billing": _billing_with_price_check(points, latest_ok, cfg),
         "htgas": htgas_payload(cfg),
         "gasline": gasline_payload(cfg),
+        "health": _health_payload(cfg, records),
         "boost": boost_payload(cfg),
         "records": [{"id": r.id, "time": r.time, "reading": r.reading, "display": r.display, "status": r.status,
                      "source": r.source, "cells": r.cells,

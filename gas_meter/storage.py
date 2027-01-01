@@ -811,6 +811,18 @@ def last_gasline_report(data_dir: Path) -> dict | None:
     return dict(row) if row else None
 
 
+def last_gasline_real_report(data_dir: Path) -> dict | None:
+    """最近一次真的送出（試跑不算）。"""
+    with _lock:
+        con = connect(data_dir)
+        row = con.execute(
+            "SELECT period, time, reading, ok, outcome, message, confirmation, dry_run, auto "
+            "FROM gasline_report WHERE dry_run = 0 ORDER BY id DESC LIMIT 1"
+        ).fetchone()
+        con.close()
+    return dict(row) if row else None
+
+
 def gasline_attempts_on(data_dir: Path, day: date, *, include_dry_run: bool = False) -> int:
     """那天實際送出（或嘗試送出）幾次。試跑預設不算。"""
     with _lock:
