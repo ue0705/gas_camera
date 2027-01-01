@@ -4,9 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Digital Twin</title>
-<script>
-  document.documentElement.dataset.theme = localStorage.getItem("gas-theme") === "light" ? "light" : "dark";
-</script>
+<script src="/theme.js"></script>
 <style>
   :root {
     color-scheme: light;
@@ -122,6 +120,13 @@
     btn.classList.add("active");
     frame.src = btn.dataset.src;
   });
+
+  window.addEventListener("storage", (e) => {
+    if (!e.key || e.key === "gas-theme") GasTheme.applyTheme();
+  });
+  setInterval(() => {
+    if (GasTheme.readPref() === "auto") GasTheme.applyTheme();
+  }, 60 * 1000);
 
   fetch("/api/portal").then((r) => r.json()).then((cfg) => {
     for (const link of cfg.links || []) {

@@ -4,10 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>執行紀錄｜瓦斯小幫手・家庭數位孿生</title>
-<script>
-  // 日間 / 夜色：預設夜色，選過就記在這台裝置（儀表板和執行紀錄共用）
-  document.documentElement.dataset.theme = localStorage.getItem("gas-theme") === "light" ? "light" : "dark";
-</script>
+<script src="/theme.js"></script>
 <style>
   /* 和儀表板同一套綠能插畫風的色彩與字體（dashboard.html） */
   :root {
@@ -90,6 +87,7 @@
 <svg class="sprite" aria-hidden="true" focusable="false">
   <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.500V5M12 19v2.500M2.500 12H5M19 12h2.500M5.300 5.300l1.800 1.800M16.900 16.900l1.800 1.800M5.300 18.700l1.800-1.800M16.900 7.100l1.800-1.800"/></symbol>
   <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.300A8.500 8.500 0 1 1 9.700 4a7 7 0 0 0 10.300 10.300z"/></symbol>
+  <symbol id="i-auto" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.500"/><path d="M12 7.500V12l3.200 2"/></symbol>
   <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 11.500 12 4.500l8 7"/><path d="M6.500 10v9.500h11V10"/></symbol>
 </svg>
 <div class="wrap">
@@ -140,20 +138,30 @@ $("q").addEventListener("input", render);
 setInterval(() => $("auto").checked && load(), 5000);
 load().then(() => window.scrollTo(0, document.body.scrollHeight));
 
-// ---------- 日間 / 夜色 ----------
+// ---------- 自動 / 日間 / 夜色 ----------
+const THEME_NEXT = { auto: "light", light: "dark", dark: "auto" };
+const THEME_LABEL = { auto: "自動", light: "日間", dark: "夜色" };
+const THEME_ICON = { auto: "auto", light: "sun", dark: "moon" };
 function renderThemeBtn() {
-  const dark = document.documentElement.dataset.theme !== "light";
+  const pref = GasTheme.readPref();
   const b = document.getElementById("themeBtn");
-  b.innerHTML = `<svg class="ico" aria-hidden="true"><use href="#i-${dark ? "sun" : "moon"}"/></svg>${dark ? "日間" : "夜色"}`;
-  b.setAttribute("aria-label", dark ? "切換成日間模式" : "切換成夜色模式");
+  b.innerHTML = `<svg class="ico" aria-hidden="true"><use href="#i-${THEME_ICON[pref]}"/></svg>${THEME_LABEL[pref]}`;
+  const next = THEME_NEXT[pref];
+  b.setAttribute("aria-label", `目前${THEME_LABEL[pref]}，切換成${THEME_LABEL[next]}`);
 }
 document.getElementById("themeBtn").addEventListener("click", () => {
-  const next = document.documentElement.dataset.theme === "light" ? "dark" : "light";
-  document.documentElement.dataset.theme = next;
+  const next = THEME_NEXT[GasTheme.readPref()];
   localStorage.setItem("gas-theme", next);
+  GasTheme.applyTheme();
   renderThemeBtn();
 });
 renderThemeBtn();
+setInterval(() => {
+  if (GasTheme.readPref() === "auto") GasTheme.applyTheme();
+}, 60 * 1000);
+window.addEventListener("storage", (e) => {
+  if (!e.key || e.key === "gas-theme") { GasTheme.applyTheme(); renderThemeBtn(); }
+});
 </script>
 </body>
 </html>
