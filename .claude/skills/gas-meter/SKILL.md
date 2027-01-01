@@ -15,7 +15,7 @@ description: 瓦斯小幫手專案（Tapo 攝影機讀瓦斯表 + Discord 週報
 | SSH | `ssh qnap-gas`（port 2201、金鑰 `~/.ssh/qnap_gas`、使用者 admin）；非互動指令加 `-o BatchMode=yes` |
 | NAS 的 docker | `/share/CACHEDEV12_DATA/.qpkg/container-station/bin/docker`（不在 PATH） |
 | NAS 沒有 scp / sftp | 傳檔用 `ssh qnap-gas 'cat > 檔案' < 本機檔`，或 `tar | ssh` |
-| 儀表板 / API | `http://192.168.51.230:8788`（`/` 是外殼頁 + 左側選單、`/dashboard` 才是瓦斯儀表板本身；`/api/data` 含 `health`、`/api/read-now`、`/api/logs?lines=N`、`/api/settings`、`/api/htgas/sync`、`/api/gasline/report`、`/api/portal`）。風景太陽／月亮笑臉＝正常、哭臉＝有問題 |
+| 儀表板 / API | `http://192.168.51.230:8788`（`/` 是外殼頁 + 左側選單、`/dashboard` 才是瓦斯儀表板本身；`/api/data` 含 `health`、`/api/read-now`、`/api/logs?lines=N`、`/api/settings`、`/api/htgas/sync`、`/api/gasline/report`、`/api/portal`）。風景太陽／月亮笑臉＝正常、哭臉＝有問題；移上去或點一下可看各項同步時間 |
 | 攝影機 | Tapo C100 `192.168.51.42`，RTSP 帳密在 `.env` 的 `RTSP_URL` |
 | 開發機 | Mac mini（ARM），`uv run python …`（系統 python 沒有 tomllib） |
 

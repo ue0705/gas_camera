@@ -64,6 +64,21 @@ def _age_ok(when: datetime | None, now: datetime, limit: timedelta) -> bool:
     return when is not None and now - when <= limit
 
 
+def _iso(value: str | None) -> str:
+    return (value or "").strip()
+
+
+def _item(*, name: str, ok: bool, last_run: str = "", last_ok: str = "",
+          reason: str = "") -> dict:
+    return {
+        "name": name,
+        "ok": bool(ok),
+        "last_run": _iso(last_run),
+        "last_ok": _iso(last_ok),
+        "reason": (reason or "").strip(),
+    }
+
+
 def _reading_problems(records: list[Record], *, now: datetime, schedule_enabled: bool,
                       interval_min: int) -> list[str]:
     if not records:
@@ -83,6 +98,26 @@ def _reading_problems(records: list[Record], *, now: datetime, schedule_enabled:
     return problems
 
 
+def _reading_item(records: list[Record], *, now: datetime, schedule_enabled: bool,
+                  interval_min: int) -> dict:
+    problems = _reading_problems(records, now=now, schedule_enabled=schedule_enabled,
+                                 interval_min=interval_min)
+    if not records:
+        return _item(name="讀表", ok=True)
+    latest = records[-1]
+    last_ok_rec = next((r for r in reversed(records) if reading_complete(r)), None)
+    reason = ""
+    if problems:
+        bits = []
+        if not reading_complete(latest):
+            bits.append(STATUS_LABEL.get(latest.status, latest.status))
+        if any("過期" in p for p in problems):
+            bits.append("成功讀數已過期")
+        reason = "；".join(bits) or problems[0]
+    return _item(name="讀表", ok=not problems, last_run=latest.time,
+                 last_ok=last_ok_rec.time if last_ok_rec else "", reason=reason)
+
+
 def _daily_job_problem(*, name: str, last_try_at: str, last_ok_at: str, last_ok: bool,
                        last_error: str, now: datetime) -> str | None:
     """尚未跑過（沒有嘗試時間）不算失敗。最近一次要成功，且成功時間不超過約 26 小時。"""
@@ -95,6 +130,21 @@ def _daily_job_problem(*, name: str, last_try_at: str, last_ok_at: str, last_ok:
     if not _age_ok(ok_at, now, DAILY_MAX_AGE):
         return f"{name}超過一天沒有成功同步"
     return None
+
+
+def _daily_job_item(*, name: str, last_try_at: str, last_ok_at: str, last_ok: bool,
+                    last_error: str, now: datetime) -> dict:
+    last_try_at = _iso(last_try_at)
+    last_ok_at = _iso(last_ok_at)
+    problem = _daily_job_problem(name=name, last_try_at=last_try_at, last_ok_at=last_ok_at,
+                                 last_ok=last_ok, last_error=last_error, now=now)
+    if not (last_try_at or last_ok_at):
+        return _item(name=name, ok=True)
+    reason = ""
+    if problem:
+        reason = (last_error or "").strip() if not last_ok else "超過一天沒有成功同步"
+    return _item(name=name, ok=problem is None, last_run=last_try_at or last_ok_at,
+                 last_ok=last_ok_at, reason=reason)
 
 
 def gasprice_check_ok(state: dict) -> bool:
@@ -127,6 +177,28 @@ def _gasprice_problem(state: dict, *, enabled: bool, now: datetime) -> str | Non
     return None
 
 
+def _gasprice_item(state: dict, *, enabled: bool, now: datetime) -> dict | None:
+    if not enabled:
+        return None
+    checked = _iso(state.get("last_check_at"))
+    last_ok_at = _iso(state.get("last_ok_at"))
+    problem = _gasprice_problem(state, enabled=True, now=now)
+    if not checked:
+        return _item(name="瓦斯價格", ok=True)
+    reason = ""
+    if problem:
+        reason = ("超過一天沒有核對" if "超過一天" in problem
+                  else (str(state.get("last_error") or "").strip() or "失敗"))
+    else:
+        action = str(state.get("last_action") or "")
+        err = str(state.get("last_error") or "")
+        if action in {"out_of_range", "change_too_big"} or any(m in err for m in GASPRICE_KEPT_OLD_MARKERS):
+            reason = "沿用舊價"
+    return _item(name="瓦斯價格", ok=problem is None, last_run=checked,
+                 last_ok=last_ok_at or (checked if gasprice_check_ok(state) else ""),
+                 reason=reason)
+
+
 def _htgas_problem(status: dict, *, enabled: bool, configured: bool, now: datetime) -> str | None:
     if not enabled or not configured:
         return None
@@ -138,6 +210,20 @@ def _htgas_problem(status: dict, *, enabled: bool, configured: bool, now: dateti
         name="欣泰帳單歷史", last_try_at=last_try, last_ok_at=last_ok_at,
         last_ok=last_ok, last_error=last_error, now=now,
     )
+
+
+def _htgas_item(status: dict, *, enabled: bool, configured: bool, now: datetime) -> dict | None:
+    if not enabled or not configured:
+        return None
+    last_try = _iso(status.get("last_try_at"))
+    last_ok_at = _iso(status.get("last_ok_at"))
+    last_error = str(status.get("last_error") or "")
+    last_ok = bool(last_try) and not last_error and bool(last_ok_at)
+    item = _daily_job_item(
+        name="欣泰帳單", last_try_at=last_try, last_ok_at=last_ok_at,
+        last_ok=last_ok, last_error=last_error, now=now,
+    )
+    return item
 
 
 def _gasline_problem(last: dict | None, *, enabled: bool, configured: bool,
@@ -155,29 +241,77 @@ def _gasline_problem(last: dict | None, *, enabled: bool, configured: bool,
     return f"瓦斯度數回報失敗且尚未補成功（{detail}）"
 
 
+def _gasline_item(last: dict | None, *, enabled: bool, configured: bool,
+                  period_done: bool, last_ok_at: str = "") -> dict | None:
+    if not enabled or not configured:
+        return None
+    if not last or last.get("dry_run"):
+        return _item(name="瓦斯度數回報", ok=True, last_ok=last_ok_at)
+    last_run = _iso(last.get("time"))
+    ok_at = last_ok_at or (last_run if last.get("ok") else "")
+    problem = _gasline_problem(last, enabled=True, configured=True, period_done=period_done)
+    if not problem:
+        return _item(name="瓦斯度數回報", ok=True, last_run=last_run, last_ok=ok_at)
+    outcome = str(last.get("outcome") or "")
+    label = GASLINE_OUTCOME_LABEL.get(outcome, outcome or "失敗")
+    message = str(last.get("message") or "").strip()
+    detail = message if message and message != label else label
+    return _item(name="瓦斯度數回報", ok=False, last_run=last_run, last_ok=ok_at,
+                 reason=detail)
+
+
+def _latest_sync(items: list[dict]) -> str:
+    times = [parse_time(i.get("last_run")) or parse_time(i.get("last_ok")) for i in items]
+    known = [t for t in times if t is not None]
+    if not known:
+        return ""
+    return max(known).isoformat(timespec="seconds")
+
+
 def evaluate_health(*, now: datetime, records: list[Record],
                     schedule_enabled: bool = True, interval_min: int = 60,
                     htgas_enabled: bool = False, htgas_configured: bool = False,
                     htgas_status: dict | None = None,
                     gasprice_enabled: bool = False, gasprice_state: dict | None = None,
                     gasline_enabled: bool = False, gasline_configured: bool = False,
-                    gasline_last: dict | None = None, gasline_period_done: bool = False) -> dict:
-    """純判斷：回傳 {ok, problems}。problems 是繁體中文。"""
+                    gasline_last: dict | None = None, gasline_period_done: bool = False,
+                    gasline_last_ok_at: str = "") -> dict:
+    """純判斷：回傳 {ok, problems, items, last_sync}。problems 是繁體中文。"""
+    items = [_reading_item(records, now=now, schedule_enabled=schedule_enabled,
+                           interval_min=interval_min)]
+    htgas = _htgas_item(htgas_status or {}, enabled=htgas_enabled,
+                        configured=htgas_configured, now=now)
+    if htgas:
+        items.append(htgas)
+    price = _gasprice_item(gasprice_state or {}, enabled=gasprice_enabled, now=now)
+    if price:
+        items.append(price)
+    gasline = _gasline_item(gasline_last, enabled=gasline_enabled,
+                            configured=gasline_configured, period_done=gasline_period_done,
+                            last_ok_at=gasline_last_ok_at)
+    if gasline:
+        items.append(gasline)
     problems: list[str] = []
     problems.extend(_reading_problems(
         records, now=now, schedule_enabled=schedule_enabled, interval_min=interval_min))
-    htgas = _htgas_problem(htgas_status or {}, enabled=htgas_enabled,
-                           configured=htgas_configured, now=now)
-    if htgas:
-        problems.append(htgas)
-    price = _gasprice_problem(gasprice_state or {}, enabled=gasprice_enabled, now=now)
-    if price:
-        problems.append(price)
-    gasline = _gasline_problem(gasline_last, enabled=gasline_enabled,
-                               configured=gasline_configured, period_done=gasline_period_done)
-    if gasline:
-        problems.append(gasline)
-    return {"ok": not problems, "problems": problems}
+    htgas_problem = _htgas_problem(htgas_status or {}, enabled=htgas_enabled,
+                                   configured=htgas_configured, now=now)
+    if htgas_problem:
+        problems.append(htgas_problem)
+    price_problem = _gasprice_problem(gasprice_state or {}, enabled=gasprice_enabled, now=now)
+    if price_problem:
+        problems.append(price_problem)
+    gasline_problem = _gasline_problem(gasline_last, enabled=gasline_enabled,
+                                       configured=gasline_configured,
+                                       period_done=gasline_period_done)
+    if gasline_problem:
+        problems.append(gasline_problem)
+    return {
+        "ok": not problems,
+        "problems": problems,
+        "items": items,
+        "last_sync": _latest_sync(items),
+    }
 
 
 def dashboard_health(cfg: Config, records: list[Record] | None = None,
@@ -187,7 +321,7 @@ def dashboard_health(cfg: Config, records: list[Record] | None = None,
     from . import htgas as htgas_mod
     from .gasprice import auto_price_enabled, load_state
     from .storage import (all_records, gasline_report_done, htgas_sync_status,
-                          last_gasline_real_report)
+                          last_gasline_ok_at, last_gasline_real_report)
 
     now = now or datetime.now()
     records = all_records(cfg.data_dir) if records is None else records
@@ -212,4 +346,5 @@ def dashboard_health(cfg: Config, records: list[Record] | None = None,
         gasline_configured=gasline.configured,
         gasline_last=last_gasline,
         gasline_period_done=bool(period) and gasline_report_done(cfg.data_dir, period),
+        gasline_last_ok_at=last_gasline_ok_at(cfg.data_dir),
     )
