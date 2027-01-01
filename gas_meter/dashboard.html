@@ -212,7 +212,7 @@
     border-radius: 28px; border: 1px solid var(--border);
     background: var(--sky-top); box-shadow: var(--shadow-card);
   }
-  .scene { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -1; display: block; }
+  .scene { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -1; display: block; pointer-events: none; }
   .hero-text { max-width: 600px; }
   .hero .label {
     display: inline-flex; align-items: center; gap: 7px;
@@ -257,6 +257,22 @@
   .scene .halo { fill: var(--sun-halo); }
   .scene .halo.h1 { opacity: .38; } .scene .halo.h2 { opacity: .18; }
   .scene .moon-body { fill: var(--sun); }
+  .scene .health-sky { pointer-events: auto; cursor: help; }
+  .scene .health-sky .hit { fill: transparent; }
+  .scene .face { pointer-events: none; }
+  .scene .face-cry { display: none; }
+  .scene.health-bad .face-smile { display: none; }
+  .scene.health-bad .face-cry { display: inline; }
+  .scene .face-ink { fill: #6a4310; }
+  .scene .face-line { fill: none; stroke: #6a4310; stroke-width: 2.400; stroke-linecap: round; }
+  .scene .tear { fill: #7eb7d6; }
+  .scene.health-bad .sun-body { fill: #e39a3a; }
+  .scene.health-bad .halo.h1 { opacity: .22; }
+  .scene.health-bad .halo.h2 { opacity: .10; }
+  .scene.health-bad .moon-body { fill: #e0c878; }
+  :root[data-theme="dark"] .scene .face-ink { fill: #5a4318; }
+  :root[data-theme="dark"] .scene .face-line { stroke: #5a4318; }
+  :root[data-theme="dark"] .scene .tear { fill: #9ec9e0; }
   .scene .stars circle { fill: var(--sun); animation: twinkle 3.6s ease-in-out infinite; }
   .scene .stars circle:nth-child(3n) { animation-delay: -1.2s; } .scene .stars circle:nth-child(3n+1) { animation-delay: -2.4s; }
   .scene .cloud { fill: var(--cloud); }
@@ -576,12 +592,12 @@
 
   <!-- 主視覺：目前度數，背景是一張跟著日間／夜色切換的綠能風景 -->
   <section class="hero" aria-label="目前度數">
-    <svg class="scene" viewBox="0 0 1200 320" preserveAspectRatio="xMaxYMax slice" aria-hidden="true" focusable="false">
+    <svg class="scene" viewBox="0 0 1200 320" preserveAspectRatio="xMaxYMax slice" focusable="false">
       <defs>
         <linearGradient id="skyGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="sky-a"/><stop offset="1" class="sky-b"/></linearGradient>
         <mask id="moonMask"><rect x="-60" y="-60" width="120" height="120" fill="#fff"/><circle cx="15" cy="-11" r="29" fill="#000"/></mask>
       </defs>
-      <rect width="1200" height="320" fill="url(#skyGrad)"/>
+      <rect width="1200" height="320" fill="url(#skyGrad)" aria-hidden="true"/>
 
       <g class="night-only stars">
         <circle cx="640" cy="40" r="1.600"/><circle cx="700" cy="96" r="1.200"/><circle cx="770" cy="28" r="1.800"/><circle cx="830" cy="70" r="1.300"/>
@@ -589,12 +605,42 @@
         <circle cx="1180" cy="140" r="1.500"/><circle cx="590" cy="118" r="1.200"/><circle cx="1120" cy="170" r="1.100"/><circle cx="980" cy="24" r="1.200"/>
         <circle cx="450" cy="34" r="1.400"/><circle cx="320" cy="70" r="1.200"/><circle cx="200" cy="30" r="1.500"/><circle cx="520" cy="60" r="1.100"/>
       </g>
-      <g class="night-only" transform="translate(1010 92)">
+      <g class="night-only health-sky" id="moonHealth" transform="translate(1010 92)">
+        <title id="moonHealthTitle">一切正常</title>
         <circle r="66" class="halo h2"/>
         <circle r="36" class="moon-body" mask="url(#moonMask)"/>
+        <circle class="hit" r="40"/>
+        <g mask="url(#moonMask)" aria-hidden="true">
+          <g class="face face-smile" transform="translate(-20 5)">
+            <circle class="face-ink" cx="-6" cy="-4.500" r="2"/>
+            <circle class="face-ink" cx="2.500" cy="-4.500" r="2"/>
+            <path class="face-line" d="M-8 5Q-1.800 10.500 4.500 5"/>
+          </g>
+          <g class="face face-cry" transform="translate(-20 5)">
+            <path class="face-line" d="M-9-6.800Q-6-4-3-6.800"/>
+            <path class="face-line" d="M-0.500-6.800Q2.500-4 5.500-6.800"/>
+            <path class="tear" d="M-6-2.200c1 1.700 1.600 2.700 1.600 3.700a1.600 1.600 0 0 1-3.200 0c0-1 .6-2 1.600-3.700z"/>
+            <path class="tear" d="M2.500-2.200c1 1.700 1.600 2.700 1.600 3.700a1.600 1.600 0 0 1-3.200 0c0-1 .6-2 1.600-3.700z"/>
+            <path class="face-line" d="M-8 10Q-1.800 5.500 4.500 10"/>
+          </g>
+        </g>
       </g>
-      <g class="day-only" transform="translate(1010 92)">
+      <g class="day-only health-sky" id="sunHealth" transform="translate(1010 92)">
+        <title id="sunHealthTitle">一切正常</title>
         <circle r="88" class="halo h2"/><circle r="63" class="halo h1"/><circle r="40" class="sun-body"/>
+        <circle class="hit" r="44"/>
+        <g class="face face-smile" aria-hidden="true">
+          <circle class="face-ink" cx="-12" cy="-7" r="3.100"/>
+          <circle class="face-ink" cx="12" cy="-7" r="3.100"/>
+          <path class="face-line" d="M-15 8Q0 20 15 8"/>
+        </g>
+        <g class="face face-cry" aria-hidden="true">
+          <path class="face-line" d="M-17-10Q-12-5-7-10"/>
+          <path class="face-line" d="M7-10Q12-5 17-10"/>
+          <path class="tear" d="M-12-3.500c1.800 2.800 2.800 4.600 2.800 6.400a2.800 2.800 0 0 1-5.600 0c0-1.800 1-3.600 2.800-6.400z"/>
+          <path class="tear" d="M12-3.500c1.800 2.800 2.800 4.600 2.800 6.400a2.800 2.800 0 0 1-5.600 0c0-1.800 1-3.600 2.800-6.400z"/>
+          <path class="face-line" d="M-15 16Q0 6 15 16"/>
+        </g>
       </g>
 
       <g class="cloud c1" transform="translate(770 62)"><g class="drift"><ellipse cx="0" cy="8" rx="46" ry="14"/><circle cx="-16" cy="-2" r="16"/><circle cx="8" cy="-8" r="21"/><circle cx="30" cy="2" r="13"/></g></g>
@@ -1068,8 +1114,33 @@ function statusHtml(s) {
   return `<span class="status s-${esc(s)}"><i aria-hidden="true">${icon}</i>${label}</span>`;
 }
 
+function healthTip(h) {
+  if (!h || h.ok) return "一切正常";
+  const items = (h.problems || []).filter(Boolean);
+  return items.length ? items.join("；") : "運作有問題";
+}
+
+function renderHealth() {
+  const scene = document.querySelector(".scene");
+  if (!scene) return;
+  const h = DATA.health || { ok: true, problems: [] };
+  const ok = h.ok !== false && !(h.problems && h.problems.length);
+  scene.classList.toggle("health-ok", ok);
+  scene.classList.toggle("health-bad", !ok);
+  const tip = healthTip(ok ? { ok: true } : h);
+  for (const id of ["sunHealthTitle", "moonHealthTitle"]) {
+    const el = $(id);
+    if (el) el.textContent = tip;
+  }
+  for (const id of ["sunHealth", "moonHealth"]) {
+    const el = $(id);
+    if (el) el.setAttribute("aria-label", tip);
+  }
+}
+
 function render() {
   const s = DATA.summary;
+  renderHealth();
   $("updated").textContent = "更新於 " + fmtTime(DATA.generated);
   $("build").textContent = `v${DATA.version}・` + (DATA.build_time ? `build ${DATA.build_time}` : "本機執行");
   if (s.latest) {

@@ -292,6 +292,7 @@ def check_price(cfg, *, html: str | None = None, today: date | None = None,
         parsed = parse_latest_price(page)
         action = apply_parsed_price(parsed, today=today, config_path=config_path,
                                     state=state, webhook=webhook)
+        state["last_action"] = action
         log.info("官網氣價核對：%s（%s 元/度，生效 %s）", action, parsed.price, parsed.since.isoformat())
         save_state(cfg.data_dir, state)
         return action
@@ -299,6 +300,7 @@ def check_price(cfg, *, html: str | None = None, today: date | None = None,
         error = str(e) or type(e).__name__
         log.warning("官網氣價核對失敗：%s", error)
         _record_failure(state, error, webhook, old_price)
+        state["last_action"] = "failed"
         save_state(cfg.data_dir, state)
         return "failed"
 
